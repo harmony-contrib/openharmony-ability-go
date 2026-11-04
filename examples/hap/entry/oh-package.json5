@@ -1,0 +1,15 @@
+{
+  "name": "entry",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "libentry.so": "file:./src/main/cpp/types/libentry",
+    "@ohos-rs/ability": "file:../../../../../ohos-rs/openharmony-activity/native_ability",
+    "@ohos-rs/ability-plugin-window": "file:../../../../../ohos-rs/openharmony-activity/plugins/window",
+    "@ohos-rs/ability-plugin-files": "file:../../../../../ohos-rs/openharmony-activity/plugins/files",
+    "@ohos-rs/ability-plugin-url": "file:../../../../../ohos-rs/openharmony-activity/plugins/url",
+    "@ohos-rs/ability-plugin-notification": "file:../../../../../ohos-rs/openharmony-activity/plugins/notification",
+    "@ohos-rs/ability-plugin-system-state": "file:../../../../../ohos-rs/openharmony-activity/plugins/system-state",
+    "@ohos-rs/ability-plugin-app-control": "file:../../../../../ohos-rs/openharmony-activity/plugins/app-control"
+  }
+}

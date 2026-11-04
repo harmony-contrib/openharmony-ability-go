@@ -1,0 +1,9 @@
+OpenHarmony Ability Go
+
+Includes GLES scene geometry/shader work adapted from Viva.
+Viva — Copyright 2026 The Viva Authors — Apache License 2.0.
+The ES3 port uses float SDF/edge math to avoid the emulator compiler's integer
+varying metadata limitation; original resources remain separately attributed.
+
+Other framework dependencies and template resources retain their licenses.
+See THIRD_PARTY_NOTICES.md and licenses/.

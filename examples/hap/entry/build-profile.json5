@@ -1,0 +1,26 @@
+{
+  "apiType": "stageMode",
+  "buildOption": {
+    "resOptions": {
+      "copyCodeResource": {
+        "enable": false
+      }
+    },
+    "nativeLib": {
+      "filter": {
+        "excludes": []
+      },
+      "debugSymbol": {
+        "strip": false,
+        "exclude": [
+          "libentry.so"
+        ]
+      }
+    }
+  },
+  "targets": [
+    {
+      "name": "default"
+    }
+  ]
+}

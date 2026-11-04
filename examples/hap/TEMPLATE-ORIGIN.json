@@ -1,0 +1,188 @@
+{
+  "vendor": "Huawei DevEco Studio",
+  "version": "26.0.0.821",
+  "template": "Native C++",
+  "generation": "Original bundled FreeMarker templates rendered with bundled FreeMarker 2.3.34; standard project/module merge operations. No IDE wizard was used.",
+  "parameters": {
+    "projectName": "SDL3Ability",
+    "moduleName": "entry",
+    "abilityName": "EntryAbility",
+    "compatibleSdkVersion": "6.0.0(20)",
+    "bundleName": "com.ohos.ability_demo"
+  },
+  "sources": [
+    {
+      "template": "project/New Project/code template/build-profile.json5.ftl",
+      "destination": "build-profile.json5",
+      "sha256": "31805ef5ee36acb15f29598c787ee7e3705774ec2b9edd72fcb26e03ddb50810"
+    },
+    {
+      "template": "project/New Project/code template/oh-package.json5.ftl",
+      "destination": "oh-package.json5",
+      "sha256": "6c73f55b9be9bdbef184995262efb7c1ebf64f17344ac6eed465c22375786214"
+    },
+    {
+      "template": "project/New Project/code template/hvigor/hvigor-config.json5.ftl",
+      "destination": "hvigor/hvigor-config.json5",
+      "sha256": "fa639613efd6bf2a5b39abe71f6df52fe83563465aa5baf28212ffe8f18ec696"
+    },
+    {
+      "template": "project/New Project/code template/AppScope/app.json5.ftl",
+      "destination": "AppScope/app.json5",
+      "sha256": "cc06d5de54a258faad9824e1e26c7ba2d3c76d5e0a412b48b39917901d092358"
+    },
+    {
+      "template": "project/New Project/code template/AppScope/res/element/string.json.ftl",
+      "destination": "AppScope/resources/base/element/string.json",
+      "sha256": "305d5566fa7f3c5113f77984088071c81d64ce3b881a43af52b20659f5356c85"
+    },
+    {
+      "template": "project/New Project/code template/hvigorfile.ts",
+      "destination": "hvigorfile.ts",
+      "sha256": "383227660c07fa9335caf3e65b8975c65fcbcc8b910ba84d0bc67b22afcd56cd"
+    },
+    {
+      "template": "project/New Project/code template/gitignore_file",
+      "destination": ".gitignore",
+      "sha256": "06525ad3d70bbef50da766f10905548f147490e8b51f8e1da00019191cb2f70c"
+    },
+    {
+      "template": "project/New Project/code template/code-linter.json5",
+      "destination": "code-linter.json5",
+      "sha256": "f557c3bcdb40c64c986bffed9628310cc7a79fb7d2642c1c8b8d265fd92e25ad"
+    },
+    {
+      "template": "module/New Module/code template/module-build-profile.json5.ftl",
+      "destination": "entry/build-profile.json5",
+      "sha256": "7fb8754bfe8c2702d2e3ed4ebc7e12c565497e4d1163af0eedc16118a3eade4a"
+    },
+    {
+      "template": "module/New Module/code template/oh-package.json5.ftl",
+      "destination": "entry/oh-package.json5",
+      "sha256": "c010a9ddc665dc6470e681891ec2f9f6aa297a8f958fbe2024906f8b501971a8"
+    },
+    {
+      "template": "module/New Module/code template/module.json5.ftl",
+      "destination": "entry/src/main/module.json5",
+      "sha256": "2b023337c615fc9ad13e586096ace1546a8f79d4e99321984a906d99c0ffafb9"
+    },
+    {
+      "template": "module/New Module/code template/hvigorfile.ts",
+      "destination": "entry/hvigorfile.ts",
+      "sha256": "67cc02aa9ccf2f3a2c58e7fee4b6e3a00ffb6128c11f76b7fec5f00ad2d63581"
+    },
+    {
+      "template": "module/New Module/code template/gitignore_file",
+      "destination": "entry/.gitignore",
+      "sha256": "c4868dbab8112ec2283b23448ad795702a967bb55229333ab317cbeb8c3ad690"
+    },
+    {
+      "template": "module/New Module/code template/res/element/string.json",
+      "destination": "entry/src/main/resources/base/element/string.json",
+      "sha256": "db809eedb50ca71ca40d32e49eeda3c47ed569f5ba449c73e2c87b47a5c8915e"
+    },
+    {
+      "template": "ability/Native C++/code template/cpp/napi_init.cpp.ftl",
+      "destination": "entry/src/main/cpp/napi_init.cpp",
+      "sha256": "2e4fbc58484233803618b12b665967cb326c4812fbbe090c7d0d38d6bf5d86c6"
+    },
+    {
+      "template": "ability/Native C++/code template/cpp/CMakeLists.txt.ftl",
+      "destination": "entry/src/main/cpp/CMakeLists.txt",
+      "sha256": "1ccc6a4a01f40c0a89645e63928971d96db0806847cc11ca61a8e49a5c97765a"
+    },
+    {
+      "template": "ability/Native C++/code template/cpp/types/libhello/Index.d.ts",
+      "destination": "entry/src/main/cpp/types/libentry/Index.d.ts",
+      "sha256": "36c0c62c93bfd65b82b796a87da613af7cea4a3703bcb48dbf143a4d2806b895"
+    },
+    {
+      "template": "ability/Native C++/code template/cpp/types/libhello/oh-package.json5.ftl",
+      "destination": "entry/src/main/cpp/types/libentry/oh-package.json5",
+      "sha256": "4655aff62ec140759f603b76c9b5d75c68e6e51e3344826267ab742aaf0bd94c"
+    },
+    {
+      "template": "ability/Native C++/code template/src/stageMode/traditionalCode/ets/MainAbility/MainAbility_kit_dark.ets.ftl",
+      "destination": "entry/src/main/ets/entryability/EntryAbility.ets",
+      "sha256": "a13a6970f829b4e2a0ff84608f0d6b042a68fe8cb6efcbc7b609156476b188d1"
+    },
+    {
+      "template": "ability/Native C++/code template/src/stageMode/traditionalCode/ets/pages/index_kit.ets.ftl",
+      "destination": "entry/src/main/ets/pages/Index.ets",
+      "sha256": "ed818ecdfaf22f8aab0d400e4fd991d445f6a0a8cfe552286caee980bebd9cb1"
+    },
+    {
+      "template": "ability/Native C++/code template/resources/profile/main_pages.json",
+      "destination": "entry/src/main/resources/base/profile/main_pages.json",
+      "sha256": "f21984fb1d5096f0db41314da0bb94c573e7ad018e5afae3044f8d5ff71b0bfc"
+    },
+    {
+      "template": "project/New Project/code template/AppScope/res/media/background.png",
+      "destination": "AppScope/resources/base/media/background.png",
+      "sha256": "497edeafc51af043c73e72ee8c4fbac4663357ef1ba275c0289f31a366b26239"
+    },
+    {
+      "template": "ability/common/media/background.png",
+      "destination": "entry/src/main/resources/base/media/background.png",
+      "sha256": "497edeafc51af043c73e72ee8c4fbac4663357ef1ba275c0289f31a366b26239"
+    },
+    {
+      "template": "project/New Project/code template/AppScope/res/media/foreground.png",
+      "destination": "AppScope/resources/base/media/foreground.png",
+      "sha256": "61a796d5a9fc5853e9cd0f1e3e730896a6bcb94a34a37765c4d1959bf64dfa43"
+    },
+    {
+      "template": "ability/common/media/foreground.png",
+      "destination": "entry/src/main/resources/base/media/foreground.png",
+      "sha256": "57e549283f255505a649042f36a1d6793c307a69a94c9fa7e27a38af38ddbe8c"
+    },
+    {
+      "template": "project/New Project/code template/AppScope/res/media/layered_image.json",
+      "destination": "AppScope/resources/base/media/layered_image.json",
+      "sha256": "3d18dcd7ed9e7d3d2c54c20cb80a44eb4877c661131c68a46e20b6e19d0bb476"
+    },
+    {
+      "template": "ability/common/media/layered_image.json",
+      "destination": "entry/src/main/resources/base/media/layered_image.json",
+      "sha256": "3d18dcd7ed9e7d3d2c54c20cb80a44eb4877c661131c68a46e20b6e19d0bb476"
+    },
+    {
+      "template": "ability/common/media/startIcon.png",
+      "destination": "entry/src/main/resources/base/media/startIcon.png",
+      "sha256": "a314ff05afe8a62028424f29ef2cfd888c13dfab136af7ec53de585848671cbb"
+    },
+    {
+      "template": "ability/Native C++/code template/resources/element/color.json.ftl",
+      "destination": "entry/src/main/resources/base/element/color.json",
+      "sha256": "4e028f6e8a847f8a98cfee6d37309def0e7e2e7290041d89e22ba3ac38a802b8"
+    },
+    {
+      "template": "ability/Native C++/code template/resources/element/float.json.ftl",
+      "destination": "entry/src/main/resources/base/element/float.json",
+      "sha256": "8db02f7a08f7b7b73d6eb95b09a6643463d10258b757901e70f255de0a2c83ef"
+    },
+    {
+      "template": "ability/Native C++/code template/resources/element/color_dark.json.ftl",
+      "destination": "entry/src/main/resources/dark/element/color.json",
+      "sha256": "f26f3f1e47165ae79ebe6f295a3e12593f01e90079d03fc7ff61e47ce0b366a6"
+    },
+    {
+      "template": "ability/Native C++/code template/module-build-profile.json5.ftl",
+      "destination": "native-profile.json5",
+      "sha256": "caad91d037e806ae08b82cf927d394a4db8ae738937218614476277e09d6ed92"
+    },
+    {
+      "template": "ability/Native C++/code template/src/stageMode/module.json5.ftl",
+      "destination": "native-module.json5",
+      "sha256": "dfea7870de3d4cd19076ef5e6bb85e3ed0855285c75c5ddb67b25d5d0a8d1069"
+    },
+    {
+      "template": "ability/Native C++/code template/resources/element/string.json.ftl",
+      "destination": "native-strings.json5",
+      "sha256": "92618ddcfb1a704ffd50a8741935f4352cde5b352da7b8c5a03cfbb131210f76"
+    }
+  ],
+  "applicationCustomizations": [
+    "Project name AbilityCPlugins; bundle com.ohos.ability_demo; NativeAbility integration and optional C plugin checks."
+  ]
+}

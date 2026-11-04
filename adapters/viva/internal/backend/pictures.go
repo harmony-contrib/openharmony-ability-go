@@ -1,0 +1,182 @@
+package viva
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"math"
+	"slices"
+
+	gpu "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/render"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
+	"github.com/vivaui/viva/app"
+)
+
+// Content keys exclude placement and clipping. Scrolling and hover redraws
+// reuse the native text picture and its GPU texture. Bitmap IDs/versions are
+// the immutable identities produced by the ordinary Viva painter.
+type pictureKey struct {
+	text, family          string
+	size, weight          float32
+	r, g, b, a            float64
+	scale                 float64
+	generation            uint32
+	bitmapID              uint64
+	version               uint32
+	width, height, stride int
+	grid                  bool
+	monoFace              uint16
+	cellWidth             float32
+	digest                [32]byte
+}
+type picture struct {
+	pix                   []byte
+	width, height, stride int
+	texture               gpu.Texture
+	used                  uint64
+}
+
+func (a *Adapter) setLabels(labels []app.BackendTextLabel, scale float64) error {
+	if scale <= 0 {
+		scale = 1
+	}
+	if a.pictures == nil {
+		a.pictures = make(map[pictureKey]*picture)
+	}
+	a.pictureClock++
+	a.labels = a.labels[:0]
+	for _, l := range labels {
+		bitmap := l.BitmapID != 0 || l.BitmapWidth > 0 || len(l.Bitmap) > 0
+		if l.Width <= 0 || l.Height <= 0 || l.Value == "" && !bitmap {
+			continue
+		}
+
+		key := pictureKey{text: l.Value, family: a.text.family, size: l.FontSize, weight: l.Weight, r: l.Color.Red, g: l.Color.Green, b: l.Color.Blue, a: l.Color.Alpha, scale: scale, generation: l.FontGeneration}
+
+		grid := l.Mono || len(l.Runs) > 0
+		if grid {
+			key.grid = true
+			key.monoFace = uint16(l.MonoFace)
+			key.cellWidth = l.CellWidth
+			key.width, key.height = int(math.Ceil(float64(l.Width)*scale)), int(math.Ceil(float64(l.Height)*scale))
+			var data []byte
+			for _, run := range l.Runs {
+				for _, v := range []int32{run.Column, run.Bytes, run.Cells} {
+					data = binary.LittleEndian.AppendUint32(data, uint32(v))
+				}
+				for _, v := range []float32{run.Color.Red, run.Color.Green, run.Color.Blue, run.Color.Alpha, run.Weight} {
+					data = binary.LittleEndian.AppendUint32(data, math.Float32bits(v))
+				}
+				for _, v := range []bool{run.Italic, run.Underline, run.Strike, run.Ligatures} {
+					if v {
+						data = append(data, 1)
+					} else {
+						data = append(data, 0)
+					}
+				}
+			}
+			key.digest = sha256.Sum256(data)
+		}
+		if bitmap {
+			key = pictureKey{bitmapID: l.BitmapID, version: l.BitmapVersion, width: l.BitmapWidth, height: l.BitmapHeight, stride: l.BitmapStride}
+			if l.BitmapID == 0 {
+				key.digest = sha256.Sum256(l.Bitmap)
+			}
+		}
+		p := a.pictures[key]
+		if p == nil {
+			p = &picture{}
+			if bitmap {
+				pixels := host.Pixels{Bytes: l.Bitmap, Width: l.BitmapWidth, Height: l.BitmapHeight, Stride: l.BitmapStride, Format: host.BGRA}
+				if err := pixels.Validate(); err != nil {
+					return fmt.Errorf("viva bitmap %d/%d: %w", l.BitmapID, l.BitmapVersion, err)
+				}
+				p.width, p.height, p.stride = l.BitmapWidth, l.BitmapHeight, l.BitmapStride
+				p.pix = slices.Clone(l.Bitmap[:(p.height-1)*p.stride+p.width*4])
+			} else {
+				channel := func(v float64) uint32 { return uint32(min(max(v, 0), 1)*255 + .5) }
+				color := channel(l.Color.Alpha)<<24 | channel(l.Color.Red)<<16 | channel(l.Color.Green)<<8 | channel(l.Color.Blue)
+				var image typography.Image
+				var err error
+				if grid {
+					image, err = a.rasterGrid(l, scale)
+				} else {
+					image, err = a.text.provider.Rasterize(l.Value, typography.Style{Family: a.text.family, Size: float64(l.FontSize), Weight: float64(l.Weight), TextColor: color, HasTextColor: true}, scale)
+				}
+				if err != nil {
+					return err
+				}
+				if image.Pixels == nil {
+					return fmt.Errorf("viva: native text rasterizer returned no pixels")
+				}
+				rgba := image.Pixels
+				p.width, p.height, p.stride = rgba.Rect.Dx(), rgba.Rect.Dy(), rgba.Stride
+				p.pix = make([]byte, len(rgba.Pix))
+				// Native text paint applies the requested foreground while
+				// leaving intrinsic emoji colors intact. Only channel order
+				// changes for the renderer's premultiplied BGRA upload.
+				for i := 0; i < len(p.pix); i += 4 {
+					p.pix[i], p.pix[i+1], p.pix[i+2], p.pix[i+3] = rgba.Pix[i+2], rgba.Pix[i+1], rgba.Pix[i], rgba.Pix[i+3]
+				}
+
+			}
+			a.pictures[key] = p
+		}
+		p.used = a.pictureClock
+		x, y := l.X+l.OriginX, l.Y+l.OriginY
+		w, h := l.Width, l.Height
+		if !bitmap && !grid {
+			w, h = float32(float64(p.width)/scale), float32(float64(p.height)/scale)
+			y += (l.Height - h) / 2
+		}
+		a.labels = append(a.labels, label{picture: p, x: x, y: y, width: w, height: h, layer: l.Layer, clipped: l.Clipped, clip: gpu.Rect(l.Clip)})
+	}
+	return nil
+}
+
+func (a *Adapter) trimPictures() {
+	live := make(map[*picture]bool, len(a.labels))
+	for _, l := range a.labels {
+		live[l.picture] = true
+	}
+	bytes := 0
+	for _, p := range a.pictures {
+		bytes += len(p.pix)
+	}
+	for key, p := range a.pictures {
+		if !live[p] && (len(a.pictures) > 256 || bytes > 64<<20) && p.used < a.pictureClock {
+			if p.texture != 0 {
+				a.discarded = append(a.discarded, p.texture)
+			}
+			bytes -= len(p.pix)
+			delete(a.pictures, key)
+		}
+	}
+}
+func (a *Adapter) releasePictures() {
+	// Resource deletion uses the retained EGL context even after XComponent
+	// detach. The native driver destroys the context only after Handler.Close.
+	leased := a.device.BeginGLES(a.session.Surface()) == nil
+	if !leased {
+		if d, ok := a.device.(gpu.ResourceGLES); ok {
+			leased = d.BeginGLESResources() == nil
+		}
+	}
+	if leased {
+		for _, p := range a.pictures {
+			if p.texture != 0 {
+				a.device.DeleteGLES(p.texture)
+			}
+		}
+		for _, t := range a.discarded {
+			a.device.DeleteGLES(t)
+		}
+		if r, ok := a.device.(interface{ Release() }); ok {
+			r.Release()
+		}
+		_ = a.device.EndGLES(false)
+	}
+	a.pictures = nil
+	a.discarded = nil
+}

@@ -1,0 +1,16 @@
+/build/
+/.local/
+/evidence/local/
+**/.idea/
+/examples/hap/entry/libs/
+**/oh-package-lock.json5
+**/oh_modules/
+**/node_modules/
+**/.hvigor/
+**/build/
+**/local.properties
+**/*.p12
+**/*.p7b
+**/*.cer
+
+**/__pycache__/

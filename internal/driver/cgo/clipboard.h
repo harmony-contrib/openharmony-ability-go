@@ -1,0 +1,15 @@
+#ifndef ABILITY_GO_CLIPBOARD_H
+#define ABILITY_GO_CLIPBOARD_H
+#include <oh_ability_clipboard_native.h>
+typedef OHAbility_ClipboardNative OGClipboard;
+#define og_clip_open OHAbility_ClipboardNative_Open
+#define og_clip_close OHAbility_ClipboardNative_Close
+#define og_clip_records OHAbility_ClipboardNative_RecordCount
+#define og_clip_add_record OHAbility_ClipboardNative_AddRecord
+#define og_clip_type OHAbility_ClipboardNative_Type
+#define og_clip_types OHAbility_ClipboardNative_TypeCount
+#define og_clip_read OHAbility_ClipboardNative_Read
+#define og_clip_add OHAbility_ClipboardNative_Add
+#define og_clip_commit OHAbility_ClipboardNative_Commit
+int og_clip_watch(int);
+#endif

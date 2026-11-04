@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Build one real Go application and the native N-API entry using the pinned port."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+ROOT=Path(__file__).resolve().parents[1]
+ORIGINALS={'mygo-counter': ['mygo', 'examples/counter-native'], 'mygo-gallery': ['mygo', 'examples/gallery'], 'mygo-text-input': ['mygo', 'examples/text-input'], 'viva-hello': ['viva', 'examples/guides/hello'], 'viva-textfield': ['viva', 'examples/guides/textfield'], 'viva-input': ['viva', 'examples/guides/input']}
+def run(args,**kw):
+    print('+ '+' '.join(map(str,args)),flush=True)
+    subprocess.run(list(map(str,args)),check=True,**kw)
+def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--example',default='ability',choices=['ability','integration',*ORIGINALS])
+    parser.add_argument('--arch',default='arm64',choices=['arm64','amd64'])
+    args=parser.parse_args()
+    studio=Path(os.environ.get('DEVECO_STUDIO_HOME',str(Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents')))
+    sdk=Path(os.environ.get('OHOS_NDK_HOME',str(studio/'sdk/default/openharmony/native'))).resolve()
+    if (sdk/'native/build/cmake/ohos.toolchain.cmake').is_file(): sdk=sdk/'native'
+    toolchain=Path(os.environ['OHOS_GO_ROOT']).resolve()
+    ability=Path(os.environ.get('ABILITY_C_ROOT',str(ROOT.parents[1]/'ohos-rs/openharmony-ability-c'))).resolve()
+    if not (toolchain/'BUILD-INFO.json').is_file():raise SystemExit('Use a packaged go-patch toolchain containing BUILD-INFO.json')
+    identity=json.loads((toolchain/'BUILD-INFO.json').read_text())
+    abi={'arm64':'arm64-v8a','amd64':'x86_64'}[args.arch]
+    build=ROOT/'build'/args.example/abi
+    build.mkdir(parents=True,exist_ok=True)
+    # Overlay source is build output, not part of the root Go module. Tidy
+    # examines all tags, so this boundary also excludes stale overlay imports.
+    (ROOT/'build/go.mod').write_text('module example.invalid/ability-go-build-output\n\ngo 1.26\n')
+    cmake=sdk/'build-tools/cmake/bin/cmake'
+    configure=[cmake,'-S',ROOT/'native','-B',build/'native','-G','Ninja',
+        '-DCMAKE_TOOLCHAIN_FILE='+str(sdk/'build/cmake/ohos.toolchain.cmake'),
+        '-DCMAKE_MAKE_PROGRAM='+str(sdk/'build-tools/cmake/bin/ninja'),
+        '-DOHOS_ARCH='+abi,'-DOHOS_PLATFORM=OHOS','-DOHOS_STL=c++_shared',
+        '-DOHOS_COMPATIBLE_SDK_VERSION=20.0.0','-DABILITY_C_ROOT='+str(ability)]
+    run(configure)
+    run([cmake,'--build',build/'native','--target','oh_ability','--parallel'])
+    env=os.environ.copy()
+    env.update(GOROOT=str(toolchain),GOTOOLCHAIN='local',GOOS='openharmony',GOARCH=args.arch,CGO_ENABLED='1',
+        OHOS_NDK_HOME=str(sdk),CC=str(toolchain/'ohos-scripts'/('cc-'+args.arch)),
+        CXX=str(toolchain/'ohos-scripts'/('cxx-'+args.arch)),
+        CGO_CFLAGS='-I'+str(ability/'ability/include')+' -I'+str(ability/'plugins/clipboard/include')+' -DOH_ABILITY_ENABLE_IME -DOH_ABILITY_ENABLE_DISPLAY -DOH_ABILITY_PLUGIN_NODE',
+        GOCACHE=str(ROOT/'build/gocache'),GOMODCACHE=os.environ.get('GOMODCACHE',str(Path.home()/'go/pkg/mod')))
+    for plugin in ['window','files','url','notification','system-state','app-control','contract']:
+        env['CGO_CFLAGS']+=' -I'+str(ability/'plugins'/plugin/'include')
+    # cgo's cache does not track headers outside the package. Include their
+    # content identity in its flags when the shared Ability ABI changes.
+    header_hash=hashlib.sha256()
+    for header in sorted([*(ability/'ability/include').glob('*.h'),*(ability/'plugins/clipboard/include').glob('*.h'),*ability.glob('plugins/*/include/*.h')]):
+        header_hash.update(header.name.encode());header_hash.update(header.read_bytes())
+    env['CGO_CFLAGS']+=' -DABILITY_GO_ABI_'+header_hash.hexdigest()+'=1'
+    archive=build/'libgoapp.a'
+    package='.'
+    cwd=ROOT/'examples/ability' if args.example=='ability' else ROOT/'examples/integration'
+    extra=[]
+    if args.example in ORIGINALS:
+        framework,subpackage=ORIGINALS[args.example]
+        source=ROOT.parent/framework
+        cwd=source;package='./'+subpackage
+        wiring=build/'ability_go_host.go'
+        wiring.write_text("//go:build openharmony && cgo\n\npackage main\nimport adapter \"github.com/harmony-contrib/openharmony-ability-go/adapters/"+framework+"\"\nfunc init(){adapter.Register(\""+framework+"\",func()error{main();return nil})}\n")
+        overlay=build/'overlay.json'
+        overlay.write_text(json.dumps({'Replace':{str(source/subpackage/'ability_go_host.go'):str(wiring)}}))
+        modfile=build/'app.mod'
+        mod=(source/'go.mod').read_text()
+        mod+='\nrequire (\n github.com/harmony-contrib/openharmony-ability-go v0.0.0\n github.com/harmony-contrib/openharmony-ability-go/adapters/'+framework+' v0.0.0\n)\n'
+        mod+='\nreplace github.com/harmony-contrib/openharmony-ability-go => '+str(ROOT)+'\n'
+        mod+='replace github.com/harmony-contrib/openharmony-ability-go/adapters/'+framework+' => '+str(ROOT/'adapters'/framework)+'\n'
+        modfile.write_text(mod)
+        original_sum=source/'go.sum'
+        if original_sum.exists():shutil.copy2(original_sum,build/'app.sum')
+        extra=['-modfile='+str(modfile),'-overlay='+str(overlay)]
+    run([toolchain/'bin/go','build','-mod=mod',*extra,'-tags=mygo_noinspector,mygo_custom_backend,viva_custom_backend,ability_go_validate','-trimpath','-buildmode=c-archive','-o',archive,package],cwd=cwd,env=env)
+    run(configure+['-DABILITY_GO_ARCHIVE='+str(archive)])
+    run([cmake,'--build',build/'native','--target','entry','--parallel'])
+    library=build/'native/libentry.so'
+    output=ROOT/'examples/hap/entry/libs'/abi/'libentry.so'
+    output.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(library,output)
+    obsolete=output.parent/'libepoxy.so'
+    if obsolete.exists():obsolete.unlink()
+    def tree_identity(root):
+        files=subprocess.check_output(['git','-C',root,'ls-files','-z','--cached','--others','--exclude-standard'])
+        digest=hashlib.sha256()
+        for name in sorted(set(files.decode().split('\0'))-set([''])):
+            path=root/name
+            if not path.is_file():continue
+            digest.update(name.encode());digest.update(b'\0');digest.update(path.read_bytes());digest.update(b'\0')
+        revision=subprocess.run(['git','-C',root,'rev-parse','--verify','HEAD'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        return {'revision':revision.stdout.strip() if revision.returncode==0 else None, 'sourceSha256':digest.hexdigest()}
+    sources={name:tree_identity(root) for name,root in [('abilityGo',ROOT),('abilityC',ability),('viva',ROOT.parent/'viva'),('mygo',ROOT.parent/'mygo')]}
+    record={'sources':sources,'example':args.example,'arch':args.arch,'go':subprocess.check_output([toolchain/'bin/go','version'],env=env,text=True).strip(),
+        'toolchain':identity,'archiveSha256':sha(archive),'librarySha256':sha(library),'library':str(library),
+        'abilityCRevision':subprocess.check_output(['git','-C',ability,'rev-parse','HEAD'],text=True).strip(),
+        'abilityCDiffSha256':hashlib.sha256(subprocess.check_output(['git','-C',ability,'diff'])).hexdigest()}
+    (build/'build.json').write_text(json.dumps(record,indent=2)+'\n')
+    print(library)
+if __name__=='__main__':main()

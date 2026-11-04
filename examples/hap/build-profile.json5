@@ -1,0 +1,70 @@
+{
+  "app": {
+    "signingConfigs": [],
+    "products": [
+      {
+        "name": "default",
+        "targetSdkVersion": "26.0.0",
+        "compatibleSdkVersion": "6.0.0(20)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "nativeCompiler": "BiSheng",
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug"
+      },
+      {
+        "name": "release"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "native_ability",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/native_ability"
+    },
+    {
+      "name": "plugin_window",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/window"
+    },
+    {
+      "name": "plugin_files",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/files"
+    },
+    {
+      "name": "plugin_url",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/url"
+    },
+    {
+      "name": "plugin_notification",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/notification"
+    },
+    {
+      "name": "plugin_system_state",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/system-state"
+    },
+    {
+      "name": "plugin_app_control",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/app-control"
+    }
+  ]
+}

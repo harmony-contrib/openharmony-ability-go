@@ -1,0 +1,309 @@
+{
+  "date": "2026-11-04",
+  "device": "127.0.0.1:5555",
+  "mode": "UI emulator, unsigned HAP, arm64, GLES3",
+  "cases": [
+    {
+      "name": "ability-plugin-current",
+      "result": "PASS",
+      "evidence": "evidence/local/ability-plugin-current/verification.json",
+      "hapSha256": "dd4a467aa6275e29a9da246d01c9f913b5edd4704f52818f037f16a442558efc"
+    },
+    {
+      "name": "mygo-plugin-leased",
+      "result": "PASS",
+      "evidence": "evidence/local/mygo-plugin-leased/verification.json",
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643"
+    },
+    {
+      "name": "mygo-plugin-leased-ime",
+      "result": "PASS",
+      "evidence": "evidence/local/mygo-plugin-leased-ime/input-verification.json",
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643"
+    },
+    {
+      "name": "mygo-plugin-leased-clipboard",
+      "result": "PASS",
+      "evidence": "evidence/local/mygo-plugin-leased-clipboard/clipboard-verification.json",
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643"
+    },
+    {
+      "name": "mygo-plugin-close",
+      "result": "PASS",
+      "evidence": "evidence/local/mygo-plugin-close/verification.json",
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643"
+    },
+    {
+      "name": "viva-plugin-terminal",
+      "result": "PASS",
+      "evidence": "evidence/local/viva-plugin-terminal/verification.json",
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643"
+    },
+    {
+      "name": "viva-plugin-terminal-ime",
+      "result": "PASS",
+      "evidence": "evidence/local/viva-plugin-terminal-ime/input-verification.json",
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643"
+    },
+    {
+      "name": "viva-plugin-terminal-clipboard",
+      "result": "PASS",
+      "evidence": "evidence/local/viva-plugin-terminal-clipboard/clipboard-verification.json",
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643"
+    },
+    {
+      "name": "viva-plugin-close",
+      "result": "PASS",
+      "evidence": "evidence/local/viva-plugin-close/verification.json",
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643"
+    },
+    {
+      "name": "mygo-gallery-current",
+      "result": "PASS",
+      "evidence": "evidence/local/mygo-gallery-current/verification.json",
+      "hapSha256": "e1589394341bd45df8fcc7a1148a563b4de5c4a6c9c0df202c05d9708b2e4b69"
+    },
+    {
+      "name": "viva-original-textfield-plugin-final",
+      "result": "PASS",
+      "evidence": "evidence/local/viva-original-textfield-plugin-final/verification.json",
+      "hapSha256": "ab141c016c7ca3fdef445f01cedbde781562742773dab8c8fc27af2fed46ce17"
+    },
+    {
+      "name": "viva-original-textfield-plugin-ime",
+      "result": "PASS",
+      "evidence": "evidence/local/viva-original-textfield-plugin-ime/input-verification.json",
+      "hapSha256": "ab141c016c7ca3fdef445f01cedbde781562742773dab8c8fc27af2fed46ce17"
+    },
+    {
+      "name": "viva-plugin-final-view",
+      "result": "PASS",
+      "evidence": "evidence/local/viva-plugin-final-view/verification.json",
+      "hapSha256": "a6d13d54053702db4297e9b6437676c4c0c98c4bb1145715aba1e62b676d3a4d"
+    }
+  ],
+  "artifacts": {
+    "dd4a467aa6275e29a9da246d01c9f913b5edd4704f52818f037f16a442558efc": {
+      "hapSha256": "dd4a467aa6275e29a9da246d01c9f913b5edd4704f52818f037f16a442558efc",
+      "nativeLibraries": {
+        "arm64-v8a/libentry.so": "d8d731b27f0627f5e2da910b7f8b2dd8861beea60cd03996f1060940a3f6300e"
+      },
+      "nativeBuilds": [
+        {
+          "example": "ability",
+          "arch": "arm64",
+          "go": "go version go1.27.3 darwin/arm64",
+          "toolchain": {
+            "target": {
+              "name": "darwin-arm64",
+              "goos": "darwin",
+              "goarch": "arm64"
+            },
+            "upstream": "go1.27.3",
+            "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+          },
+          "sources": {
+            "abilityGo": {
+              "revision": null,
+              "sourceSha256": "dfcd28ecba37905296036d50ee5eb145eb0b7f7e8c3b2bb67d927c8773386154"
+            },
+            "abilityC": {
+              "revision": "9a9d84665915ef20507be10a515464f5b89f3a7b",
+              "sourceSha256": "0a67a4c46dc17fd17252e2b941c0b91800555a9c4dc1be036e41f998ea2c250d"
+            },
+            "viva": {
+              "revision": "f52d292a9f8c82077b1ebe9be2a78cf9e54d66ab",
+              "sourceSha256": "c731d4d3673f3fe33963831eed9ba91c0f50e7097431f11df4c93e95c48704cf"
+            },
+            "mygo": {
+              "revision": "48da1ba597de161d986707fc17fac1c4cdf4f904",
+              "sourceSha256": "4598f70fdd0af69a9eb956c6205ecc03721c5476abaccfa99777d2295b98e10c"
+            }
+          },
+          "archiveSha256": "6c73563e41468e0391fbd696acf41a25091b97278e9e961d11fb48ef067f8832",
+          "librarySha256": "d8d731b27f0627f5e2da910b7f8b2dd8861beea60cd03996f1060940a3f6300e"
+        }
+      ]
+    },
+    "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643": {
+      "hapSha256": "45570f1c28dffbe1ef03fa1443ea918ddb7d4af75f4cfde0bf5ee17dee0e9643",
+      "nativeLibraries": {
+        "arm64-v8a/libentry.so": "176591f0756cbe3f71cd91342c71547d8fe6d7565f70f806f7480fd86df46bb5"
+      },
+      "nativeBuilds": [
+        {
+          "example": "integration",
+          "arch": "arm64",
+          "go": "go version go1.27.3 darwin/arm64",
+          "toolchain": {
+            "target": {
+              "name": "darwin-arm64",
+              "goos": "darwin",
+              "goarch": "arm64"
+            },
+            "upstream": "go1.27.3",
+            "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+          },
+          "sources": {
+            "abilityGo": {
+              "revision": null,
+              "sourceSha256": "dfcd28ecba37905296036d50ee5eb145eb0b7f7e8c3b2bb67d927c8773386154"
+            },
+            "abilityC": {
+              "revision": "9a9d84665915ef20507be10a515464f5b89f3a7b",
+              "sourceSha256": "0a67a4c46dc17fd17252e2b941c0b91800555a9c4dc1be036e41f998ea2c250d"
+            },
+            "viva": {
+              "revision": "f52d292a9f8c82077b1ebe9be2a78cf9e54d66ab",
+              "sourceSha256": "c731d4d3673f3fe33963831eed9ba91c0f50e7097431f11df4c93e95c48704cf"
+            },
+            "mygo": {
+              "revision": "48da1ba597de161d986707fc17fac1c4cdf4f904",
+              "sourceSha256": "4598f70fdd0af69a9eb956c6205ecc03721c5476abaccfa99777d2295b98e10c"
+            }
+          },
+          "archiveSha256": "b2a92a5424ad539746b8d95bc9ffe970653d08f5a2260ba037256a2625eeda39",
+          "librarySha256": "176591f0756cbe3f71cd91342c71547d8fe6d7565f70f806f7480fd86df46bb5"
+        }
+      ]
+    },
+    "e1589394341bd45df8fcc7a1148a563b4de5c4a6c9c0df202c05d9708b2e4b69": {
+      "hapSha256": "e1589394341bd45df8fcc7a1148a563b4de5c4a6c9c0df202c05d9708b2e4b69",
+      "nativeLibraries": {
+        "arm64-v8a/libentry.so": "4b0455888d96b4085dd2f5ab8c6283e8cdc34168942613c553c412fced2cf158"
+      },
+      "nativeBuilds": [
+        {
+          "example": "mygo-gallery",
+          "arch": "arm64",
+          "go": "go version go1.27.3 darwin/arm64",
+          "toolchain": {
+            "target": {
+              "name": "darwin-arm64",
+              "goos": "darwin",
+              "goarch": "arm64"
+            },
+            "upstream": "go1.27.3",
+            "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+          },
+          "sources": {
+            "abilityGo": {
+              "revision": null,
+              "sourceSha256": "dfcd28ecba37905296036d50ee5eb145eb0b7f7e8c3b2bb67d927c8773386154"
+            },
+            "abilityC": {
+              "revision": "9a9d84665915ef20507be10a515464f5b89f3a7b",
+              "sourceSha256": "0a67a4c46dc17fd17252e2b941c0b91800555a9c4dc1be036e41f998ea2c250d"
+            },
+            "viva": {
+              "revision": "f52d292a9f8c82077b1ebe9be2a78cf9e54d66ab",
+              "sourceSha256": "c731d4d3673f3fe33963831eed9ba91c0f50e7097431f11df4c93e95c48704cf"
+            },
+            "mygo": {
+              "revision": "48da1ba597de161d986707fc17fac1c4cdf4f904",
+              "sourceSha256": "4598f70fdd0af69a9eb956c6205ecc03721c5476abaccfa99777d2295b98e10c"
+            }
+          },
+          "archiveSha256": "4a5d84252947a5ca3a44f56ebb2813658556f6d417379d5cd0e07a7f3eedb0a7",
+          "librarySha256": "4b0455888d96b4085dd2f5ab8c6283e8cdc34168942613c553c412fced2cf158"
+        }
+      ]
+    },
+    "ab141c016c7ca3fdef445f01cedbde781562742773dab8c8fc27af2fed46ce17": {
+      "hapSha256": "ab141c016c7ca3fdef445f01cedbde781562742773dab8c8fc27af2fed46ce17",
+      "nativeLibraries": {
+        "arm64-v8a/libentry.so": "5032240139bd7f13d349941f496a281efdc380cf6157470bd877138e51f2b9e2"
+      },
+      "nativeBuilds": [
+        {
+          "example": "viva-textfield",
+          "arch": "arm64",
+          "go": "go version go1.27.3 darwin/arm64",
+          "toolchain": {
+            "target": {
+              "name": "darwin-arm64",
+              "goos": "darwin",
+              "goarch": "arm64"
+            },
+            "upstream": "go1.27.3",
+            "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+          },
+          "sources": {
+            "abilityGo": {
+              "revision": null,
+              "sourceSha256": "06096d67f06401342ab466e8901317869dc4f7fc0ae21203e650daf907b2f5fe"
+            },
+            "abilityC": {
+              "revision": "9a9d84665915ef20507be10a515464f5b89f3a7b",
+              "sourceSha256": "2b0c11458895890423c47968a76352be3f134a3699f34fb9b05c62b03aee171b"
+            },
+            "viva": {
+              "revision": "f52d292a9f8c82077b1ebe9be2a78cf9e54d66ab",
+              "sourceSha256": "c731d4d3673f3fe33963831eed9ba91c0f50e7097431f11df4c93e95c48704cf"
+            },
+            "mygo": {
+              "revision": "48da1ba597de161d986707fc17fac1c4cdf4f904",
+              "sourceSha256": "4598f70fdd0af69a9eb956c6205ecc03721c5476abaccfa99777d2295b98e10c"
+            }
+          },
+          "archiveSha256": "ee1b317690f2f13e134273ecc26ed3a0cd33b253ebbd1af98e9cd8d5a5b3b6bb",
+          "librarySha256": "5032240139bd7f13d349941f496a281efdc380cf6157470bd877138e51f2b9e2"
+        }
+      ]
+    },
+    "a6d13d54053702db4297e9b6437676c4c0c98c4bb1145715aba1e62b676d3a4d": {
+      "hapSha256": "a6d13d54053702db4297e9b6437676c4c0c98c4bb1145715aba1e62b676d3a4d",
+      "nativeLibraries": {
+        "arm64-v8a/libentry.so": "176591f0756cbe3f71cd91342c71547d8fe6d7565f70f806f7480fd86df46bb5"
+      },
+      "nativeBuilds": [
+        {
+          "example": "integration",
+          "arch": "arm64",
+          "go": "go version go1.27.3 darwin/arm64",
+          "toolchain": {
+            "target": {
+              "name": "darwin-arm64",
+              "goos": "darwin",
+              "goarch": "arm64"
+            },
+            "upstream": "go1.27.3",
+            "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+          },
+          "sources": {
+            "abilityGo": {
+              "revision": null,
+              "sourceSha256": "dfcd28ecba37905296036d50ee5eb145eb0b7f7e8c3b2bb67d927c8773386154"
+            },
+            "abilityC": {
+              "revision": "9a9d84665915ef20507be10a515464f5b89f3a7b",
+              "sourceSha256": "0a67a4c46dc17fd17252e2b941c0b91800555a9c4dc1be036e41f998ea2c250d"
+            },
+            "viva": {
+              "revision": "f52d292a9f8c82077b1ebe9be2a78cf9e54d66ab",
+              "sourceSha256": "c731d4d3673f3fe33963831eed9ba91c0f50e7097431f11df4c93e95c48704cf"
+            },
+            "mygo": {
+              "revision": "48da1ba597de161d986707fc17fac1c4cdf4f904",
+              "sourceSha256": "4598f70fdd0af69a9eb956c6205ecc03721c5476abaccfa99777d2295b98e10c"
+            }
+          },
+          "archiveSha256": "b2a92a5424ad539746b8d95bc9ffe970653d08f5a2260ba037256a2625eeda39",
+          "librarySha256": "176591f0756cbe3f71cd91342c71547d8fe6d7565f70f806f7480fd86df46bb5"
+        }
+      ]
+    }
+  },
+  "mygoBinarySize": {
+    "counter": {
+      "beforeBytes": 9423714,
+      "afterBytes": 9423954,
+      "deltaBytes": 240
+    },
+    "hello": {
+      "beforeBytes": 9578690,
+      "afterBytes": 9578754,
+      "deltaBytes": 64
+    }
+  }
+}

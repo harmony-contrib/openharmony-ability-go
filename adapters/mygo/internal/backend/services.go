@@ -1,0 +1,422 @@
+//go:build mygo_custom_backend && !js
+
+package mygo
+
+import (
+	"fmt"
+	"github.com/egoist/mygo/backend"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+	"math"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+func (a *Adapter) system() (services.System, error) {
+	if s, ok := a.session.Platform().(services.System); ok {
+		return s, nil
+	}
+	return nil, host.ErrUnsupported
+}
+func (a *Adapter) queueWindow(r services.WindowRequest, applied func()) {
+	_ = a.session.Post(func() {
+		s, e := a.system()
+		if e == nil {
+			e = s.WindowOperation(r)
+		}
+		if e != nil {
+			a.serviceError = e
+			return
+		}
+		if applied != nil {
+			applied()
+		}
+	})
+}
+
+type dialogs struct{ a *Adapter }
+
+func (a *Adapter) Dialogs() backend.Dialogs { return dialogs{a} }
+func filters(values []backend.FileFilter) []services.FileFilter {
+	var out []services.FileFilter
+	for _, f := range values {
+		var patterns []string
+		for _, ext := range f.Extensions {
+			if ext == "*" {
+				patterns = append(patterns, "*")
+			} else {
+				patterns = append(patterns, "*."+strings.TrimPrefix(ext, "."))
+			}
+		}
+		out = append(out, services.FileFilter{Name: f.Name, Pattern: strings.Join(patterns, ";")})
+	}
+	return out
+}
+func (d dialogs) ShowOpenDialog(_ backend.Window, o *backend.OpenDialogOptions, done func([]string, error)) {
+	_ = d.a.session.Post(func() {
+		s, e := d.a.system()
+		if e != nil {
+			done(nil, e)
+			return
+		}
+		kind := "open-file"
+		if o.OpenDirectories {
+			kind = "open-folder"
+			if o.OpenFiles {
+				kind = "open-mixed"
+			}
+		}
+		paths, e := s.ChooseFiles(services.FileDialog{Kind: kind, Multiple: o.Multiple, DefaultLocation: o.DefaultPath, Filters: filters(o.Filters)})
+		done(paths, e)
+	})
+}
+func (d dialogs) ShowSaveDialog(_ backend.Window, o *backend.SaveDialogOptions, done func(string, error)) {
+	_ = d.a.session.Post(func() {
+		s, e := d.a.system()
+		if e != nil {
+			done("", e)
+			return
+		}
+		paths, e := s.ChooseFiles(services.FileDialog{Kind: "save-file", DefaultLocation: filepath.Dir(o.DefaultPath), SuggestedName: filepath.Base(o.DefaultPath), Filters: filters(o.Filters)})
+		value := ""
+		if len(paths) > 0 {
+			value = paths[0]
+		}
+		done(value, e)
+	})
+}
+func (d dialogs) ShowMessageBox(_ backend.Window, o *backend.MessageBoxOptions, done func(backend.MessageBoxResult, error)) {
+	_ = d.a.session.Post(func() {
+		s, e := d.a.system()
+		if e != nil {
+			done(backend.MessageBoxResult{}, e)
+			return
+		}
+		if o.CheckboxLabel != "" {
+			done(backend.MessageBoxResult{}, host.ErrUnsupported)
+			return
+		}
+		level := uint32(0)
+		if o.Type == "warning" {
+			level = 1
+		} else if o.Type == "error" {
+			level = 2
+		}
+		buttons := o.Buttons
+		if len(buttons) == 0 {
+			buttons = []string{"OK"}
+		}
+		index, e := s.ShowPrompt(services.Prompt{Message: o.Message, Detail: o.Detail, Level: level, Buttons: buttons, CancelIndex: o.CancelID})
+		done(backend.MessageBoxResult{Response: index}, e)
+	})
+}
+
+type shell struct {
+	backend.Shell
+	a *Adapter
+}
+
+func (a *Adapter) Shell() backend.Shell { return shell{Shell: a.Base.Shell(), a: a} }
+func (s shell) OpenExternal(url string) error {
+	system, e := s.a.system()
+	if e != nil {
+		return e
+	}
+	return system.OpenURL(url)
+}
+func (s shell) OpenPath(path string) error {
+	system, e := s.a.system()
+	if e != nil {
+		return e
+	}
+	return system.OpenFile(path)
+}
+func (s shell) ShowItemInFolder(path string) {
+	system, e := s.a.system()
+	if e == nil {
+		s.a.serviceError = system.RevealFile(path)
+	}
+}
+
+type screen struct{ a *Adapter }
+
+func (a *Adapter) Screen() backend.Screen { return screen{a} }
+func (s screen) Displays() []backend.Display {
+	system, e := s.a.system()
+	if e != nil {
+		return nil
+	}
+	values, e := system.Displays()
+	if e != nil {
+		s.a.serviceError = e
+		return nil
+	}
+	var out []backend.Display
+	for _, v := range values {
+		scale := v.Scale
+		if scale <= 0 {
+			scale = 1
+		}
+		dip := func(n int) int { return int(math.Round(float64(n) / scale)) }
+		work := backend.Rect{X: dip(v.WorkArea.X), Y: dip(v.WorkArea.Y), Width: dip(v.WorkArea.Width), Height: dip(v.WorkArea.Height)}
+		if work.Width <= 0 || work.Height <= 0 {
+			work = backend.Rect{Width: dip(v.Width), Height: dip(v.Height)}
+		}
+		out = append(out, backend.Display{ID: v.ID, Bounds: backend.Rect{Width: dip(v.Width), Height: dip(v.Height)}, WorkArea: work, ScaleFactor: scale, Primary: v.Primary})
+	}
+	return out
+}
+func (s screen) CursorPoint() backend.Point { return s.a.pointer }
+
+type theme struct {
+	backend.Theme
+	a *Adapter
+}
+
+func (a *Adapter) Theme() backend.Theme { return theme{Theme: a.Base.Theme(), a: a} }
+func (t theme) IsDark() bool {
+	if e, ok := t.a.session.Platform().(services.Environment); ok {
+		return e.Configuration().Dark
+	}
+	return false
+}
+func (t theme) SetSource(source string) {
+	s, e := t.a.system()
+	if e != nil {
+		t.a.serviceError = e
+		return
+	}
+	mode := -1
+	if source == "dark" {
+		mode = 0
+	} else if source == "light" {
+		mode = 1
+	}
+	t.a.serviceError = s.SetColorMode(mode)
+}
+func (t theme) UIFont() string                       { return "sans-serif" }
+func (t theme) FontRendering() backend.FontRendering { return backend.FontRendering{Antialias: "gray"} }
+func (t theme) Preferences() backend.Preferences {
+	if e, ok := t.a.session.Platform().(services.Environment); ok {
+		return backend.Preferences{TextScale: e.Configuration().TextScale}
+	}
+	return backend.Preferences{}
+}
+
+type appController struct {
+	backend.AppController
+	a *Adapter
+}
+
+func (a *Adapter) App() backend.AppController {
+	return appController{AppController: a.Base.App(), a: a}
+}
+func (c appController) Activate() {
+	c.a.queueWindow(services.WindowRequest{Action: services.WindowFocus}, nil)
+}
+func (c appController) Hide() {
+	if c.a.window != nil {
+		c.a.window.Hide()
+	}
+}
+func (c appController) Unhide() {
+	if c.a.window != nil {
+		c.a.window.Show()
+	}
+}
+func (c appController) IsHidden() bool { return c.a.window != nil && !c.a.window.visible }
+func (c appController) IsActive() bool { return c.a.window != nil && c.a.window.focused }
+func (c appController) PreferredLanguages() []string {
+	if e, ok := c.a.session.Platform().(services.Environment); ok {
+		v := e.Configuration().Language
+		if v != "" {
+			return []string{v}
+		}
+	}
+	return nil
+}
+func (c appController) Region() backend.Region {
+	v := c.PreferredLanguages()
+	locale := ""
+	if len(v) > 0 {
+		locale = v[0]
+	}
+	return backend.Region{Locale: locale, FirstWeekday: -1}
+}
+func (c appController) IsURLSchemeRegistered(scheme, _, _ string) bool {
+	s, e := c.a.system()
+	if e != nil {
+		return false
+	}
+	value, _ := s.CheckURLScheme(scheme)
+	return value
+}
+func (c appController) ShowAboutPanel(o backend.AboutPanelOptions) {
+	s, e := c.a.system()
+	if e != nil {
+		c.a.serviceError = e
+		return
+	}
+	_, c.a.serviceError = s.ShowPrompt(services.Prompt{Message: o.ApplicationName, Detail: strings.Join([]string{o.ApplicationVersion, o.Copyright, o.Credits}, "\n"), Buttons: []string{"OK"}, CancelIndex: 0})
+}
+
+type power struct {
+	backend.Power
+	a *Adapter
+}
+
+func (a *Adapter) Power() backend.Power { return power{Power: a.Base.Power(), a: a} }
+func (p power) KeepAwake(display bool, reason string) func() {
+	if !display {
+		p.a.serviceError = fmt.Errorf("%w: independent CPU wake lock", host.ErrUnsupported)
+		return func() {}
+	}
+	p.a.awake++
+	if p.a.awake == 1 {
+		p.a.queueWindow(services.WindowRequest{Action: services.WindowKeepAwake, On: true}, nil)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = p.a.session.Post(func() {
+				p.a.awake--
+				if p.a.awake == 0 {
+					p.a.queueWindow(services.WindowRequest{Action: services.WindowKeepAwake, On: false}, nil)
+				}
+			})
+		})
+	}
+}
+func (a *Adapter) NotificationsSupported() bool { _, e := a.system(); return e == nil }
+func (a *Adapter) ShowNotification(n *backend.Notification, done func(error)) {
+	_ = a.session.Post(func() {
+		s, e := a.system()
+		if e != nil {
+			done(e)
+			return
+		}
+		if n.Silent || len(n.Image) > 0 || n.Sender != nil {
+			done(host.ErrUnsupported)
+			return
+		}
+		body := n.Body
+		if n.Subtitle != "" {
+			body = n.Subtitle + "\n" + body
+		}
+		done(s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body}))
+		if a.notifications == nil {
+			a.notifications = map[string]bool{}
+		}
+		a.notifications[n.ID] = true
+	})
+}
+func (a *Adapter) RemoveNotification(id string) {
+	_ = a.session.Post(func() {
+		s, e := a.system()
+		if e == nil {
+			e = s.DismissNotification(id)
+		}
+		a.serviceError = e
+		delete(a.notifications, id)
+	})
+}
+func (a *Adapter) RemoveAllNotifications() {
+	for id := range a.notifications {
+		a.RemoveNotification(id)
+	}
+}
+func (w *window) Minimize() {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowMinimize}, func() { w.minimized = true; w.handler.Minimized() })
+}
+func (w *window) IsMinimized() bool { return w.minimized }
+func (w *window) Maximize() {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowMaximize}, func() { w.maximized = true; w.handler.Maximized() })
+}
+func (w *window) Unmaximize() {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowRestore}, func() { w.maximized = false; w.handler.Unmaximized() })
+}
+func (w *window) IsMaximized() bool { return w.maximized }
+func (w *window) Restore() {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowRestore}, func() { w.minimized = false; w.maximized = false; w.handler.Restored() })
+}
+func (w *window) SetFullScreen(on bool) {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowFullscreen, On: on}, func() {
+		w.fullscreen = on
+		if on {
+			w.handler.EnteredFullScreen()
+		} else {
+			w.handler.LeftFullScreen()
+		}
+	})
+}
+func (w *window) IsFullScreen() bool { return w.fullscreen }
+func (w *window) SetAlwaysOnTop(on bool) {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowTopmost, On: on}, func() { w.opts.AlwaysOnTop = on })
+}
+func (w *window) IsAlwaysOnTop() bool { return w.opts.AlwaysOnTop }
+func (w *window) SetMovable(on bool) {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowDraggable, On: on}, func() { w.opts.Movable = on })
+}
+func (w *window) IsMovable() bool { return w.opts.Movable }
+func (w *window) SetIgnoreMouseEvents(on bool) {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowTouchable, On: !on}, nil)
+}
+func (w *window) SetBounds(bounds backend.Rect) {
+	s := w.a.current.Scale
+	if s <= 0 {
+		s = 1
+	}
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowMove, A: int(float64(bounds.X) * s), B: int(float64(bounds.Y) * s)}, nil)
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowResize, A: int(float64(bounds.Width) * s), B: int(float64(bounds.Height) * s)}, nil)
+}
+func (w *window) SetContentBounds(r backend.Rect) { w.SetBounds(r) }
+func (w *window) Center() {
+	if list := w.a.Screen().Displays(); len(list) > 0 {
+		d := list[0]
+		for _, v := range list {
+			if v.Primary {
+				d = v
+				break
+			}
+		}
+		r := w.Bounds()
+		r.X = d.WorkArea.X + (d.WorkArea.Width-r.Width)/2
+		r.Y = d.WorkArea.Y + (d.WorkArea.Height-r.Height)/2
+		w.SetBounds(r)
+	}
+}
+func (w *window) SetMinimumSize(s backend.Size) { w.minimum = s; w.applyLimits() }
+func (w *window) SetMaximumSize(s backend.Size) { w.maximum = s; w.applyLimits() }
+func (w *window) SetResizable(on bool)          { w.opts.Resizable = on; w.applyLimits() }
+func (w *window) applyLimits() {
+	s := w.a.current.Scale
+	if s <= 0 {
+		s = 1
+	}
+	lo, hi := w.minimum, w.maximum
+	if !w.opts.Resizable {
+		b := w.Bounds()
+		lo = backend.Size{Width: b.Width, Height: b.Height}
+		hi = lo
+	}
+	px := func(n int) int { return int(math.Round(float64(n) * s)) }
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowLimits, A: px(lo.Width), B: px(lo.Height), C: px(hi.Width), D: px(hi.Height)}, nil)
+}
+func (w *window) FlashFrame(on bool) {
+	if on {
+		w.a.queueWindow(services.WindowRequest{Action: services.WindowAttention}, nil)
+	}
+}
+func (w *window) SetCursor(cursor backend.Cursor) {
+	icons := map[backend.Cursor]int{backend.CursorDefault: 0, backend.CursorPointer: 19, backend.CursorText: 26, backend.CursorMove: 21, backend.CursorResizeEW: 5, backend.CursorResizeNS: 6, backend.CursorResizeNWSE: 12, backend.CursorResizeNESW: 11, backend.CursorNotAllowed: 15, backend.CursorCrosshair: 13, backend.CursorGrab: 18, backend.CursorGrabbing: 17, backend.CursorResizeN: 4, backend.CursorResizeE: 1, backend.CursorResizeS: 3, backend.CursorResizeW: 2, backend.CursorResizeColumn: 22, backend.CursorResizeRow: 23, backend.CursorVerticalText: 39, backend.CursorCopy: 14, backend.CursorAlias: 0, backend.CursorContextMenu: 0}
+	_ = w.a.session.Post(func() {
+		system, err := w.a.system()
+		if err == nil {
+			err = w.cursorState.Apply(system, cursor == backend.CursorNone, icons[cursor])
+		}
+		if err != nil {
+			w.a.serviceError = err
+		}
+	})
+}

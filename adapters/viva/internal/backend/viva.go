@@ -1,0 +1,663 @@
+// Package viva implements Viva's native backend on an Ability session.
+// Applications use app.RunCanvas or app.RunApplication with their usual UI.
+package viva
+
+import (
+	"errors"
+	"fmt"
+	nativegpu "github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	gpu "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/render"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
+	"unicode/utf16"
+)
+
+type Adapter struct {
+	serviceError error
+	fullscreen   bool
+	maximized    bool
+	minimized    bool
+	cursorState  services.CursorState
+	session      *host.Session
+	device       gpu.GLES
+	text         *textEngine
+	config       *app.BackendConfig
+	rectangles   []app.BackendRectangle
+	labels       []label
+	pictures     map[pictureKey]*picture
+	discarded    []gpu.Texture
+	pictureClock uint64
+	input        *app.BackendTextInput
+	inputCaret   host.Rect
+	dragging     bool
+	dragAnchor   int
+	inputScroll  float32
+	modifiers    ui.Modifiers
+	redraw       atomic.Bool
+	closed       bool
+	visible      bool
+	frameMu      sync.RWMutex
+	bounds       ui.Rect
+	Detail       func() string
+}
+type label struct {
+	picture             *picture
+	x, y, width, height float32
+	layer               uint16
+	clip                gpu.Rect
+	clipped             bool
+}
+
+func New(s *host.Session) (*Adapter, error) {
+	native, ok := s.Platform().(nativegpu.NativeGLES)
+	if !ok {
+		return nil, host.ErrUnsupported
+	}
+	provider, ok := s.Platform().(typography.Provider)
+	if !ok {
+		return nil, host.ErrUnsupported
+	}
+	if _, ok := provider.(typography.Shaper); !ok {
+		return nil, fmt.Errorf("%w: native text shaping", host.ErrUnsupported)
+	}
+	return &Adapter{device: newRenderer(native), text: newTextEngine(provider), session: s, visible: true}, nil
+}
+func (a *Adapter) ExternallyDriven() bool    { return true }
+func (a *Adapter) TextEngine() ui.TextEngine { return a.text }
+func (a *Adapter) Services() app.BackendServices {
+	families := func(mono bool) []string {
+		registry, ok := a.session.Platform().(typography.Registry)
+		if !ok {
+			return nil
+		}
+		values, err := registry.FontFamilies()
+		if err != nil {
+			return nil
+		}
+		var out []string
+		for _, f := range values {
+			if !mono || f.Monospaced {
+				out = append(out, f.Name)
+			}
+		}
+		return out
+	}
+	result := app.BackendServices{FontFamilies: func() []string { return families(false) }, MonospaceFamilies: func() []string { return families(true) }}
+	if native, ok := a.session.Platform().(services.Clipboard); ok {
+		mapError := func(err error) error {
+			if errors.Is(err, services.ErrDenied) {
+				return app.ErrPermissionDenied
+			}
+			return err
+		}
+		result.ClipboardText = func() (string, error) { text, err := services.ClipboardText(native); return text, mapError(err) }
+		result.SetClipboardText = func(text string) error {
+			return mapError(native.WriteClipboard([]services.Record{{{Format: "text/plain", Bytes: []byte(text)}}}))
+		}
+		result.ClipboardImagePNG = func() ([]byte, error) { bytes, err := services.ClipboardImage(native); return bytes, mapError(err) }
+		result.HasClipboardImage = func() bool {
+			formats, err := native.ClipboardFormats()
+			return err == nil && slices.Contains(formats, "image/png")
+		}
+		result.OnClipboardChange = native.WatchClipboard
+	}
+	return result
+}
+func (a *Adapter) Run(config app.BackendConfig) error                     { _, err := a.OpenWindow(config); return err }
+func (a *Adapter) RunApplication(start app.BackendApplicationStart) error { return start(a) }
+func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error) {
+	if a.closed {
+		return nil, host.ErrClosed
+	}
+	if a.config != nil {
+		return nil, fmt.Errorf("%w: Ability owns one XComponent window", host.ErrUnsupported)
+	}
+	if len(config.NativeViews) != 0 {
+		return nil, fmt.Errorf("%w: native child views", host.ErrUnsupported)
+	}
+	a.config = &config
+	if config.Waker != nil {
+		config.Waker.Bind(func() { a.redraw.Store(true); _ = a.session.RequestFrame() })
+	}
+	a.rectangles = append(a.rectangles[:0], config.Rectangles...)
+	if err := a.setLabels(config.TextLabels, 1); err != nil {
+		a.closeWindow()
+		return nil, err
+	}
+	a.input = config.TextInput
+	if config.Actions != nil {
+		config.Actions.RequestClose = func() { a.CloseWindow() }
+		config.Actions.Minimize = func() { _ = a.queueWindow(services.WindowRequest{Action: services.WindowMinimize}) }
+		config.Actions.ToggleMaximize = func() {
+			_ = a.session.Post(func() {
+				system, e := a.nativeSystem()
+				if e != nil {
+					a.serviceError = e
+					return
+				}
+				max, e := system.WindowState(true)
+				if e != nil {
+					a.serviceError = e
+					return
+				}
+				op := services.WindowMaximize
+				if max {
+					op = services.WindowRestore
+				}
+				a.serviceError = system.WindowOperation(services.WindowRequest{Action: op})
+				if a.serviceError == nil {
+					a.maximized = !max
+				}
+			})
+		}
+		config.Actions.Maximized = func() bool { return a.maximized }
+	}
+	a.frameMu.Lock()
+	a.bounds = ui.Rect{Width: float32(config.Width), Height: float32(config.Height)}
+	a.frameMu.Unlock()
+	_ = a.session.RequestFrame()
+	return window{a}, nil
+}
+func (a *Adapter) AddStatusItem(app.BackendStatusItemConfig) (app.BackendStatusItem, error) {
+	return nil, host.ErrUnsupported
+}
+func (a *Adapter) SetDockBadge(string) {}
+func (a *Adapter) Quit()               { _ = a.session.Post(func() { _ = a.session.Exit() }) }
+func (a *Adapter) CloseWindow() {
+	_ = a.session.Post(func() {
+		if a.config == nil {
+			return
+		}
+		if a.config.OnCloseRequest != nil {
+			a.config.OnCloseRequest(func() { _ = a.session.Exit() })
+		} else {
+			_ = a.session.Exit()
+		}
+	})
+}
+
+// Window.Close and Handler.Close have different signatures; window is a small
+// facade so the backend itself can remain the host's lifetime handler.
+type window struct{ *Adapter }
+
+func (w window) Close() { w.CloseWindow() }
+func (a *Adapter) Hide() {
+	_ = a.queueWindow(services.WindowRequest{Action: services.WindowHide})
+	_ = a.session.Post(func() { a.visible = false })
+}
+func (a *Adapter) Show() {
+	_ = a.queueWindow(services.WindowRequest{Action: services.WindowShow})
+	_ = a.session.Post(func() { a.visible = true; _ = a.session.RequestFrame() })
+}
+func (a *Adapter) FrameBounds() (ui.Rect, bool) {
+	a.frameMu.RLock()
+	defer a.frameMu.RUnlock()
+	return a.bounds, !a.session.Closed()
+}
+func (w window) Frame() (ui.Rect, bool) { return w.FrameBounds() }
+
+func (a *Adapter) apply(f app.BackendFrame, err error) (bool, error) {
+	if err != nil {
+		return false, err
+	}
+	if len(f.NativeViews) > 0 {
+		return false, fmt.Errorf("%w: native child views", host.ErrUnsupported)
+	}
+	changed := !f.Update.Empty() || f.Rectangles != nil || f.TextLabels != nil || f.TextInput.Changed
+	if f.Rectangles != nil || !f.Update.Empty() {
+		a.rectangles = append(a.rectangles[:0], f.Rectangles...)
+	}
+	if f.TextLabels != nil {
+		if err := a.setLabels(f.TextLabels, a.session.Surface().Scale); err != nil {
+			return false, err
+		}
+	}
+	if f.TextInput.Changed {
+		a.input = f.TextInput.Input
+	}
+	return changed, nil
+}
+func (a *Adapter) Event(s *host.Session, e host.Event) error {
+	if a.config == nil || a.closed {
+		return nil
+	}
+	c := a.config
+	var f app.BackendFrame
+	var err error
+	force := false
+	switch e.Kind {
+	case host.WindowStateChanged:
+		if e.Command != 0 {
+			return nil
+		}
+		maximized, fullscreen := e.Count == 2, e.Count == 1
+		if maximized != a.maximized {
+			a.maximized = maximized
+			if c.OnMaximize != nil {
+				c.OnMaximize(maximized)
+			}
+		}
+		if fullscreen != a.fullscreen {
+			a.fullscreen = fullscreen
+			if c.OnFullscreen != nil {
+				c.OnFullscreen(fullscreen)
+			}
+		}
+		if minimized := e.Count == 3; minimized != a.minimized {
+			a.minimized = minimized
+			if c.OnMinimize != nil {
+				c.OnMinimize(minimized)
+			}
+		}
+		force = true
+	case host.ConfigurationChanged:
+		app.BackendAppearanceChanged()
+		force = true
+	case host.CloseRequested:
+		a.CloseWindow()
+		return nil
+	case host.SurfaceMoved:
+		a.frameMu.Lock()
+		a.bounds.X = float32(e.Surface.OriginX / e.Surface.Scale)
+		a.bounds.Y = float32(e.Surface.OriginY / e.Surface.Scale)
+		a.frameMu.Unlock()
+		if c.OnFrameChange != nil {
+			bounds, _ := a.FrameBounds()
+			c.OnFrameChange(bounds)
+		}
+		return a.syncInput()
+	case host.SurfaceCreated, host.SurfaceChanged:
+		w, h := e.Surface.LogicalSize()
+		a.frameMu.Lock()
+		a.bounds = ui.Rect{X: float32(e.Surface.OriginX / e.Surface.Scale), Y: float32(e.Surface.OriginY / e.Surface.Scale), Width: float32(w), Height: float32(h)}
+		a.frameMu.Unlock()
+		if c.OnResize != nil {
+			f, err = c.OnResize(app.BackendSize{Width: float32(w), Height: float32(h), Scale: float32(e.Surface.Scale)})
+		}
+		force = true
+	case host.Background, host.SurfaceDestroyed:
+		a.modifiers = 0
+		a.dragging = false
+		if c.OnFocusLost != nil {
+			f, err = c.OnFocusLost()
+		}
+	case host.FocusChanged:
+		force = true
+		if !e.Focused {
+			a.modifiers = 0
+			a.dragging = false
+		}
+		if !e.Focused && c.OnFocusLost != nil {
+			f, err = c.OnFocusLost()
+		}
+	case host.PointerInput:
+		p := e.Pointer
+		k := app.BackendPointerMove
+		switch p.Action {
+		case host.PointerDown:
+			k = app.BackendPointerDown
+		case host.PointerUp:
+			k = app.BackendPointerUp
+		case host.PointerLeave:
+			k = app.BackendPointerExit
+		case host.PointerCancel:
+			if c.OnFocusLost != nil {
+				f, err = c.OnFocusLost()
+			}
+			goto applied
+		}
+		if c.OnPointer != nil {
+			f, err = c.OnPointer(app.BackendPointerEvent{Kind: k, X: float32(p.X), Y: float32(p.Y), Button: ui.PointerButton(p.Button), ClickCount: 1, Modifiers: a.modifiers})
+		}
+	case host.ScrollInput:
+		if c.OnScroll != nil {
+			f, err = c.OnScroll(app.BackendScrollEvent{X: float32(e.Pointer.X), Y: float32(e.Pointer.Y), DeltaX: float32(e.X), DeltaY: float32(e.Y), Precise: e.Precise, Modifiers: a.modifiers})
+		}
+	case host.KeyInput:
+		modifier := vivaModifier(e.Key.Code)
+		if e.Key.Down {
+			a.modifiers |= modifier
+		} else {
+			a.modifiers &^= modifier
+		}
+		key, character := vivaKey(e.Key)
+		event := app.BackendKeyEvent{Key: key, Text: character, Typed: character, Code: uint32(e.Key.Code), Release: !e.Key.Down, Modifiers: a.modifiers}
+		if a.input != nil && e.Key.Down && !a.input.Terminal && !a.input.State.Composing {
+			if action := app.BackendTextClipboardAction(event); action != 0 {
+				err = a.clipboardEdit(action)
+				force = true
+				break
+			}
+			command, handled := app.BackendTextEditingCommand(event)
+			if !handled {
+				command, handled = app.BackendTextHistoryCommand(event)
+			}
+			if !handled {
+				switch key {
+				case ui.KeyBackspace:
+					command, handled = app.BackendTextDeleteBackward, true
+				case ui.KeyDelete:
+					command, handled = app.BackendTextDeleteForward, true
+				case ui.KeyEnter:
+					if a.input.Multiline {
+						command, handled = app.BackendTextInsertNewline, true
+					}
+				}
+			}
+			if handled {
+				err = a.edit(app.BackendTextEvent{Kind: app.BackendTextCommandEvent, Command: command})
+				force = true
+				break
+			}
+		}
+		if e.Key.Down && c.OnShortcut != nil {
+			var handled bool
+			f, handled, err = c.OnShortcut(event)
+			if err != nil || handled {
+				force = handled
+				break
+			}
+		}
+		if c.OnKey != nil {
+			f, err = c.OnKey(event)
+		}
+	case host.TextInput:
+		err = a.edit(app.BackendTextEvent{Kind: app.BackendTextInsert, Text: e.Text})
+		force = true
+	case host.DeleteBackward:
+		err = a.deleteNativeText(false, e.Count)
+		force = true
+	case host.Enter:
+		err = a.edit(app.BackendTextEvent{Kind: app.BackendTextCommandEvent, Command: app.BackendTextInsertNewline})
+		force = true
+	case host.TextPreedit:
+		value := []rune(e.Text)
+		event := app.BackendTextEvent{Kind: app.BackendTextSetMarked, Text: e.Text, MarkedSelection: text.Range{Start: len(value), End: len(value)}}
+		if a.input != nil && e.Range.Start >= 0 && e.Range.End >= 0 {
+			event.HasReplacement = true
+			event.Replacement = text.Range{Start: runeAtUnits(a.input.State.Value, e.Range.Start), End: runeAtUnits(a.input.State.Value, e.Range.End)}
+		}
+		err = a.edit(event)
+		force = true
+	case host.TextPreeditEnd:
+		err = a.edit(app.BackendTextEvent{Kind: app.BackendTextUnmark})
+		force = true
+	case host.TextSelection:
+		if a.input != nil {
+			err = a.edit(app.BackendTextEvent{Kind: app.BackendTextSetSelection, Selection: text.Range{Start: runeAtUnits(a.input.State.Value, e.Range.Start), End: runeAtUnits(a.input.State.Value, e.Range.End)}})
+		}
+		force = true
+	case host.DeleteForward:
+		err = a.deleteNativeText(true, e.Count)
+		force = true
+	case host.MoveCaret:
+		switch e.Command {
+		case 1, 2:
+			key := ui.KeyUp
+			if e.Command == 2 {
+				key = ui.KeyDown
+			}
+			if c.OnKey != nil {
+				f, err = c.OnKey(app.BackendKeyEvent{Key: key, Modifiers: a.modifiers})
+			}
+		case 3, 4:
+			command := app.BackendTextMoveLeft
+			if e.Command == 4 {
+				command = app.BackendTextMoveRight
+			}
+			err = a.edit(app.BackendTextEvent{Kind: app.BackendTextCommandEvent, Command: command})
+		}
+		force = true
+	case host.TextCommand:
+		if action := map[int]byte{3: 'x', 4: 'c', 5: 'v'}[e.Command]; action != 0 {
+			err = a.clipboardEdit(action)
+		}
+		if e.Command == 0 {
+			err = a.edit(app.BackendTextEvent{Kind: app.BackendTextCommandEvent, Command: app.BackendTextSelectAll})
+		}
+		force = true
+
+	}
+applied:
+	changed, err := a.apply(f, err)
+	if err != nil {
+		return err
+	}
+	if e.Kind == host.PointerInput {
+		edited, editErr := a.pointerEditor(e.Pointer)
+		if editErr != nil {
+			return editErr
+		}
+		force = force || edited
+	}
+	if changed || force {
+		return s.RequestFrame()
+	}
+	return nil
+}
+func (a *Adapter) edit(e app.BackendTextEvent) error {
+	if a.input == nil || a.input.OnEvent == nil {
+		return nil
+	}
+	state, err := a.input.OnEvent(e)
+	if err != nil {
+		return err
+	}
+	a.input.State = state
+	// Native editor callbacks mutate the Go editor. The regular painter owns
+	// its controls, undo history and redraw; no second editor is constructed.
+	a.redraw.Store(true)
+	return nil
+}
+func (a *Adapter) Frame(s *host.Session, f host.Frame) (err error) {
+	if a.closed || a.config == nil || !a.visible {
+		return nil
+	}
+	if a.redraw.Swap(false) && a.config.OnRedraw != nil {
+		if _, err = a.apply(a.config.OnRedraw()); err != nil {
+			return err
+		}
+	}
+	if a.text.err != nil {
+		return a.text.err
+	}
+	if err = a.device.BeginGLES(f.Surface); err != nil {
+		return err
+	}
+	ended := false
+	defer func() {
+		if !ended {
+			_ = a.device.EndGLES(false)
+		}
+	}()
+	a.trimPictures()
+	for _, t := range a.discarded {
+		a.device.DeleteGLES(t)
+	}
+	a.discarded = nil
+	c := a.config.ClearColor
+	if err = a.device.ClearGLES(gpu.Color{R: float32(c.Red), G: float32(c.Green), B: float32(c.Blue), A: float32(c.Alpha)}); err != nil {
+		return err
+	}
+	if err = a.renderEditor(f); err != nil {
+		return err
+	}
+	err = a.device.EndGLES(true)
+	ended = true
+	if err == nil {
+		err = a.syncInput()
+	}
+	return err
+}
+func (a *Adapter) syncInput() error {
+	if a.input == nil {
+		return a.session.Platform().SetTextInput(host.TextState{})
+	}
+	i := a.input
+	st := i.State
+	runes := []rune(st.Value)
+	sel := host.TextRange{Start: len(utf16.Encode(runes[:min(max(st.Selection.Start, 0), len(runes))])), End: len(utf16.Encode(runes[:min(max(st.Selection.End, 0), len(runes))]))}
+	return a.session.Platform().SetTextInput(host.TextState{Active: true, Multiline: i.Multiline, Secure: i.Secure, Surrounding: st.Value, Selection: sel, Composing: st.Composing, Caret: a.inputCaret})
+}
+func (a *Adapter) closeWindow() {
+	if a.config == nil {
+		return
+	}
+	c := a.config
+	a.config = nil
+	if c.Waker != nil {
+		c.Waker.Unbind()
+	}
+	if c.OnClosed != nil {
+		c.OnClosed()
+	}
+}
+func (a *Adapter) Close(*host.Session) {
+	if native, ok := a.session.Platform().(services.Clipboard); ok {
+		_ = native.WatchClipboard(nil)
+	}
+	if a.closed {
+		return
+	}
+	a.closed = true
+	a.releasePictures()
+	a.closeWindow()
+	_ = a.session.Platform().SetTextInput(host.TextState{})
+	a.labels = nil
+	a.rectangles = nil
+}
+func (a *Adapter) Diagnostics() string {
+	i := a.device.GLESInfo()
+	s := fmt.Sprintf("Viva native backend; %s; presents=%d draws=%d; window-maximized=%t minimized=%t fullscreen=%t", i.Version, i.Presents, i.Draws, a.maximized, a.minimized, a.fullscreen)
+	if a.input != nil {
+		s += fmt.Sprintf("; selection=%d:%d", a.input.State.Selection.Start, a.input.State.Selection.End)
+	}
+	if a.serviceError != nil {
+		s += fmt.Sprintf("; service-error=%q", a.serviceError.Error())
+	}
+	if a.Detail != nil {
+		s += "; " + a.Detail()
+	}
+	return s
+}
+
+func vivaKey(k host.Key) (ui.Key, string) {
+	keys := map[int32]ui.Key{2012: ui.KeyUp, 2013: ui.KeyDown, 2014: ui.KeyLeft, 2015: ui.KeyRight, 2045: ui.KeyAltLeft, 2046: ui.KeyAltRight, 2047: ui.KeyShiftLeft, 2048: ui.KeyShiftRight, 2049: ui.KeyTab, 2054: ui.KeyEnter, 2055: ui.KeyBackspace, 2068: ui.KeyPageUp, 2069: ui.KeyPageDown, 2070: ui.KeyEscape, 2071: ui.KeyDelete, 2072: ui.KeyControlLeft, 2073: ui.KeyControlRight, 2076: ui.KeyMetaLeft, 2077: ui.KeyMetaRight, 2081: ui.KeyHome, 2082: ui.KeyEnd}
+	if key, ok := keys[k.Code]; ok {
+		return key, ""
+	}
+	r := k.Rune
+	if r == 0 {
+		switch {
+		case k.Code >= 2017 && k.Code <= 2042:
+			r = 'a' + rune(k.Code-2017)
+		case k.Code >= 2000 && k.Code <= 2009:
+			r = '0' + rune(k.Code-2000)
+		case k.Code == 2050:
+			r = ' '
+		}
+	}
+	if r != 0 {
+		return ui.KeyUnknown, string(r)
+	}
+	return ui.KeyUnknown, ""
+}
+
+func (a *Adapter) render(f host.Frame) error {
+	slices.SortStableFunc(a.rectangles, func(a, b app.BackendRectangle) int { return int(a.Layer) - int(b.Layer) })
+	slices.SortStableFunc(a.labels, func(a, b label) int { return int(a.layer) - int(b.layer) })
+	ri, li := 0, 0
+	d := a.device
+	for ri < len(a.rectangles) || li < len(a.labels) {
+		layer := uint16(65535)
+		if ri < len(a.rectangles) {
+			layer = a.rectangles[ri].Layer
+		}
+		if li < len(a.labels) && a.labels[li].layer < layer {
+			layer = a.labels[li].layer
+		}
+		var primitives []gpu.Primitive
+		for ri < len(a.rectangles) && a.rectangles[ri].Layer == layer {
+			r := a.rectangles[ri]
+			ri++
+			v := gpu.Primitive{Bounds: gpu.Rect(r.Bounds), Color: gpu.Color{R: r.Color.Red, G: r.Color.Green, B: r.Color.Blue, A: r.Color.Alpha}, Radius: r.Radius, Layer: r.Layer, Clipped: r.Clipped, Clip: gpu.Rect(r.Clip), EdgeMask: r.EdgeMask, Shaded: r.Shade.On}
+			switch r.Kind {
+			case app.BackendTriangleKind:
+				v.Kind = gpu.Triangle
+				for i := range r.Points {
+					v.Points[i] = gpu.Point(r.Points[i])
+				}
+				for i := range r.Shade.Colors {
+					c := r.Shade.Colors[i]
+					v.Shades[i] = gpu.Color{R: c.Red, G: c.Green, B: c.Blue, A: c.Alpha}
+				}
+			case app.BackendShadowKind:
+				v.Kind = gpu.Shadow
+				v.ShadowOffset = gpu.Point{X: r.Shadow.OffsetX, Y: r.Shadow.OffsetY}
+				v.ShadowSpread = r.Shadow.Spread
+				v.ShadowBlur = r.Shadow.Blur
+			}
+			primitives = append(primitives, v)
+		}
+		if err := d.DrawGLES(primitives); err != nil {
+			return err
+		}
+		for li < len(a.labels) && a.labels[li].layer == layer {
+			l := a.labels[li]
+			li++
+			p := l.picture
+			if p.texture == 0 {
+				t, err := d.UploadGLES(host.Pixels{Bytes: p.pix, Width: p.width, Height: p.height, Stride: p.stride, Format: host.BGRA})
+				if err != nil {
+					return err
+				}
+				p.texture = t
+			}
+			p.used = a.pictureClock
+			if err := d.TextureGLES(p.texture, gpu.Rect{X: l.x, Y: l.y, Width: l.width, Height: l.height}, l.clip, l.clipped); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func vivaModifier(code int32) ui.Modifiers {
+	switch code {
+	case 2047, 2048:
+		return ui.ModifierShift
+	case 2072, 2073:
+		return ui.ModifierControl
+	case 2045, 2046:
+		return ui.ModifierAlt
+	case 2076, 2077:
+		return ui.ModifierMeta
+	}
+	return 0
+}
+
+func (a *Adapter) clipboardEdit(action byte) error {
+	if a.input == nil {
+		return nil
+	}
+	io := a.Services()
+	if io.ClipboardText == nil || io.SetClipboardText == nil {
+		return host.ErrUnsupported
+	}
+	event, changed, err := app.BackendTextClipboardEvent(a.input.State, a.input.Secure, action, io.ClipboardText, io.SetClipboardText)
+	if err != nil {
+		return err
+	}
+	if changed {
+		return a.edit(event)
+	}
+	return nil
+}

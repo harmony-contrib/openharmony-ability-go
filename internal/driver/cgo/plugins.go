@@ -1,0 +1,352 @@
+//go:build openharmony && cgo
+
+package cgo
+
+/*
+#include <stdlib.h>
+#include "plugins.h"
+*/
+import "C"
+import (
+	"fmt"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+)
+
+type pluginResult struct {
+	value    int
+	text     string
+	files    []string
+	displays []services.Display
+	err      error
+}
+
+var pluginCalls = struct {
+	sync.Mutex
+	next    atomic.Uint64
+	pending map[uint64]chan pluginResult
+}{pending: map[uint64]chan pluginResult{}}
+
+func pluginError(status int, message string) error {
+	if status == 0 {
+		return nil
+	}
+	if status == int(C.OH_ABILITY_ERROR_NOT_FOUND) {
+		return fmt.Errorf("%w: %s", host.ErrUnsupported, message)
+	}
+	return fmt.Errorf("ability plugin: status=%d %s", status, message)
+}
+func finishPlugin(token uint64, r pluginResult) {
+	pluginCalls.Lock()
+	done := pluginCalls.pending[token]
+	delete(pluginCalls.pending, token)
+	pluginCalls.Unlock()
+	if done != nil {
+		done <- r
+	}
+}
+func invokePlugin(start func(C.uint64_t) C.int) (pluginResult, error) {
+	token := pluginCalls.next.Add(1)
+	done := make(chan pluginResult, 1)
+	pluginCalls.Lock()
+	pluginCalls.pending[token] = done
+	pluginCalls.Unlock()
+	if code := start(C.uint64_t(token)); code != 0 {
+		pluginCalls.Lock()
+		delete(pluginCalls.pending, token)
+		pluginCalls.Unlock()
+		return pluginResult{}, pluginError(int(code), "")
+	}
+	result := <-done
+	return result, result.err
+}
+func acceptedPlugin(start func(C.uint64_t) C.int) error {
+	r, err := invokePlugin(start)
+	if err == nil && r.value == 0 {
+		err = fmt.Errorf("ability plugin: operation rejected")
+	}
+	return err
+}
+
+//export GoAbilityPluginResult
+func GoAbilityPluginResult(token C.uint64_t, status, value C.int, text, errorText *C.char) {
+	finishPlugin(uint64(token), pluginResult{value: int(value), text: C.GoString(text), err: pluginError(int(status), C.GoString(errorText))})
+}
+
+//export GoAbilityPluginFiles
+func GoAbilityPluginFiles(token C.uint64_t, status C.int, files **C.char, count C.size_t, errorText *C.char) {
+	r := pluginResult{err: pluginError(int(status), C.GoString(errorText))}
+	if uint64(count) > 4096 {
+		r.err = fmt.Errorf("ability plugin: oversized file list")
+	} else if files != nil {
+		for _, p := range unsafe.Slice(files, int(count)) {
+			r.files = append(r.files, C.GoString(p))
+		}
+	}
+	finishPlugin(uint64(token), r)
+}
+
+//export GoAbilityPluginDisplays
+func GoAbilityPluginDisplays(token C.uint64_t, status C.int, displays *C.OHAbility_DisplaySnapshot, count C.size_t, errorText *C.char) {
+	r := pluginResult{err: pluginError(int(status), C.GoString(errorText))}
+	if uint64(count) > 64 {
+		r.err = fmt.Errorf("ability plugin: oversized display list")
+	} else if displays != nil {
+		for _, d := range unsafe.Slice(displays, int(count)) {
+			v := services.Display{ID: int64(d.id), Width: int(d.width), Height: int(d.height), Scale: float64(d.density_pixels), Primary: bool(d.is_default)}
+			if bool(d.has_available_area) {
+				v.WorkArea = services.Bounds{X: int(d.available_area.left), Y: int(d.available_area.top), Width: int(d.available_area.width), Height: int(d.available_area.height)}
+			}
+			r.displays = append(r.displays, v)
+		}
+	}
+	finishPlugin(uint64(token), r)
+}
+func cstring(value string) (*C.char, error) {
+	if strings.ContainsRune(value, 0) {
+		return nil, fmt.Errorf("ability plugin: NUL in string")
+	}
+	return C.CString(value), nil
+}
+func (p *Platform) WindowOperation(request services.WindowRequest) error {
+	text, err := cstring(request.Text)
+	if err != nil {
+		return err
+	}
+	defer C.free(unsafe.Pointer(text))
+	on := C.int(0)
+	if request.On {
+		on = 1
+	}
+	err = acceptedPlugin(func(token C.uint64_t) C.int {
+		return C.og_plugin_window(token, C.int(request.Action), on, C.int64_t(request.A), C.int64_t(request.B), C.int64_t(request.C), C.int64_t(request.D), text)
+	})
+	if err != nil {
+		return fmt.Errorf("ability window action %d: %w", request.Action, err)
+	}
+	return nil
+}
+func (p *Platform) WindowState(maximized bool) (bool, error) {
+	m := C.int(0)
+	if maximized {
+		m = 1
+	}
+	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_window_state(t, m) })
+	return r.value != 0, err
+}
+func (p *Platform) SetCursorImage(img services.CursorImage) error {
+	if img.Width < 1 || img.Height < 1 || img.Width > 1024 || img.Height > 1024 || len(img.RGBA) != img.Width*img.Height*4 || img.HotX < 0 || img.HotX >= img.Width || img.HotY < 0 || img.HotY >= img.Height {
+		return fmt.Errorf("ability plugin: invalid cursor image")
+	}
+	bytes := C.CBytes(img.RGBA)
+	defer C.free(bytes)
+	return acceptedPlugin(func(t C.uint64_t) C.int {
+		return C.og_plugin_custom_cursor(t, (*C.uchar)(bytes), C.size_t(len(img.RGBA)), C.uint32_t(img.Width), C.uint32_t(img.Height), C.uint32_t(img.HotX), C.uint32_t(img.HotY))
+	})
+}
+func (p *Platform) url(op int, value string) (pluginResult, error) {
+	text, err := cstring(value)
+	if err != nil {
+		return pluginResult{}, err
+	}
+	defer C.free(unsafe.Pointer(text))
+	return invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_url(t, C.int(op), text) })
+}
+func (p *Platform) OpenURL(value string) error {
+	r, e := p.url(0, value)
+	if e == nil && r.value == 0 {
+		return fmt.Errorf("ability plugin: URL rejected")
+	}
+	return e
+}
+func (p *Platform) OpenFile(value string) error {
+	r, e := p.url(1, value)
+	if e == nil && r.value == 0 {
+		return fmt.Errorf("ability plugin: file open rejected")
+	}
+	return e
+}
+func (p *Platform) RevealFile(value string) error {
+	r, e := p.url(2, value)
+	if e == nil && r.value == 0 {
+		return fmt.Errorf("ability plugin: reveal rejected")
+	}
+	return e
+}
+func (p *Platform) CheckURLScheme(value string) (bool, error) {
+	r, e := p.url(3, value)
+	return r.value != 0, e
+}
+func (p *Platform) Displays() ([]services.Display, error) {
+	r, e := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_displays(t) })
+	return r.displays, e
+}
+func (p *Platform) BundleCodeDir() (string, error) {
+	r, e := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_code_dir(t) })
+	return r.text, e
+}
+func (p *Platform) SetColorMode(mode int) error {
+	return pluginError(int(C.og_plugin_color_mode(C.int(mode))), "")
+}
+
+// cstrings allocates both strings and their pointer array in C memory.
+func cstrings(values []string) (C.OHAbility_StringList, func(), error) {
+	if len(values) > 4096 {
+		return C.OHAbility_StringList{}, func() {}, fmt.Errorf("ability plugin: oversized string list")
+	}
+	data := C.calloc(C.size_t(max(1, len(values))), C.size_t(unsafe.Sizeof(uintptr(0))))
+	if data == nil {
+		return C.OHAbility_StringList{}, func() {}, fmt.Errorf("ability plugin: allocation failed")
+	}
+	pointers := unsafe.Slice((**C.char)(data), len(values))
+	clean := func() {
+		for _, p := range pointers {
+			C.free(unsafe.Pointer(p))
+		}
+		C.free(data)
+	}
+	for i, v := range values {
+		p, e := cstring(v)
+		if e != nil {
+			clean()
+			return C.OHAbility_StringList{}, func() {}, e
+		}
+		pointers[i] = p
+	}
+	return C.OHAbility_StringList{data: (**C.char)(data), length: C.size_t(len(values))}, clean, nil
+}
+func (p *Platform) ChooseFiles(options services.FileDialog) ([]string, error) {
+	if options.Kind != "open-file" && options.Kind != "open-folder" && options.Kind != "save-file" && options.Kind != "open-mixed" {
+		return nil, fmt.Errorf("ability plugin: invalid file dialog kind")
+	}
+	kind, e := cstring(options.Kind)
+	if e != nil {
+		return nil, e
+	}
+	defer C.free(unsafe.Pointer(kind))
+	location, e := cstring(options.DefaultLocation)
+	if e != nil {
+		return nil, e
+	}
+	defer C.free(unsafe.Pointer(location))
+	suggested, e := cstring(options.SuggestedName)
+	if e != nil {
+		return nil, e
+	}
+	defer C.free(unsafe.Pointer(suggested))
+	if len(options.Filters) > 256 {
+		return nil, fmt.Errorf("ability plugin: too many file filters")
+	}
+	memory := C.calloc(C.size_t(max(1, len(options.Filters))), C.size_t(unsafe.Sizeof(C.OHAbility_FileDialogFilter{})))
+	if memory == nil {
+		return nil, fmt.Errorf("ability plugin: allocation failed")
+	}
+	defer C.free(memory)
+	filters := unsafe.Slice((*C.OHAbility_FileDialogFilter)(memory), len(options.Filters))
+	for i, v := range options.Filters {
+		filters[i].has_name = C.bool(v.Name != "")
+		filters[i].has_pattern = C.bool(v.Pattern != "")
+		name, e := cstring(v.Name)
+		if e != nil {
+			return nil, e
+		}
+		defer C.free(unsafe.Pointer(name))
+		filters[i].name = name
+		pattern, e := cstring(v.Pattern)
+		if e != nil {
+			return nil, e
+		}
+		defer C.free(unsafe.Pointer(pattern))
+		filters[i].pattern = pattern
+	}
+	native := C.OHAbility_FileDialogOptions{dialog_type: kind, allow_many: C.bool(options.Multiple), has_default_location: C.bool(options.DefaultLocation != ""), default_location: location, has_suggested_name: C.bool(options.SuggestedName != ""), suggested_name: suggested, filters: C.OHAbility_FileDialogFilterList{data: (*C.OHAbility_FileDialogFilter)(memory), length: C.size_t(len(filters))}}
+	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_files(t, &native) })
+	return r.files, err
+}
+func (p *Platform) ShowPrompt(options services.Prompt) (int, error) {
+	message, e := cstring(options.Message)
+	if e != nil {
+		return -1, e
+	}
+	defer C.free(unsafe.Pointer(message))
+	detail, e := cstring(options.Detail)
+	if e != nil {
+		return -1, e
+	}
+	defer C.free(unsafe.Pointer(detail))
+	buttons, free, e := cstrings(options.Buttons)
+	if e != nil {
+		return -1, e
+	}
+	defer free()
+	if options.CancelIndex >= len(options.Buttons) {
+		return -1, fmt.Errorf("ability plugin: invalid cancel index")
+	}
+	native := C.OHAbility_WindowPromptRequest{message: message, has_detail: C.bool(options.Detail != ""), detail: detail, level: C.uint32_t(options.Level), buttons: buttons, has_cancel_index: C.bool(options.CancelIndex >= 0), cancel_index: C.uint32_t(max(0, options.CancelIndex))}
+	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_prompt(t, &native) })
+	return r.value, err
+}
+func (p *Platform) ShowNotification(options services.Notification) error {
+	tag, e := cstring(options.Tag)
+	if e != nil {
+		return e
+	}
+	defer C.free(unsafe.Pointer(tag))
+	title, e := cstring(options.Title)
+	if e != nil {
+		return e
+	}
+	defer C.free(unsafe.Pointer(title))
+	body, e := cstring(options.Body)
+	if e != nil {
+		return e
+	}
+	defer C.free(unsafe.Pointer(body))
+	if len(options.Actions) > 32 {
+		return fmt.Errorf("ability plugin: too many notification actions")
+	}
+	memory := C.calloc(C.size_t(max(1, len(options.Actions))), C.size_t(unsafe.Sizeof(C.OHAbility_NotificationAction{})))
+	if memory == nil {
+		return fmt.Errorf("ability plugin: allocation failed")
+	}
+	defer C.free(memory)
+	actions := unsafe.Slice((*C.OHAbility_NotificationAction)(memory), len(options.Actions))
+	for i, a := range options.Actions {
+		id, e := cstring(a.ID)
+		if e != nil {
+			return e
+		}
+		defer C.free(unsafe.Pointer(id))
+		label, e := cstring(a.Label)
+		if e != nil {
+			return e
+		}
+		defer C.free(unsafe.Pointer(label))
+		actions[i] = C.OHAbility_NotificationAction{id: id, label: label}
+	}
+	native := C.OHAbility_ShowNotificationRequest{tag: tag, title: title, body: body, actions: C.OHAbility_NotificationActionList{data: (*C.OHAbility_NotificationAction)(memory), length: C.size_t(len(actions))}}
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification(t, &native, nil) })
+}
+func (p *Platform) DismissNotification(value string) error {
+	tag, e := cstring(value)
+	if e != nil {
+		return e
+	}
+	defer C.free(unsafe.Pointer(tag))
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification(t, nil, tag) })
+}
+
+//export GoAbilityApplicationReady
+func GoAbilityApplicationReady() C.int {
+	// The N-API main thread only reads atomic host state. Before an application
+	// has produced a frame, keep the platform's conservative close default.
+	s := current.Load()
+	if s != nil && !s.Closed() && s.Stats().Frames > 0 {
+		return 1
+	}
+	return 0
+}
