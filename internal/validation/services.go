@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 )
@@ -120,13 +121,14 @@ func Services(s *host.Session) (string, error) {
 		return "", fmt.Errorf("plugin probe webview: %w", host.ErrUnsupported)
 	}
 	webview.WatchWebView("probe", services.WebViewCallbacks{})
-	if err := capabilityProbe(s.Platform()); err != nil {
+	if err := capabilityProbe(s); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("ability-c-plugins=4/4 displays=%d clipboard-formats=%d clipboard-watch=1 accessibility=%s autostart=%t deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 secrets=1 a11y-tree=1 drag=1 audio=1 permission=present process=present", len(displays), len(formats), accessibility, autostartEnabled), nil
+	return fmt.Sprintf("ability-c-plugins=4/4 displays=%d clipboard-formats=%d clipboard-watch=1 accessibility=%s autostart=%t deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 secrets=1 a11y-tree=1 drag=1 audio=1 permission=present process=present multi-window=1", len(displays), len(formats), accessibility, autostartEnabled), nil
 }
 
-func capabilityProbe(p host.Platform) error {
+func capabilityProbe(s *host.Session) error {
+	p := s.Platform()
 	secrets, ok := p.(services.Secrets)
 	if !ok {
 		return fmt.Errorf("plugin probe secrets: %w", host.ErrUnsupported)
@@ -195,5 +197,44 @@ func capabilityProbe(p host.Platform) error {
 	if _, ok := p.(services.Process); !ok {
 		return fmt.Errorf("plugin probe process: %w", host.ErrUnsupported)
 	}
+	mw, ok := p.(services.MultiWindow)
+	if !ok {
+		return fmt.Errorf("plugin probe multi-window: %w", host.ErrUnsupported)
+	}
+	device, ok := p.(gpu.NativeGLES)
+	if !ok {
+		return fmt.Errorf("plugin probe multi-window GLES: %w", host.ErrUnsupported)
+	}
+	winID, err := mw.CreateSubWindow(services.SubWindowConfig{Name: "ability-go-probe", Width: 240, Height: 160, X: 40, Y: 40, Decorations: true, Show: true, Focus: false})
+	if err != nil {
+		return fmt.Errorf("plugin probe create sub-window: %w", err)
+	}
+	destroyed := false
+	defer func() {
+		if !destroyed {
+			_ = mw.DestroySubWindow(winID)
+		}
+	}()
+	var surface host.Surface
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		if ready, ok := mw.SubWindowSurface(winID); ok && ready.Valid() {
+			surface = ready
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !surface.Valid() {
+		return fmt.Errorf("plugin probe sub-window %d: surface readiness timed out", winID)
+	}
+	if err := device.BeginGLES(surface); err != nil {
+		return fmt.Errorf("plugin probe sub-window GLES begin: %w", err)
+	}
+	if err := device.EndGLES(true); err != nil {
+		return fmt.Errorf("plugin probe sub-window GLES present: %w", err)
+	}
+	if err := mw.DestroySubWindow(winID); err != nil {
+		return fmt.Errorf("plugin probe destroy sub-window: %w", err)
+	}
+	destroyed = true
 	return nil
 }

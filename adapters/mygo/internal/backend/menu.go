@@ -72,8 +72,8 @@ func (a *Adapter) watchMenu() (services.Menu, error) {
 				a.menuClick(a.popupWindow, value)
 				return
 			}
-			if a.window != nil && a.window.menu != nil && findMenu(a.window.menu, value) != nil {
-				a.menuClick(a.window, value)
+			if a.mainWindow() != nil && a.mainWindow().menu != nil && findMenu(a.mainWindow().menu, value) != nil {
+				a.menuClick(a.mainWindow(), value)
 				return
 			}
 			if findMenu(a.applicationMenu, value) != nil {
@@ -99,7 +99,7 @@ func (a *Adapter) SetApplicationMenu(m *backend.Menu) {
 		return
 	}
 	next := cloneMenu(m)
-	if a.window == nil || a.window.menu == nil {
+	if a.mainWindow() == nil || a.mainWindow().menu == nil {
 		err = n.SetMenubarItems(0, menuItems(next))
 	}
 	a.serviceError = err
@@ -181,14 +181,14 @@ func (a *Adapter) UpdateMenuItem(item *backend.MenuItem) {
 		return
 	}
 	updateMenu(a.applicationMenu, item)
-	if a.window != nil {
-		updateMenu(a.window.menu, item)
+	if a.mainWindow() != nil {
+		updateMenu(a.mainWindow().menu, item)
 	}
 	updateMenu(a.popupMenu, item)
 	if n, ok := a.session.Platform().(services.Menu); ok {
 		m := a.applicationMenu
-		if a.window != nil && a.window.menu != nil {
-			m = a.window.menu
+		if a.mainWindow() != nil && a.mainWindow().menu != nil {
+			m = a.mainWindow().menu
 		}
 		a.serviceError = n.SetMenubarItems(0, menuItems(m))
 	} else {
@@ -212,12 +212,12 @@ func (a *Adapter) ActivateMenuItem(handle uintptr, path []string) error {
 	m := a.applicationMenu
 	var w *window
 	if handle != 0 {
-		if a.window == nil || a.window.Handle() != handle {
+		if a.mainWindow() == nil || a.mainWindow().Handle() != handle {
 			return fmt.Errorf("mygo: unknown window")
 		}
-		if a.window.menu != nil {
-			m = a.window.menu
-			w = a.window
+		if a.mainWindow().menu != nil {
+			m = a.mainWindow().menu
+			w = a.mainWindow()
 		}
 	}
 	for depth, label := range path {
@@ -244,6 +244,5 @@ func (a *Adapter) ActivateMenuItem(handle uintptr, path []string) error {
 	}
 	return fmt.Errorf("mygo: invalid menu path")
 }
-func (w *window) Handle() uintptr { return 1 }
 
 var _ backend.MenuAutomation = (*Adapter)(nil)

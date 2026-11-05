@@ -349,8 +349,8 @@ func (c appController) webStore(store backend.DataStore) (services.WebView, stri
 	if store != nil {
 		return nil, "", backend.ErrUnsupported
 	}
-	if c.a.window != nil {
-		for id, v := range c.a.window.webViews {
+	if c.a.mainWindow() != nil {
+		for id, v := range c.a.mainWindow().webViews {
 			if !v.closed {
 				return v.native, id, nil
 			}

@@ -41,6 +41,55 @@ func (a *Adapter) queueWindow(r services.WindowRequest, applied func()) {
 	})
 }
 
+func (w *window) configure(r services.WindowRequest) error {
+	if err := w.ensureSubWindow(); err != nil {
+		return err
+	}
+	r.WindowID = w.id
+	system, err := w.a.system()
+	if err != nil {
+		return err
+	}
+	return system.WindowOperation(r)
+}
+func (w *window) WindowOperation(r services.WindowRequest) error { return w.configure(r) }
+func (w *window) queueWindow(r services.WindowRequest, applied func()) {
+	var run func()
+	run = func() {
+		if w.closed || w.a.closed {
+			return
+		}
+		if err := w.configure(r); err != nil {
+			if errors.Is(err, host.ErrSurfaceLost) && w.id < 0 {
+				w.pendingWindow = append(w.pendingWindow, run)
+			} else {
+				w.a.serviceError = err
+			}
+			return
+		}
+		if applied != nil {
+			applied()
+		}
+	}
+	_ = w.a.session.Post(run)
+}
+func (w *window) queryState(maximized bool) (bool, error) {
+	if err := w.ensureSubWindow(); err != nil {
+		return false, err
+	}
+	if mw, ok := w.a.session.Platform().(services.MultiWindow); ok {
+		return mw.WindowStateFor(w.id, maximized)
+	}
+	if w.id != 0 {
+		return false, host.ErrUnsupported
+	}
+	system, err := w.a.system()
+	if err != nil {
+		return false, err
+	}
+	return system.WindowState(maximized)
+}
+
 type dialogs struct{ a *Adapter }
 
 func (a *Adapter) Dialogs() backend.Dialogs { return dialogs{a} }
@@ -223,17 +272,17 @@ func (c appController) Activate() {
 	c.a.queueWindow(services.WindowRequest{Action: services.WindowFocus}, nil)
 }
 func (c appController) Hide() {
-	if c.a.window != nil {
-		c.a.window.Hide()
+	if c.a.mainWindow() != nil {
+		c.a.mainWindow().Hide()
 	}
 }
 func (c appController) Unhide() {
-	if c.a.window != nil {
-		c.a.window.Show()
+	if c.a.mainWindow() != nil {
+		c.a.mainWindow().Show()
 	}
 }
-func (c appController) IsHidden() bool { return c.a.window != nil && !c.a.window.visible }
-func (c appController) IsActive() bool { return c.a.window != nil && c.a.window.focused }
+func (c appController) IsHidden() bool { return c.a.mainWindow() != nil && !c.a.mainWindow().visible }
+func (c appController) IsActive() bool { return c.a.mainWindow() != nil && c.a.mainWindow().focused }
 func (c appController) PreferredLanguages() []string {
 	if e, ok := c.a.session.Platform().(services.Environment); ok {
 		v := e.Configuration().Language
@@ -334,21 +383,35 @@ func (a *Adapter) RemoveAllNotifications() {
 	}
 }
 func (w *window) Minimize() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowMinimize}, func() { w.minimized = true; w.handler.Minimized() })
+	w.queueWindow(services.WindowRequest{Action: services.WindowMinimize}, func() { w.minimized = true; w.handler.Minimized() })
 }
-func (w *window) IsMinimized() bool { return w.minimized }
+func (w *window) IsMinimized() bool {
+	if state, err := w.queryState(false); err == nil {
+		w.minimized = state
+	} else {
+		w.a.serviceError = err
+	}
+	return w.minimized
+}
 func (w *window) Maximize() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowMaximize}, func() { w.maximized = true; w.handler.Maximized() })
+	w.queueWindow(services.WindowRequest{Action: services.WindowMaximize}, func() { w.maximized = true; w.handler.Maximized() })
 }
 func (w *window) Unmaximize() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowRestore}, func() { w.maximized = false; w.handler.Unmaximized() })
+	w.queueWindow(services.WindowRequest{Action: services.WindowRestore}, func() { w.maximized = false; w.handler.Unmaximized() })
 }
-func (w *window) IsMaximized() bool { return w.maximized }
+func (w *window) IsMaximized() bool {
+	if state, err := w.queryState(true); err == nil {
+		w.maximized = state
+	} else {
+		w.a.serviceError = err
+	}
+	return w.maximized
+}
 func (w *window) Restore() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowRestore}, func() { w.minimized = false; w.maximized = false; w.handler.Restored() })
+	w.queueWindow(services.WindowRequest{Action: services.WindowRestore}, func() { w.minimized = false; w.maximized = false; w.handler.Restored() })
 }
 func (w *window) SetFullScreen(on bool) {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowFullscreen, On: on}, func() {
+	w.queueWindow(services.WindowRequest{Action: services.WindowFullscreen, On: on}, func() {
 		w.fullscreen = on
 		if on {
 			w.handler.EnteredFullScreen()
@@ -359,23 +422,23 @@ func (w *window) SetFullScreen(on bool) {
 }
 func (w *window) IsFullScreen() bool { return w.fullscreen }
 func (w *window) SetAlwaysOnTop(on bool) {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowTopmost, On: on}, func() { w.opts.AlwaysOnTop = on })
+	w.queueWindow(services.WindowRequest{Action: services.WindowTopmost, On: on}, func() { w.opts.AlwaysOnTop = on })
 }
 func (w *window) IsAlwaysOnTop() bool { return w.opts.AlwaysOnTop }
 func (w *window) SetMovable(on bool) {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowDraggable, On: on}, func() { w.opts.Movable = on })
+	w.queueWindow(services.WindowRequest{Action: services.WindowDraggable, On: on}, func() { w.opts.Movable = on })
 }
 func (w *window) IsMovable() bool { return w.opts.Movable }
 func (w *window) SetIgnoreMouseEvents(on bool) {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowTouchable, On: !on}, nil)
+	w.queueWindow(services.WindowRequest{Action: services.WindowTouchable, On: !on}, nil)
 }
 func (w *window) SetBounds(bounds backend.Rect) {
-	s := w.a.current.Scale
+	s := w.currentSurface().Scale
 	if s <= 0 {
 		s = 1
 	}
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowMove, A: int(float64(bounds.X) * s), B: int(float64(bounds.Y) * s)}, nil)
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowResize, A: int(float64(bounds.Width) * s), B: int(float64(bounds.Height) * s)}, nil)
+	w.queueWindow(services.WindowRequest{Action: services.WindowMove, A: int(float64(bounds.X) * s), B: int(float64(bounds.Y) * s)}, nil)
+	w.queueWindow(services.WindowRequest{Action: services.WindowResize, A: int(float64(bounds.Width) * s), B: int(float64(bounds.Height) * s)}, nil)
 }
 func (w *window) SetContentBounds(r backend.Rect) { w.SetBounds(r) }
 func (w *window) Center() {
@@ -396,29 +459,26 @@ func (w *window) Center() {
 func (w *window) SetMinimumSize(s backend.Size) { w.minimum = s; w.applyLimits() }
 func (w *window) SetMaximumSize(s backend.Size) { w.maximum = s; w.applyLimits() }
 func (w *window) SetResizable(on bool) {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowResizable, On: on}, func() { w.opts.Resizable = on })
+	w.queueWindow(services.WindowRequest{Action: services.WindowResizable, On: on}, func() { w.opts.Resizable = on })
 }
 func (w *window) applyLimits() {
-	s := w.a.current.Scale
+	s := w.currentSurface().Scale
 	if s <= 0 {
 		s = 1
 	}
 	lo, hi := w.minimum, w.maximum
 	px := func(n int) int { return int(math.Round(float64(n) * s)) }
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowLimits, A: px(lo.Width), B: px(lo.Height), C: px(hi.Width), D: px(hi.Height)}, nil)
+	w.queueWindow(services.WindowRequest{Action: services.WindowLimits, A: px(lo.Width), B: px(lo.Height), C: px(hi.Width), D: px(hi.Height)}, nil)
 }
 func (w *window) FlashFrame(on bool) {
 	if on {
-		w.a.queueWindow(services.WindowRequest{Action: services.WindowAttention}, nil)
+		w.queueWindow(services.WindowRequest{Action: services.WindowAttention}, nil)
 	}
 }
 func (w *window) SetCursor(cursor backend.Cursor) {
 	icons := map[backend.Cursor]int{backend.CursorDefault: 0, backend.CursorPointer: 19, backend.CursorText: 26, backend.CursorMove: 21, backend.CursorResizeEW: 5, backend.CursorResizeNS: 6, backend.CursorResizeNWSE: 12, backend.CursorResizeNESW: 11, backend.CursorNotAllowed: 15, backend.CursorCrosshair: 13, backend.CursorGrab: 18, backend.CursorGrabbing: 17, backend.CursorResizeN: 4, backend.CursorResizeE: 1, backend.CursorResizeS: 3, backend.CursorResizeW: 2, backend.CursorResizeColumn: 22, backend.CursorResizeRow: 23, backend.CursorVerticalText: 39, backend.CursorCopy: 14, backend.CursorAlias: 0, backend.CursorContextMenu: 0}
 	_ = w.a.session.Post(func() {
-		system, err := w.a.system()
-		if err == nil {
-			err = w.cursorState.Apply(system, cursor == backend.CursorNone, icons[cursor])
-		}
+		err := w.cursorState.Apply(w, cursor == backend.CursorNone, icons[cursor])
 		if err != nil {
 			w.a.serviceError = err
 		}

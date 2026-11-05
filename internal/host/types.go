@@ -18,8 +18,10 @@ var (
 
 // Surface describes an actual XComponent buffer. Coordinates exposed to clients
 // are logical pixels; Width and Height are device pixels. Generation changes
-// whenever a surface is attached, resized, or lost, even if its address is reused.
+// on attachment (and main-window resize/loss). Size and identity together reject
+// stale leases; sub-window generations survive geometry-only changes.
 type Surface struct {
+	WindowID      int // 0 is the main window.
 	Generation    uint64
 	Width, Height int
 	// Origin is the surface top-left in physical screen pixels.
@@ -28,7 +30,7 @@ type Surface struct {
 }
 
 func (s Surface) Valid() bool {
-	return s.Generation != 0 && s.Width > 0 && s.Height > 0 &&
+	return s.WindowID >= 0 && s.Generation != 0 && s.Width > 0 && s.Height > 0 &&
 		s.Width <= 16384 && s.Height <= 16384 && s.Scale > 0 &&
 		!math.IsNaN(s.Scale) && !math.IsInf(s.Scale, 0) &&
 		!math.IsNaN(s.OriginX) && !math.IsInf(s.OriginX, 0) &&
@@ -74,6 +76,7 @@ const (
 	DragDrop
 	DragEnd
 	AccessibilityAction
+	WindowClosed // 30
 )
 
 type PointerAction uint8
@@ -137,6 +140,7 @@ type AccessAction struct {
 }
 
 type Event struct {
+	WindowID      int // 0 is the main window.
 	Drag          Drag
 	AccessAction  AccessAction
 	Modifiers     Modifiers

@@ -59,9 +59,11 @@ const (
 	WindowClosable
 	WindowHeaderVisible
 	WindowTitlebarButtonsVisible
+	WindowDestroy
 )
 
 type WindowRequest struct {
+	WindowID   int
 	Action     WindowAction
 	On         bool
 	A, B, C, D int
@@ -95,4 +97,22 @@ type Environment interface{ Configuration() Configuration }
 // The pinned native plugin supports square icons only.
 type WindowIcon interface {
 	SetWindowIcon(rgba []byte, width, height int) error
+}
+
+// SubWindowConfig describes a native XComponent window. Dimensions are pixels.
+type SubWindowConfig struct {
+	Name                                    string
+	NativeModuleName                        string
+	Width, Height, X, Y                     float64
+	Decorations, Transparent, HasBackground bool
+	BackgroundARGB                          uint32
+	Show, Focus, Modal, Independent         bool
+}
+
+// MultiWindow is optional; window 0 is reserved for the main window.
+type MultiWindow interface {
+	CreateSubWindow(SubWindowConfig) (int, error)
+	DestroySubWindow(windowID int) error
+	WindowStateFor(windowID int, maximized bool) (bool, error)
+	SubWindowSurface(windowID int) (host.Surface, bool)
 }

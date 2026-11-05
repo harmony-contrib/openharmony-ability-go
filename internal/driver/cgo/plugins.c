@@ -1,11 +1,50 @@
 //go:build openharmony && cgo
 
 #include "plugins.h"
+#include "bridge.h"
 #include "services.h"
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
-static atomic_int og_window_move_pending = 0;
-static atomic_int og_decoration_flags = 15;
+static atomic_uint_fast64_t og_window_move_pending = 0;
+// Window operations run on the serial application executor.
+static struct {
+  uint32_t id;
+  int flags;
+  bool used;
+} decorations[33];
+static int decoration_slot(uint32_t id) {
+  int free_slot = -1;
+  for (int i = 0; i < 33; i++) {
+    if (decorations[i].used && decorations[i].id == id)
+      return i;
+    if (!decorations[i].used)
+      free_slot = i;
+  }
+  if (free_slot >= 0) {
+    decorations[free_slot].used = true;
+    decorations[free_slot].id = id;
+    decorations[free_slot].flags = 15;
+  }
+  return free_slot;
+}
+void og_plugin_window_closed(uint32_t window_id) {
+  for (int i = 0; i < 33; i++)
+    if (decorations[i].used && decorations[i].id == window_id)
+      decorations[i].used = false;
+  uint_fast64_t pending = (uint_fast64_t)window_id + 1;
+  atomic_compare_exchange_strong(&og_window_move_pending, &pending, 0);
+}
+int og_create_sub_window(OGSubWindow options, uint32_t *out_window_id,
+                         char *err, size_t err_cap) {
+  int rc = OHAbility_CreateSubWindow(&options, out_window_id);
+  if (err && err_cap) {
+    err[0] = '\0';
+    if (rc)
+      snprintf(err, err_cap, "create native XComponent window: %d", rc);
+  }
+  return rc;
+}
 extern void GoAbilityPluginResult(uint64_t, int, int, char *, char *);
 extern void GoAbilityPluginFiles(uint64_t, int, char **, size_t, char *);
 extern void GoAbilityPluginDisplays(uint64_t, int, OHAbility_DisplaySnapshot *,
@@ -55,9 +94,10 @@ static void code_done(int s, const OHAbility_GetBundleCodeDirResponse *r,
   result((uintptr_t)u, s, 1, r ? r->path : NULL, e);
 }
 extern int GoAbilityApplicationReady(void);
-static void window_close_requested(const OHAbility_WindowCloseRequested *request,
-                                   OHAbility_Window_CloseRequestedReply reply,
-                                   void *context, void *userdata) {
+static void
+window_close_requested(const OHAbility_WindowCloseRequested *request,
+                       OHAbility_Window_CloseRequestedReply reply,
+                       void *context, void *userdata) {
   (void)userdata;
   OHAbility_WindowCloseResponse response = {0};
   if (request->window_id == 0 && GoAbilityApplicationReady()) {
@@ -73,9 +113,9 @@ static void window_move_requested(const OHAbility_WindowMoveRequested *request,
                                   void *context, void *userdata) {
   (void)userdata;
   OHAbility_WindowMoveResponse response = {0};
-  response.start_moving =
-      (request && request->window_id == 0 &&
-       atomic_exchange(&og_window_move_pending, 0) != 0);
+  uint_fast64_t expected = request ? (uint_fast64_t)request->window_id + 1 : 0;
+  response.start_moving = request && atomic_compare_exchange_strong(
+                                         &og_window_move_pending, &expected, 0);
   (void)reply(&response, context);
 }
 int og_plugins_register(void) {
@@ -95,17 +135,21 @@ int og_plugins_register(void) {
     s = OHAbility_SystemState_RegisterPlugin(NULL, NULL);
   if (!s)
     s = OHAbility_AppControl_RegisterPlugin(NULL, NULL);
-  if (!s) s = og_services_register();
+  if (!s)
+    s = og_services_register();
   return s;
 }
-int og_plugin_window(uint64_t token, int op, int on, int64_t a, int64_t b,
-                     int64_t c, int64_t d, const char *text) {
+int og_plugin_window(uint64_t token, uint32_t window_id, int op, int on,
+                     int64_t a, int64_t b, int64_t c, int64_t d,
+                     const char *text) {
   void *u = (void *)(uintptr_t)token;
-  OHAbility_WindowIdRequest id = {.window_id = 0};
+  OHAbility_WindowIdRequest id = {.window_id = window_id};
   switch (op) {
   case 0:
     return OHAbility_Window_Show(&id, NULL, window_done, u);
   case 1: {
+    if (window_id != 0)
+      return OH_ABILITY_ERROR_NOT_FOUND;
     OHAbility_HideAbilityRequest r = {0};
     OHAbility_HideAbilityResponse out = {0};
     int s = OHAbility_AppControl_HideAbilityFromWorker(&r, &out, NULL);
@@ -123,46 +167,53 @@ int og_plugin_window(uint64_t token, int op, int on, int64_t a, int64_t b,
   case 18:
     return OHAbility_Window_RequestUserAttention(&id, NULL, window_done, u);
   case 6: {
-    OHAbility_WindowFullscreenRequest r = {.window_id = 0, .on = on != 0};
+    OHAbility_WindowFullscreenRequest r = {.window_id = window_id,
+                                           .on = on != 0};
     return OHAbility_Window_SetFullscreen(&r, NULL, window_done, u);
   }
   case 7: {
-    OHAbility_WindowTopmostRequest r = {.window_id = 0, .topmost = on != 0};
+    OHAbility_WindowTopmostRequest r = {.window_id = window_id,
+                                        .topmost = on != 0};
     return OHAbility_Window_SetTopmost(&r, NULL, window_done, u);
   }
   case 8: {
-    OHAbility_WindowDraggableRequest r = {.window_id = 0, .enable = on != 0};
+    OHAbility_WindowDraggableRequest r = {.window_id = window_id,
+                                          .enable = on != 0};
     return OHAbility_Window_SetDraggable(&r, NULL, window_done, u);
   }
   case 9: {
-    OHAbility_WindowFocusableRequest r = {.window_id = 0, .focusable = on != 0};
+    OHAbility_WindowFocusableRequest r = {.window_id = window_id,
+                                          .focusable = on != 0};
     return OHAbility_Window_SetFocusable(&r, NULL, window_done, u);
   }
   case 10: {
-    OHAbility_WindowTouchableRequest r = {.window_id = 0, .touchable = on != 0};
+    OHAbility_WindowTouchableRequest r = {.window_id = window_id,
+                                          .touchable = on != 0};
     return OHAbility_Window_SetTouchable(&r, NULL, window_done, u);
   }
   case 11: {
-    OHAbility_WindowKeepScreenOnRequest r = {.window_id = 0, .on = on != 0};
+    OHAbility_WindowKeepScreenOnRequest r = {.window_id = window_id,
+                                             .on = on != 0};
     return OHAbility_Window_SetKeepScreenOn(&r, NULL, window_done, u);
   }
   case 19:
   case 26:
   case 27: {
-    OHAbility_WindowDecorationsRequest r = {.window_id = 0,
+    OHAbility_WindowDecorationsRequest r = {.window_id = window_id,
                                             .decorations = on != 0};
     return OHAbility_Window_SetDecorations(&r, NULL, window_done, u);
   }
   case 12: {
-    OHAbility_WindowMoveRequest r = {.window_id = 0, .x = a, .y = b};
+    OHAbility_WindowMoveRequest r = {.window_id = window_id, .x = a, .y = b};
     return OHAbility_Window_MoveTo(&r, NULL, window_done, u);
   }
   case 13: {
-    OHAbility_WindowResizeRequest r = {.window_id = 0, .width = a, .height = b};
+    OHAbility_WindowResizeRequest r = {
+        .window_id = window_id, .width = a, .height = b};
     return OHAbility_Window_Resize(&r, NULL, window_done, u);
   }
   case 14: {
-    OHAbility_WindowLimitsRequest r = {.window_id = 0,
+    OHAbility_WindowLimitsRequest r = {.window_id = window_id,
                                        .min_width = a,
                                        .min_height = b,
                                        .max_width = c,
@@ -170,11 +221,12 @@ int og_plugin_window(uint64_t token, int op, int on, int64_t a, int64_t b,
     return OHAbility_Window_SetLimits(&r, NULL, window_done, u);
   }
   case 15: {
-    OHAbility_WindowTitleRequest r = {.window_id = 0, .title = text};
+    OHAbility_WindowTitleRequest r = {.window_id = window_id, .title = text};
     return OHAbility_Window_SetTitle(&r, NULL, window_done, u);
   }
   case 16: {
-    OHAbility_CursorIconRequest r = {.window_id = 0, .style = (int32_t)a};
+    OHAbility_CursorIconRequest r = {.window_id = window_id,
+                                     .style = (int32_t)a};
     return OHAbility_Window_SetCursorIcon(&r, NULL, window_done, u);
   }
   case 17: {
@@ -182,11 +234,12 @@ int og_plugin_window(uint64_t token, int op, int on, int64_t a, int64_t b,
     return OHAbility_Window_SetCursorVisible(&r, NULL, window_done, u);
   }
   case 21: {
-    OHAbility_WindowColorRequest r = {.window_id = 0, .color = (uint32_t)a};
+    OHAbility_WindowColorRequest r = {.window_id = window_id,
+                                      .color = (uint32_t)a};
     return OHAbility_Window_SetBackgroundColor(&r, NULL, window_done, u);
   }
   case 20:
-    atomic_store(&og_window_move_pending, 1);
+    atomic_store(&og_window_move_pending, (uint_fast64_t)window_id + 1);
     result(token, 0, 1, NULL, NULL);
     return 0;
   case 22:
@@ -195,18 +248,28 @@ int og_plugin_window(uint64_t token, int op, int on, int64_t a, int64_t b,
   case 25: {
     // resizable=8, minimizable=4, maximizable=2, closable=1.
     int bit = 1 << (25 - op);
-    int flags = on != 0 ? atomic_fetch_or(&og_decoration_flags, bit) | bit
-                        : atomic_fetch_and(&og_decoration_flags, ~bit) & ~bit;
+    int slot = decoration_slot(window_id);
+    if (slot < 0)
+      return OH_ABILITY_ERROR_NOT_READY;
+    int flags = decorations[slot].flags;
+    flags = on ? flags | bit : flags & ~bit;
+    decorations[slot].flags = flags;
     return OHAbility_Window_SetDecorationFlags(
-        &(OHAbility_DecorationFlagsRequest){.window_id = 0, .flags = flags},
+        &(OHAbility_DecorationFlagsRequest){.window_id = window_id,
+                                            .flags = flags},
         NULL, window_done, u);
   }
+  case 28:
+    if (window_id == 0)
+      return OH_ABILITY_ERROR_INVALID_ARG;
+    og_plugin_window_closed(window_id);
+    return OHAbility_Window_DestroyWindow(&id, NULL, window_done, u);
   default:
     return OH_ABILITY_ERROR_NOT_FOUND;
   }
 }
-int og_plugin_window_state(uint64_t token, int maximized) {
-  OHAbility_WindowIdRequest r = {.window_id = 0};
+int og_plugin_window_state(uint64_t token, uint32_t window_id, int maximized) {
+  OHAbility_WindowIdRequest r = {.window_id = window_id};
   return maximized ? OHAbility_Window_IsMaximized(&r, NULL, window_state,
                                                   (void *)(uintptr_t)token)
                    : OHAbility_Window_IsMinimized(&r, NULL, window_state,
@@ -282,7 +345,10 @@ int og_plugin_color_mode(int mode) {
   return s ? s : (out.accepted ? 0 : OH_ABILITY_ERROR_BRIDGE);
 }
 
-int og_plugin_window_icon(uint64_t token, const unsigned char *rgba, size_t len, uint32_t size) {
-  OHAbility_WindowIconRequest r = {.window_id = 0, .rgba = {rgba, len}, .size = size};
-  return OHAbility_Window_SetWindowIcon(&r, NULL, window_done, (void *)(uintptr_t)token);
+int og_plugin_window_icon(uint64_t token, const unsigned char *rgba, size_t len,
+                          uint32_t size) {
+  OHAbility_WindowIconRequest r = {
+      .window_id = 0, .rgba = {rgba, len}, .size = size};
+  return OHAbility_Window_SetWindowIcon(&r, NULL, window_done,
+                                        (void *)(uintptr_t)token);
 }

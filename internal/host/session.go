@@ -2,6 +2,7 @@ package host
 
 import (
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,9 @@ type Session struct {
 	hasWindowBounds       bool
 	platform              Platform
 	handler               Handler
+	surfaceMu             sync.RWMutex
+	subSurfaces           map[int]Surface
+	subGenerations        map[int]uint64
 	surface               Surface
 	active, attached      bool
 	closed                atomic.Bool
@@ -36,10 +40,48 @@ type Session struct {
 }
 
 func New(platform Platform) *Session {
-	return &Session{platform: platform, active: true, postReady: make(chan struct{}, 1), done: make(chan struct{})}
+	return &Session{subSurfaces: make(map[int]Surface), subGenerations: make(map[int]uint64), platform: platform, active: true, postReady: make(chan struct{}, 1), done: make(chan struct{})}
 }
-func (s *Session) Platform() Platform         { return s.platform }
-func (s *Session) Surface() Surface           { return s.surface }
+func (s *Session) Platform() Platform { return s.platform }
+func (s *Session) Surface() Surface   { return s.SurfaceFor(0) }
+func (s *Session) SurfaceFor(windowID int) Surface {
+	s.surfaceMu.RLock()
+	defer s.surfaceMu.RUnlock()
+	if windowID == 0 {
+		return s.surface
+	}
+	return s.subSurfaces[windowID]
+}
+
+// Surfaces returns a snapshot ordered by window ID, with the main window first.
+func (s *Session) Surfaces() []Surface {
+	s.surfaceMu.RLock()
+	defer s.surfaceMu.RUnlock()
+	var out []Surface
+	if s.surface.Valid() {
+		out = append(out, s.surface)
+	}
+	for _, surface := range s.subSurfaces {
+		if surface.Valid() {
+			out = append(out, surface)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].WindowID < out[j].WindowID })
+	return out
+}
+func (s *Session) hasValidSurface() bool {
+	s.surfaceMu.RLock()
+	defer s.surfaceMu.RUnlock()
+	if s.surface.Valid() {
+		return true
+	}
+	for _, surface := range s.subSurfaces {
+		if surface.Valid() {
+			return true
+		}
+	}
+	return false
+}
 func (s *Session) Capabilities() Capabilities { return s.platform.Capabilities() }
 func (s *Session) Attach(h Handler) error {
 	if s.closed.Load() {
@@ -69,7 +111,10 @@ func (s *Session) RequestFrame() error {
 		return ErrClosed
 	}
 	s.dirty.Store(true)
-	return s.signal()
+	if s.hasValidSurface() {
+		return s.signal()
+	}
+	return nil
 }
 func (s *Session) Post(fn func()) error {
 	if fn == nil {
@@ -99,23 +144,10 @@ func (s *Session) Dispatch(e Event) error {
 	s.events.Add(1)
 	s.normalizeInput(&e)
 	switch e.Kind {
-	case SurfaceCreated, SurfaceChanged:
-		e.Surface.Generation = s.generation.Add(1)
-		if !e.Surface.Valid() {
-			s.surface = Surface{Generation: e.Surface.Generation}
-			return ErrSurfaceLost
+	case SurfaceCreated, SurfaceChanged, SurfaceMoved, SurfaceDestroyed, WindowClosed:
+		if err := s.updateSurface(&e); err != nil {
+			return err
 		}
-		s.surface = e.Surface
-		s.dirty.Store(true)
-	case SurfaceMoved:
-		if math.IsNaN(e.Surface.OriginX) || math.IsInf(e.Surface.OriginX, 0) || math.IsNaN(e.Surface.OriginY) || math.IsInf(e.Surface.OriginY, 0) {
-			return ErrSurfaceLost
-		}
-		s.surface.OriginX, s.surface.OriginY = e.Surface.OriginX, e.Surface.OriginY
-		e.Surface = s.surface
-	case SurfaceDestroyed:
-		s.surface = Surface{Generation: s.generation.Add(1)}
-		e.Surface = s.surface
 	case Foreground:
 		s.active = true
 		s.dirty.Store(true)
@@ -131,11 +163,61 @@ func (s *Session) Dispatch(e Event) error {
 	if e.Kind == Wake {
 		return s.Pump()
 	}
-	if s.dirty.Load() && s.active && s.surface.Valid() {
+	if s.dirty.Load() && s.active && s.hasValidSurface() {
 		return s.signal()
 	}
 	return nil
 }
+
+// updateSurface runs on the executor; the lock also protects concurrent frame requests.
+func (s *Session) updateSurface(e *Event) error {
+	s.surfaceMu.Lock()
+	defer s.surfaceMu.Unlock()
+	if e.WindowID < 0 {
+		return ErrSurfaceLost
+	}
+	surface := s.surface
+	if e.WindowID > 0 {
+		surface = s.subSurfaces[e.WindowID]
+	}
+	switch e.Kind {
+	case SurfaceCreated, SurfaceChanged:
+		generation := surface.Generation
+		if e.WindowID == 0 {
+			generation = s.generation.Add(1)
+		} else if e.Kind == SurfaceCreated {
+			s.subGenerations[e.WindowID]++
+			generation = s.subGenerations[e.WindowID]
+		}
+		surface = e.Surface
+		surface.WindowID, surface.Generation = e.WindowID, generation
+		s.dirty.Store(true)
+	case SurfaceMoved:
+		if math.IsNaN(e.Surface.OriginX) || math.IsInf(e.Surface.OriginX, 0) || math.IsNaN(e.Surface.OriginY) || math.IsInf(e.Surface.OriginY, 0) {
+			return ErrSurfaceLost
+		}
+		surface.WindowID = e.WindowID
+		surface.OriginX, surface.OriginY = e.Surface.OriginX, e.Surface.OriginY
+	case SurfaceDestroyed, WindowClosed:
+		if e.WindowID > 0 {
+			delete(s.subSurfaces, e.WindowID)
+			e.Surface = Surface{WindowID: e.WindowID, Generation: surface.Generation}
+			return nil
+		}
+		surface = Surface{Generation: s.generation.Add(1)}
+	}
+	if e.WindowID == 0 {
+		s.surface = surface
+	} else {
+		s.subSurfaces[e.WindowID] = surface
+	}
+	e.Surface = surface
+	if (e.Kind == SurfaceCreated || e.Kind == SurfaceChanged) && !surface.Valid() {
+		return ErrSurfaceLost
+	}
+	return nil
+}
+
 func (s *Session) Pump() error {
 	if s.closed.Load() {
 		return ErrClosed
@@ -145,7 +227,7 @@ func (s *Session) Pump() error {
 	if s.closed.Load() {
 		return ErrClosed
 	}
-	if !s.active || !s.surface.Valid() || !s.dirty.Swap(false) || s.handler == nil {
+	if !s.active || !s.hasValidSurface() || !s.dirty.Swap(false) || s.handler == nil {
 		return nil
 	}
 	if err := s.handler.Frame(s, Frame{Surface: s.surface, Time: time.Now()}); err != nil {
@@ -161,7 +243,7 @@ func (s *Session) ValidateSurface(surface Surface) error {
 	if s.closed.Load() {
 		return ErrClosed
 	}
-	if !s.surface.Valid() || surface != s.surface {
+	if current := s.SurfaceFor(surface.WindowID); !current.Valid() || surface != current {
 		return ErrSurfaceLost
 	}
 	return nil
@@ -188,7 +270,10 @@ func (s *Session) Close() {
 		s.handler.Close(s)
 	}
 	s.handler = nil
+	s.surfaceMu.Lock()
 	s.surface = Surface{}
+	clear(s.subSurfaces)
+	s.surfaceMu.Unlock()
 }
 
 func (s *Session) drainPosts() {

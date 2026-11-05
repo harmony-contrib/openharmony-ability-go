@@ -138,7 +138,7 @@ func TestMenusConvertDispatchUpdateAndAutomation(t *testing.T) {
 	}
 	wh := &windowEvents{}
 	w := &window{a: a, handler: wh}
-	a.window = w
+	a.windows = []*window{w}
 	w.SetMenu(menu(8, "Window"))
 	w.SetAutoHideMenu(true)
 	if p.MenuVisible {
@@ -296,7 +296,7 @@ func TestInitialOptionsOnlyApplyOverrides(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a, p, _ := adapterServices()
-			a.current = host.Surface{Generation: 1, Width: 400, Height: 300, Scale: 2}
+			_ = a.session.Dispatch(host.Event{Kind: host.SurfaceCreated, Surface: host.Surface{Width: 400, Height: 300, Scale: 2}})
 			o := defaultWindowOptions()
 			tt.set(&o)
 			if _, err := a.NewWindow(&o, &windowEvents{}); err != nil {
@@ -312,7 +312,7 @@ func TestInitialOptionsOnlyApplyOverrides(t *testing.T) {
 
 func TestInitialOptionsDragAndWindowIcon(t *testing.T) {
 	a, p, _ := adapterServices()
-	a.current = host.Surface{Generation: 1, Width: 400, Height: 300, Scale: 2}
+	_ = a.session.Dispatch(host.Event{Kind: host.SurfaceCreated, Surface: host.Surface{Width: 400, Height: 300, Scale: 2}})
 	h := &windowEvents{}
 	bg := backend.Color{R: 1, G: 2, B: 3, A: 255}
 	o := &backend.WindowOptions{Surface: true, Title: "Window", X: 10, Y: 20, MinSize: backend.Size{Width: 80, Height: 60}, MaxSize: backend.Size{Width: 800, Height: 600}, Resizable: true, Minimizable: true, Maximizable: false, Closable: true, Movable: true, Focusable: true, AlwaysOnTop: true, FullScreen: true, Frameless: true, TitleBarStyle: "hidden", BackgroundColor: &bg}
@@ -364,7 +364,7 @@ func TestWebViewPlacementNavigationCookiesAndCleanup(t *testing.T) {
 	a, p, _ := adapterServices()
 	h := &windowEvents{}
 	w := &window{a: a, handler: h, opts: backend.WindowOptions{Surface: true}}
-	a.window = w
+	a.windows = []*window{w}
 	if !a.WebViewAvailable() {
 		t.Fatal("web unavailable")
 	}
@@ -522,7 +522,7 @@ func TestOptionalServiceFailures(t *testing.T) {
 func TestWebFailuresAndCallbacksComplete(t *testing.T) {
 	a, p, _ := adapterServices()
 	w := &window{a: a}
-	a.window = w
+	a.windows = []*window{w}
 	h := &windowEvents{}
 	sentinel := errors.New("native failed")
 	p.Err = sentinel

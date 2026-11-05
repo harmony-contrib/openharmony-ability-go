@@ -192,7 +192,7 @@ func (w *window) dragEvent(e host.Event) error {
 			}
 		}
 	}
-	ev := backend.SurfaceEvent{Kind: kind, X: e.Drag.X, Y: e.Drag.Y, Mods: w.a.mods, Drag: query, Files: paths}
+	ev := backend.SurfaceEvent{Kind: kind, X: e.Drag.X, Y: e.Drag.Y, Mods: w.mods, Drag: query, Files: paths}
 	if _, matching := transfer.PreferredFormat(offered, w.dragState.formats...); matching {
 		w.handler.SurfaceEvent(ev)
 	}

@@ -90,7 +90,7 @@ func TestFrameworkCallbacksAndCloseDoNotHoldGLES(t *testing.T) {
 	d := &leaseDevice{t: t}
 	a := &Adapter{device: d}
 	target := &leaseTarget{d: d}
-	r, err := newLeasedRenderer(a, func() (render.Renderer, error) {
+	r, err := newLeasedRenderer(&window{a: a}, func() (render.Renderer, error) {
 		if !d.active {
 			t.Fatal("create without context")
 		}
@@ -103,7 +103,8 @@ func TestFrameworkCallbacksAndCloseDoNotHoldGLES(t *testing.T) {
 		t.Fatal("creation retained or presented its lease")
 	}
 	w := &window{a: a}
-	a.window = w
+	a.windows = []*window{w}
+	w.surface = host.Surface{Width: 2, Height: 1, Scale: 1, Generation: 1}
 	w.handler = leaseWindowHandler{frame: func() {
 		if d.active {
 			t.Fatal("framework service callback holds GL")
@@ -122,7 +123,7 @@ func TestFrameworkCallbacksAndCloseDoNotHoldGLES(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Release()
-	if d.active || d.presents != 1 || d.resources != 1 || target.released != 1 || a.window != nil {
+	if d.active || d.presents != 1 || d.resources != 1 || target.released != 1 || len(a.windows) != 0 {
 		t.Fatalf("invalid lease lifetime: %+v, releases=%d", d, target.released)
 	}
 }
@@ -130,7 +131,7 @@ func TestFailedDrawReleasesWithoutPresenting(t *testing.T) {
 	d := &leaseDevice{t: t}
 	a := &Adapter{device: d}
 	target := &leaseTarget{d: d, fail: true}
-	r, err := newLeasedRenderer(a, func() (render.Renderer, error) { return target, nil })
+	r, err := newLeasedRenderer(&window{a: a}, func() (render.Renderer, error) { return target, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestTransientSurfaceLossDefersWithoutCPUFallback(t *testing.T) {
 		a := &Adapter{device: d}
 		target := &leaseTarget{d: d}
 		created := 0
-		r, err := newLeasedRenderer(a, func() (render.Renderer, error) { created++; return target, nil })
+		r, err := newLeasedRenderer(&window{a: a}, func() (render.Renderer, error) { created++; return target, nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,12 +180,13 @@ func TestCaptureLeaseChannelsAndFailurePaths(t *testing.T) {
 	for _, mode := range []string{"success", "draw-error", "read-error", "lost", "lazy", "end-error", "invalid-read"} {
 		t.Run(mode, func(t *testing.T) {
 			d := &leaseDevice{t: t, lost: mode == "lost"}
-			a := &Adapter{device: d, current: host.Surface{Width: 2, Height: 1, Scale: 1, Generation: 1}}
+			a := &Adapter{device: d}
+			win := &window{a: a, surface: host.Surface{Width: 2, Height: 1, Scale: 1, Generation: 1}}
 			target := &leaseTarget{d: d, fail: mode == "draw-error"}
 			if mode == "end-error" {
 				d.endError = errors.New("release failed")
 			}
-			r := &leasedRenderer{a: a, inner: target}
+			r := &leasedRenderer{w: win, a: a, inner: target}
 			if mode == "lazy" {
 				r.inner = nil
 				r.create = func() (render.Renderer, error) { return target, nil }
@@ -239,9 +241,9 @@ func (p *testPresenter) Present(b []byte, stride, w, h int) error {
 }
 func TestSoftwarePresentationOwnsLeaseAndRejectsStaleSize(t *testing.T) {
 	d := &leaseDevice{t: t}
-	a := &Adapter{device: d, current: host.Surface{Generation: 1, Width: 2, Height: 1, Scale: 1}}
+	a := &Adapter{device: d}
 	p := &testPresenter{d: d}
-	w := &window{a: a, createPresenter: func() (pixelPresenter, error) {
+	w := &window{a: a, surface: host.Surface{Generation: 1, Width: 2, Height: 1, Scale: 1}, createPresenter: func() (pixelPresenter, error) {
 		if !d.active {
 			t.Fatal("create without lease")
 		}

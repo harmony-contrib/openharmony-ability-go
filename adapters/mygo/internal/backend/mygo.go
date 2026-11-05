@@ -5,9 +5,11 @@
 package mygo
 
 import (
+	"errors"
 	"fmt"
 	fontapi "github.com/egoist/mygo/backend/text"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+	"slices"
 	"sync/atomic"
 	"unicode/utf16"
 
@@ -35,19 +37,19 @@ type Adapter struct {
 	pointer       backend.Point
 	awake         int
 	backend.Base
-	session  *host.Session
-	device   gpu.NativeGLES
-	executor host.Executor
-	fonts    *fontProvider
-	handler  backend.AppHandler
-	stopped  func()
-	window   *window
-	current  host.Surface
-	closed   bool
-	mods     backend.Modifiers
-	err      error
-	framed   uint64
-	Detail   func() string
+	session       *host.Session
+	device        gpu.NativeGLES
+	executor      host.Executor
+	fonts         *fontProvider
+	handler       backend.AppHandler
+	stopped       func()
+	windows       []*window
+	nextWindow    int
+	mainAllocated bool
+	closed        bool
+	err           error
+	framed        uint64
+	Detail        func() string
 }
 
 func New(s *host.Session) (*Adapter, error) {
@@ -110,40 +112,85 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	if a.closed {
 		return nil, host.ErrClosed
 	}
-	if a.window != nil {
-		return nil, fmt.Errorf("%w: one XComponent window per Ability", host.ErrUnsupported)
-	}
 	if opts == nil {
 		return nil, fmt.Errorf("mygo: nil window options")
 	}
-	w := &window{a: a, handler: h, opts: *opts, focused: true}
-	a.window = w
+	w := &window{a: a, handler: h, opts: *opts}
+	if a.mainAllocated {
+		a.nextWindow++
+		w.id = a.nextWindow
+		if _, ok := a.session.Platform().(services.MultiWindow); ok {
+			w.id = -w.id
+		}
+	} else {
+		a.mainAllocated = true
+	}
+	w.focused = w.id == 0
+	w.handle = uintptr(a.nextWindow + 1)
+	a.windows = append(a.windows, w)
+	if err := w.ensureSubWindow(); err != nil && !errors.Is(err, host.ErrSurfaceLost) {
+		a.removeWindow(w)
+		return nil, err
+	}
 	w.minimum, w.maximum = opts.MinSize, opts.MaxSize
 	if !opts.Surface {
 		v, err := w.createWebView(opts, h)
 		if err != nil {
-			a.window = nil
+			a.removeWindow(w)
+			if w.id == 0 {
+				a.mainAllocated = false
+			}
+			if w.created {
+				_ = a.session.Platform().(services.MultiWindow).DestroySubWindow(w.id)
+			}
 			return nil, err
 		}
 		w.page = v
 	}
-	w.applyInitialOptions()
+	if w.id < 0 {
+		// Resolve density-dependent options once the main surface exists.
+		w.pendingWindow = append(w.pendingWindow, w.applyInitialOptions)
+	} else {
+		w.applyInitialOptions()
+	}
 	_ = a.session.Post(func() {
 		if !w.closed {
 			w.enableAccessibility()
-			w.handler.Focused()
-			w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFocus})
+			if w.focused {
+				w.handler.Focused()
+				w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFocus})
+			}
 			w.RequestFrame()
 		}
 	})
 	return w, nil
 }
+func (a *Adapter) windowByID(id int) *window {
+	for _, w := range a.windows {
+		if w.id == id && !w.closed {
+			return w
+		}
+	}
+	return nil
+}
+func (a *Adapter) mainWindow() *window { return a.windowByID(0) }
+func (a *Adapter) removeWindow(w *window) {
+	if i := slices.Index(a.windows, w); i >= 0 {
+		a.windows = slices.Delete(a.windows, i, i+1)
+	}
+}
 func (a *Adapter) Event(s *host.Session, e host.Event) error {
+	w := a.windowByID(e.WindowID)
+	switch e.Kind {
+	case host.ConfigurationChanged, host.Foreground, host.Background, host.LowMemory:
+		w = a.mainWindow()
+	}
 	if e.Kind == host.DragEnd {
-		a.dragEnded(e.Drag)
+		if a.dragSource != nil && a.dragSource == w {
+			a.dragEnded(e.Drag)
+		}
 		return nil
 	}
-	w := a.window
 	if w == nil || w.closed {
 		return nil
 	}
@@ -154,9 +201,6 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 	case host.AccessibilityAction:
 		return w.accessibilityAction(e.AccessAction)
 	case host.WindowStateChanged:
-		if e.Command != 0 {
-			return nil
-		}
 		minimized, maximized, fullscreen := e.Count == 3, e.Count == 2, e.Count == 1
 		if minimized != w.minimized {
 			w.minimized = minimized
@@ -183,13 +227,26 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 			}
 		}
 		return nil
+	case host.WindowClosed:
+		if w.id > 0 {
+			w.created = false
+			w.close(false)
+		}
+		return nil
 	case host.CloseRequested:
+		if w.id > 0 {
+			if w.handler.ShouldClose() {
+				w.Close()
+			}
+			return nil
+		}
 		if a.handler != nil && a.handler.QuitRequested() {
 			a.Quit()
 		}
 		return nil
 	case host.SurfaceMoved:
-		a.current = e.Surface
+		w.surface = e.Surface
+		w.surface.WindowID = w.id
 		w.handler.Moved()
 		w.SetTextInput(w.input)
 		if w.accessTree != nil {
@@ -197,7 +254,17 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		return a.err
 	case host.SurfaceCreated, host.SurfaceChanged:
-		a.current = e.Surface
+		if w.id == 0 {
+			for _, sub := range append([]*window(nil), a.windows...) {
+				if sub.id < 0 {
+					if err := sub.ensureSubWindow(); err != nil {
+						a.serviceError = err
+					}
+				}
+			}
+		}
+		w.surface = e.Surface
+		w.surface.WindowID = w.id
 		if e.Focused && !w.focused {
 			w.focused = true
 			w.handler.Focused()
@@ -214,9 +281,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		w.RequestFrame()
 	case host.SurfaceDestroyed, host.Background:
 		if e.Kind == host.SurfaceDestroyed {
-			a.current = host.Surface{}
+			w.surface = host.Surface{WindowID: w.id}
 		}
-		a.mods = 0
+		w.mods = 0
 		w.focused = false
 		w.handler.Blurred()
 		ev.Kind = backend.SurfaceBlur
@@ -231,7 +298,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 			w.handler.Focused()
 			ev.Kind = backend.SurfaceFocus
 		} else {
-			a.mods = 0
+			w.mods = 0
 			w.handler.Blurred()
 		}
 	case host.PointerInput:
@@ -239,11 +306,11 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		if p.Action != host.PointerLeave {
 			a.pointerID = p.ID
 		}
-		scale := s.Surface().Scale
+		scale := w.currentSurface().Scale
 		if scale <= 0 {
 			scale = 1
 		}
-		a.pointer = backend.Point{X: int(p.X + s.Surface().OriginX/scale), Y: int(p.Y + s.Surface().OriginY/scale)}
+		a.pointer = backend.Point{X: int(p.X + w.currentSurface().OriginX/scale), Y: int(p.Y + w.currentSurface().OriginY/scale)}
 		ev.X, ev.Y = p.X, p.Y
 		ev.Button = max(0, int(p.Button)-1)
 		ev.Clicks = 1
@@ -268,9 +335,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		modifier := keyModifier(e.Key.Code)
 		if modifier != 0 {
 			if e.Key.Down {
-				a.mods |= modifier
+				w.mods |= modifier
 			} else {
-				a.mods &^= modifier
+				w.mods &^= modifier
 			}
 			ev.Kind = backend.ModifiersChanged
 		} else {
@@ -374,26 +441,29 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 	default:
 		return nil
 	}
-	ev.Mods = a.mods
+	ev.Mods = w.mods
 	w.handler.SurfaceEvent(ev)
 	return a.err
 }
 func (a *Adapter) Frame(s *host.Session, f host.Frame) error {
-	w := a.window
-	if w == nil || w.closed {
-		return nil
-	}
-	w.requested.Store(false)
-	a.current = f.Surface
 	a.err = nil
-	// Framework layout and callbacks can open synchronous system dialogs or
-	// close a window. Only the renderer holds a native context lease.
-	w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFrame})
-	if a.err == nil && a.fonts != nil {
+	for _, w := range append([]*window(nil), a.windows...) {
+		if w.closed || !w.currentSurface().Valid() {
+			continue
+		}
+		w.requested.Store(false)
+		// Framework callbacks run outside the renderer's native context lease.
+		w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFrame})
+		if a.err != nil {
+			return a.err
+		}
+	}
+	if a.fonts != nil {
 		a.err = a.fonts.Error()
 	}
 	return a.err
 }
+
 func (a *Adapter) Close(s *host.Session) {
 	if native, ok := a.session.Platform().(services.Clipboard); ok {
 		_ = native.WatchClipboard(nil)
@@ -421,8 +491,8 @@ func (a *Adapter) Close(s *host.Session) {
 			t.Destroy()
 		}
 	}
-	if a.window != nil {
-		a.window.Close()
+	for _, w := range append([]*window(nil), a.windows...) {
+		w.Close()
 	}
 	if a.stopped != nil {
 		stopped := a.stopped
@@ -434,8 +504,8 @@ func (a *Adapter) Close(s *host.Session) {
 func (a *Adapter) Diagnostics() string {
 	i := a.device.GLESInfo()
 	status := fmt.Sprintf("MyGo App.Run; %s; presents=%d draws=%d frames=%d", i.Version, i.Presents, i.Draws, a.framed)
-	if a.window != nil {
-		status += fmt.Sprintf("; window-maximized=%t minimized=%t fullscreen=%t", a.window.maximized, a.window.minimized, a.window.fullscreen)
+	if w := a.mainWindow(); w != nil {
+		status += fmt.Sprintf("; window-maximized=%t minimized=%t fullscreen=%t", w.maximized, w.minimized, w.fullscreen)
 	}
 	if a.serviceError != nil {
 		status += fmt.Sprintf("; service-error=%q", a.serviceError.Error())
@@ -447,6 +517,14 @@ func (a *Adapter) Diagnostics() string {
 }
 
 type window struct {
+	mods                backend.Modifiers
+	handle              uintptr
+	id                  int
+	surface             host.Surface
+	created             bool
+	wantShow, wantFocus bool
+	pendingWindow       []func()
+
 	accessIDs       services.AccessibilityIDs
 	accessibilityOn bool
 	accessTree      *backend.AccessTree
@@ -480,21 +558,22 @@ func (w *window) Surface() backend.Surface {
 }
 func (w *window) SetTitle(v string) {
 	w.opts.Title = v
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowTitle, Text: v}, nil)
+	w.queueWindow(services.WindowRequest{Action: services.WindowTitle, Text: v}, nil)
 }
 func (w *window) Title() string { return w.opts.Title }
 func (w *window) Bounds() backend.Rect {
 	a, b, _ := w.Size()
-	s := w.a.current.Scale
+	s := w.currentSurface().Scale
 	if s <= 0 {
 		s = 1
 	}
-	return backend.Rect{X: int(w.a.current.OriginX / s), Y: int(w.a.current.OriginY / s), Width: int(a), Height: int(b)}
+	return backend.Rect{X: int(w.currentSurface().OriginX / s), Y: int(w.currentSurface().OriginY / s), Width: int(a), Height: int(b)}
 }
 func (w *window) ContentBounds() backend.Rect { return w.Bounds() }
 func (w *window) IsVisible() bool             { return w.visible && !w.closed }
 func (w *window) Show() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowShow}, func() {
+	w.wantShow, w.wantFocus = true, w.opts.Focusable
+	w.queueWindow(services.WindowRequest{Action: services.WindowShow}, func() {
 		w.visible = true
 		if w.page != nil {
 			w.syncPage()
@@ -502,9 +581,9 @@ func (w *window) Show() {
 		w.RequestFrame()
 	})
 }
-func (w *window) ShowInactive() { w.Show() }
+func (w *window) ShowInactive() { w.Show(); w.wantFocus = false }
 func (w *window) Hide() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowHide}, func() {
+	w.queueWindow(services.WindowRequest{Action: services.WindowHide}, func() {
 		w.visible = false
 		if w.page != nil {
 			w.syncPage()
@@ -513,7 +592,7 @@ func (w *window) Hide() {
 }
 func (w *window) IsFocused() bool { return w.focused && !w.closed }
 func (w *window) Focus() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowFocus}, nil)
+	w.queueWindow(services.WindowRequest{Action: services.WindowFocus}, nil)
 	if !w.focused {
 		w.focused = true
 		w.handler.Focused()
@@ -530,7 +609,8 @@ func (w *window) Blur() {
 func (w *window) IsResizable() bool { return w.opts.Resizable }
 func (w *window) IsClosable() bool  { return !w.closed && w.opts.Closable }
 func (w *window) Opacity() float64  { return 1 }
-func (w *window) Close() {
+func (w *window) Close()            { w.close(true) }
+func (w *window) close(destroy bool) {
 	if w.closed {
 		return
 	}
@@ -551,12 +631,26 @@ func (w *window) Close() {
 	}
 	// Content releases its renderer through the renderer-owned resource lease.
 	// No outer lease is held when a UI callback closes its own window.
+	w.a.removeWindow(w)
 	w.handler.Closed()
-	w.a.window = nil
+	w.pendingWindow = nil
+	w.surface = host.Surface{WindowID: w.id}
+	if destroy && w.id > 0 && w.a.session != nil {
+		if mw, ok := w.a.session.Platform().(services.MultiWindow); ok && w.created {
+			w.a.serviceError = mw.DestroySubWindow(w.id)
+		}
+	}
+	w.created = false
+}
+func (w *window) Handle() uintptr {
+	if w.handle != 0 {
+		return w.handle
+	}
+	return uintptr(w.id + 1)
 }
 func (w *window) Native() backend.SurfaceNative { return backend.SurfaceNative{} }
 func (w *window) NewRenderer() (render.Renderer, error) {
-	return newLeasedRenderer(w.a, func() (render.Renderer, error) { return gles.New(glContext{w.a.device}, false) })
+	return newLeasedRenderer(w, func() (render.Renderer, error) { return gles.New(glContext{w.a.device}, false) })
 }
 
 type glContext struct{ device gpu.NativeGLES }
@@ -564,7 +658,7 @@ type glContext struct{ device gpu.NativeGLES }
 func (c glContext) Resolve(n string) uintptr { return c.device.GLESProcAddress(n) }
 func (c glContext) Identity() uintptr        { return c.device.GLESIdentity() }
 func (w *window) Size() (float64, float64, float64) {
-	s := w.a.current
+	s := w.currentSurface()
 	if !s.Valid() {
 		return 0, 0, 1
 	}
@@ -574,7 +668,7 @@ func (w *window) Size() (float64, float64, float64) {
 
 // Detached native content has no drawable target; framework layout may still
 // receive focus/blur and posted callbacks without attempting CPU presentation.
-func (w *window) Occluded() bool       { return !w.a.current.Valid() || !w.visible || w.closed }
+func (w *window) Occluded() bool       { return !w.currentSurface().Valid() || !w.visible || w.closed }
 func (w *window) RefreshRate() float64 { return 60 }
 func (w *window) RequestFrame() {
 	if !w.closed && w.requested.CompareAndSwap(false, true) {

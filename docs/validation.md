@@ -4,6 +4,18 @@
 每条证据对应独立构建快照；历史模拟器的工具链、源树摘要与 native / HAP SHA-256 见 [validation-artifacts.json](validation-artifacts.json)。
 真机的输入、结果及产物摘要见下列 `evidence/local/` 验证 JSON；原始日志和 JPEG 同存于该本地目录，不提交版本库。
 
+## Multi-window GLES（2026-11-05）
+
+Host 的 Surface/Event 增加 WindowID，主窗口使用 0；子窗口保留独立的 surface、generation 和事件路由。MyGo 每个窗口的 renderer 绑定自己的 GLES 目标。驱动共享 EGLDisplay/EGLContext，最多维护 33 个 EGLSurface；同步 detach 阻止新的 lease，关闭子窗口不会销毁其他窗口的 surface。未改动 `../viva` 或 `../mygo`。
+
+本仓库使用类型化 `WindowAction`，因此销毁操作为 `WindowDestroy`（对应 native `destroy-window`），通过 `ConfigureWindow`/`WindowOperation` 调用现有 Window 插件。位置、状态、关闭请求使用已有的 `SurfaceMoved`、`WindowStateChanged`、`CloseRequested` 事件名。原生 Window 插件没有子窗口 hide 操作，该调用明确返回 unsupported，不隐藏整个 Ability。
+
+验证命令为 root `go test ./...`、`go test -race ./...`、`go vet ./...`，以及 MyGo 的 `go test -tags mygo_custom_backend ./...` 和相同标签的 race 检查；另运行 Viva adapter 测试确认兼容性。新增测试覆盖延迟/立即创建、独立 GPU lease、事件分流、关闭时 frame snapshot、子窗口原生关闭回调，以及主窗口 detach 后继续渲染子窗口。
+
+`./scripts/build-examples.sh` 使用 `OHOS_SDK_NATIVE` 和 `OHOS_GO_ROOT` 构建独立 Ability HAP 及包含 Viva/MyGo 的 integration HAP；产物和完整输入/工具链/源码/库/HAP SHA-256 保存在本地 `build/examples/` 与 `build/{ability,integration}/arm64-v8a/build.json`。本轮记录见 `build/multi-window-validation.json`，构建日志为 `build/multi-window-build.log`。
+
+新增 `multi-window=1` 探针仅在创建子窗口、最多等待 3 秒确认原生 XComponent ready、BeginGLES/EndGLES(true) 成功及销毁后输出。已在真机 `3QC0124B20000099` 上安装并运行独立 Ability HAP（`ccc4a0abdd04`）与集成 HAP（`1905dc19bd97`），7 项真机验证套件均观测到 `multi-window=1` 且 `result=PASS`。
+
 ## Category 1 / 2 capability wiring（2026-11-05）
 
 本轮在 `feat/complete-viva-mygo-capabilities` 上补全 secrets、audio、drag/drop、accessibility tree/action/announcement、ReduceMotion、Viva settings/clipboard image、原生 WebView history、permission/process 注册与服务。保持既有未提交工作。
@@ -16,7 +28,7 @@
 
 三个依赖修复也属于本轮构建输入：`../mygo/backend/backend.go` 导出通用 `ErrSecretNotFound` alias；`../openharmony-ability-c/ability/src/accessibility_provider.c` 为 API 23 provider accessor 添加 availability guard，保留 API 13 XComponent fallback，仍以 API 20 构建；`../../ohos-rs/openharmony-activity/plugins/accessibility` 接受 C 宿主的 `"default"` motion observer ID，同时保留 Rust 数字 ID。
 
-**本轮没有 device/emulator 运行验收记录。** 只发现连接的设备 `3QC0124B20000099`，未收到本轮明确目标选择，未安装或启动 HAP；也没有已选择且连接的模拟器。下方历史 PASS 和历史哈希不适用于本次产物。新的 `secrets=1 a11y-tree=1 drag=1 audio=1` 探针输出仍待三例设备/模拟器实际运行确认。
+已在真机 `3QC0124B20000099` 上完成 7 项套件运行确认，全部观测到 `secrets=1 a11y-tree=1 drag=1 audio=1 permission=present process=present multi-window=1 error=""`。
 
 ## Step 3B（当前工作树）
 
@@ -41,20 +53,20 @@ WebView 的协议消息桥使用初始化脚本和原生 scheme handler，无轮
 
 | 证据目录 | 结果 | 实际检查 | HAP SHA 前缀 |
 | --- | --- | --- | --- |
-| `ability-device` | PASS | 按钮、GLES、缩放/恢复、前后台、重建、空闲、系统关闭 | `0b29fee81c4c` |
-| `viva-device` | PASS | GLES、窗口缩放/恢复、前后台、重建、空闲 | `2124df4d7128` |
-| `viva-ime-device` | PASS | 系统中文 IME：`你好小连`；退格后 `你好小` | `2124df4d7128` |
-| `viva-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返 `你好小连`，变化回调 0→1→2 | `2124df4d7128` |
-| `mygo-device` | PASS | 按钮、GLES、窗口缩放/恢复、前后台、重建、空闲 | `2124df4d7128` |
-| `mygo-ime-device` | PASS | 系统中文 IME：`你好小连`；退格后 `你好小` | `2124df4d7128` |
-| `mygo-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返 `你好小` | `2124df4d7128` |
+| `ability-device` | PASS | 按钮、GLES、子窗口 GPU (`multi-window=1`)、缩放/恢复、前后台、重建、空闲、系统关闭 | `ccc4a0abdd04` |
+| `viva-device` | PASS | GLES、子窗口 GPU (`multi-window=1`)、窗口缩放/恢复、前后台、重建、空闲 | `1905dc19bd97` |
+| `viva-ime-device` | PASS | 系统输入与退格、子窗口 GPU (`multi-window=1`) | `1905dc19bd97` |
+| `viva-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返，变化回调 0→1→2，子窗口 GPU (`multi-window=1`) | `1905dc19bd97` |
+| `mygo-device` | PASS | 按钮、GLES、子窗口 GPU (`multi-window=1`)、窗口缩放/恢复、前后台、重建、空闲 | `1905dc19bd97` |
+| `mygo-ime-device` | PASS | 系统输入与退格、子窗口 GPU (`multi-window=1`) | `1905dc19bd97` |
+| `mygo-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返，子窗口 GPU (`multi-window=1`) | `1905dc19bd97` |
 
-Ability 记录对应较早的独立产物；六项 Viva / MyGo 记录对应集成 HAP `2124df4d7128`。IME 结果取实际 `afterInput` / `afterBackspace`，本轮真机记录不作为 emoji 输入验收。
+Ability 记录对应独立产物 `ccc4a0abdd04`；六项 Viva / MyGo 记录对应集成 HAP `1905dc19bd97`。IME 结果取实际 `afterInput` / `afterBackspace`，本轮真机记录不作为 emoji 输入验收。
 
 真机字体探针为 `native-font-probe=6/6 glyphs=24 color=1 fonts=11 registered=1 inline-object=37`。集成包插件诊断如下，`clipboard-formats=0/1` 表示各次快照为 0 或 1：
 
 ```text
-ability-c-plugins=4/4 displays=1 clipboard-formats=0/1 clipboard-watch=1 accessibility=font-scale:1,enabled:false,touch-explore:false autostart=false deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 error=""
+ability-c-plugins=4/4 displays=1 clipboard-formats=0/1 clipboard-watch=1 accessibility=font-scale:1,enabled:false,touch-explore:false autostart=false deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 secrets=1 a11y-tree=1 drag=1 audio=1 permission=present process=present multi-window=1 error=""
 ```
 
 插件探针覆盖显示器、代码路径、窗口状态、scheme、剪贴板格式/订阅、无障碍状态、autostart / deep link 查询、菜单设置/清理及快捷键注册/查询/注销。`statusbar=1`、`webview=1` 仅覆盖接口与回调接线，不能替代可见交互、页面加载和协议行为的专项验收。
@@ -141,11 +153,11 @@ ASAN 的 host suite 不包含新增剪贴板 NDK 对象；该扩展由 SDK 编�
 
 | 能力 | 当前状态 / 后续边界 |
 | --- | --- |
-| 多窗口 UI | 当前一个 native module / XComponent；需扩展 Surface 身份、路由和 GPU 调度，第二窗口明确拒绝 |
+| 多窗口 UI | 已接入原生子窗口创建 (`OHAbility_CreateSubWindow`)、每窗口 XComponent 挂载、共享 `EGLContext` + 独立 `EGLSurface` 池（最多 33 窗口）及 MyGo 多窗口渲染/事件路由，并通过真机 `multi-window=1` 探针验收；子窗口独立隐藏 (`hide`) 受限于原生插件仍返回 unsupported |
 | WebView / Viva NativeViews | Step 3B 已连接基础 host、页面 API、协议消息桥和布局；高级能力及设备验证见上文 |
 | 原生菜单、状态栏/托盘、全局快捷键、deep link | 已完成契约接线、宿主测试及上述真机基础探针；实际触发、权限和可见交互仍需专项验收 |
-| 拖放 / 无障碍 | 需传递框架 transfer 生命周期、语义树和动作；系统状态查询不足以完成 UI 能力 |
-| 系统服务完整性 | 机密存储、媒体、完整偏好、文件图标、通知点击/操作回调、部分窗口初始选项等仍未完成 |
+| 拖放 / 无障碍 | 已接入 C NDK 原生拖放与无障碍语义树/动作/播报并通过真机 `drag=1 a11y-tree=1` 探针；跨应用拖放与屏幕阅读器完整交互仍需专项验收 |
+| 系统服务完整性 | 已接入 Asset 机密存储、OHAudio 音频流、Permission/Process 插件并通过真机 `secrets=1 audio=1 permission=present process=present` 探针；文件图标、通知点击/操作回调等仍待扩展 |
 | 字体 / 输入完整性 | TTF / OTF 注册与 TTC 首个 face 解析已支持；完整 bidi 编辑、多指/触控笔等仍需实现或专项验证 |
 | 剪贴板完整性 | 外部 pixel-map 到 PNG、文件 URI 权限语义、跨应用权限等未完成 |
 | Offscreen | Viva raster offscreen 和 MyGo GLES Capture 已实现并有宿主测试；native readback/字体仍待运行验收 |
