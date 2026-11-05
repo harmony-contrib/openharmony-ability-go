@@ -1,5 +1,7 @@
 package services
 
+import "github.com/harmony-contrib/openharmony-ability-go/internal/host"
+
 type Bounds struct{ X, Y, Width, Height int }
 type Display struct {
 	ID            int64
@@ -49,6 +51,14 @@ const (
 	WindowCursorVisible
 	WindowAttention
 	WindowDecorations
+	WindowStartDrag
+	WindowBackgroundColor // A is an unpremultiplied ARGB color.
+	WindowResizable
+	WindowMinimizable
+	WindowMaximizable
+	WindowClosable
+	WindowHeaderVisible
+	WindowTitlebarButtonsVisible
 )
 
 type WindowRequest struct {
@@ -78,9 +88,11 @@ type System interface {
 	SetColorMode(int) error
 }
 
-type Configuration struct {
-	Language               string
-	Dark, Known            bool
-	TextScale, WeightScale float64
-}
+type Configuration = host.Configuration
 type Environment interface{ Configuration() Configuration }
+
+// WindowIcon accepts tightly packed straight RGBA pixels.
+// The pinned native plugin supports square icons only.
+type WindowIcon interface {
+	SetWindowIcon(rgba []byte, width, height int) error
+}

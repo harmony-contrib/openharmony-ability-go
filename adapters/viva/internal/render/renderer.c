@@ -102,6 +102,14 @@ static void set_clip(int clipped, float x, float y, float w, float h) {
   glScissor(left, height - bottom, right > left ? right - left : 0,
             bottom > top ? bottom - top : 0);
 }
+int vr_clear_region(float x, float y, float w, float h) {
+  if (!current) return -3;
+  set_clip(1, x, y, w, h);
+  glClearColor(0, 0, 0, 0);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glDisable(GL_SCISSOR_TEST);
+  return glGetError() ? fail("GLES native view region") : 0;
+}
 int vr_clear(float r, float g, float b, float a) {
   if (!current)
     return -3;

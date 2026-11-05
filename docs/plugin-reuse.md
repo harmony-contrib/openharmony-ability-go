@@ -6,13 +6,13 @@
 
 | 能力 | Ability C 插件 | Go / 框架映射 | 验证范围 |
 | --- | --- | --- | --- |
-| 窗口 | `window` | 标题、显示/聚焦、最小化/最大化/恢复/全屏、位置/大小/限制、光标、提示框 | 编译；模拟器已验证普通光标和实际窗口缩放/前后台生命周期，其他命令需专项验证 |
+| 窗口 | `window` | 标题、显示/聚焦、最小化/最大化/恢复/全屏、位置/大小/限制、拖动、装饰与按钮、光标、提示框 | 真机和模拟器已验证缩放/恢复、前后台生命周期；模拟器另验普通光标，其他命令需专项验证 |
 | 文件选择 | `files` | Viva OpenFiles / OpenDirectory / SaveFile；MyGo Dialogs | 原生接线与 HAP 插件装配已编译；选择/取消、URI 授权和后续文件访问尚需专项验证 |
 | URL / 文件打开 | `url` | Viva OpenURL / SchemeHandlerAvailable；MyGo Shell 和 scheme 查询 | 模拟器查询实际执行；外部启动、reveal 需专项验证 |
 | 通知 | `notification` | 两框架通知提交；MyGo 按 id 撤销 | 编译；展示/权限和重启后撤销需专项验证；点击/操作回调尚未连接 |
-| 显示与路径 | `system-state` | MyGo Screen / bundle code dir | 模拟器探针返回真实显示器和非空代码路径；全局鼠标位置尚未接入 |
+| 显示与路径 | `system-state` | MyGo Screen / bundle code dir | 真机和模拟器探针返回真实显示器和非空代码路径；全局鼠标位置尚未接入 |
 | 应用控制 | `app-control` | 隐藏 Ability、应用主题模式 | 编译；主题切换需专项验证 |
-| 剪贴板 | `clipboard` 原生扩展 | 两框架普通 API 与编辑器复制/剪切/粘贴、格式/订阅 | 系统真实快捷键往返已验证；图片、HTML、跨应用权限及销毁期间回调仍需专项验证 |
+| 剪贴板 | `clipboard` 原生扩展 | 两框架普通 API 与编辑器复制/剪切/粘贴、格式/订阅 | Viva / MyGo 真机及模拟器原生复制/剪切/粘贴往返已验证；图片、HTML、跨应用权限及销毁期间回调仍需专项验证 |
 
 原生插件选择在 `native/CMakeLists.txt`；`internal/driver/cgo/plugins.c` 负责调用已有类型化 C facade，
 `plugins.go` 复制回调结果并转换成 `internal/services` 类型。两适配器的 `services.go` 翻译框架契约。
@@ -23,10 +23,23 @@ EntryAbility 安装匹配的 LazyPlugin 列表；只链接 C facade 而不安装
 本地插件使用 workspace 依赖，通过 `ohpm-rs` 安装。
 
 窗口插件的 ArkTS `move-requested` / `close-requested` 同步事件原先缺少 C 契约，现已补入生成器与类型化 facade。
-默认不从内容区发起系统窗口拖动；关闭请求投递给 Go 串行执行器，再由框架决定退出。
+`WindowStartDrag` 已通过 `on_move_requested` 接入；关闭请求投递给 Go 串行执行器，再由框架决定退出。
 尚未产出应用帧时保留系统关闭默认行为，避免错误页或未启动应用阻止关闭。
 这两个反向契约与新增模型也纳入 C/N-API 的 ASAN 协议回归。
 
+`WindowResizable`、`WindowMinimizable`、`WindowMaximizable`、`WindowClosable` 复用 `OHAbility_Window_SetDecorationFlags`；`WindowHeaderVisible`、`WindowTitlebarButtonsVisible` 复用 decorations 契约。七项 action 均已连接到原生驱动，逐项交互效果仍需专项验收。背景色与图标继续复用已有 C facade。
+
+## 真机验证
+
+目标 `3QC0124B20000099`，驱动 `OpenGL ES 3.2 B312 | Maleoon 916`；`evidence/local/{ability-device,viva-device,viva-ime-device,viva-clipboard-device,mygo-device,mygo-ime-device,mygo-clipboard-device}` 七个套件均为 `PASS`。六项 Viva / MyGo 记录的 HAP SHA 前缀为 `2124df4d7128`，Ability 独立产物为 `0b29fee81c4c`。
+
+字体探针 `native-font-probe=6/6`；插件诊断记录如下，格式数随快照为 0 或 1：
+
+```text
+ability-c-plugins=4/4 displays=1 clipboard-formats=0/1 clipboard-watch=1 accessibility=font-scale:1,enabled:false,touch-explore:false autostart=false deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 error=""
+```
+
+两框架均验证系统中文 IME 输入 `你好小连`、退格至 `你好小`，以及原生剪贴板复制/剪切/粘贴往返；Viva 同时观察到变化订阅回调。`internal/typography` 已支持 TTC 集合首个 face 的解析。各套件产物、输入及探针范围见 [验证记录](validation.md#真机结果)；`statusbar=1`、`webview=1` 仅表示接口与回调接线通过。
 
 ## 剪贴板的兼容差异
 
@@ -56,17 +69,20 @@ SDK pointer style 的 LOADING 值为 42，普通等待光标按该值映射。
 `service-error` 会保留原生错误，并使验证脚本失败；框架 void 方法不能把错误返回业务时会记录在该诊断中。
 插件异步取消/错误依赖 Ability C 的 session 取消协议；还需补齐所有系统服务在销毁中的专项覆盖。
 
-## 可以继续复用但尚未接入
+## 后续能力与 Step 3B 边界
 
-| 现有 C 插件 | 能帮到的部分 | 仍需适配的部分 |
+| 现有 C 插件 | 已连接 / 验证范围 | 剩余边界 |
 | --- | --- | --- |
-| `webview` | 创建/导航/控制、native controller / 协议等 | MyGo IPC、会话、请求/响应、位置与焦点；Viva NativeViews。当前 MyGo WebViewAvailable 为 false |
-| `menu`、`statusbar` | 菜单/托盘模型与操作 | 框架菜单角色、状态更新、点击分发及系统生命周期 |
-| `global-shortcut` | 注册和触发桥 | 框架 accelerator 翻译、注销与事件路由 |
-| `deep-link` | scheme 注册与 Want 事件 | MyGo 应用 handler、启动前缓存和重新激活 |
-| `accessibility` | 系统无障碍状态等 | 框架语义树、原生 provider、焦点和动作；仅查询状态不足以接入 UI 无障碍 |
-| `resource`、`permission`、`screenshot` 等 | 文件资源、权限和系统截图基础能力 | 与框架对应接口及实际权限/URI 生命周期 |
+| `webview` | 两框架创建/导航/控制、初始化脚本、协议消息、布局；MyGo WebViewAvailable 按接口检测；真机接口/回调接线探针通过 | 独立 store、精确 clip/covers、导航拦截决策、动态脚本更新；页面与协议交互仍需设备验收 |
+| `menu`、`statusbar` | MyGo 菜单/自动化、两框架状态栏模型与更新、点击路由和清理；真机菜单设置/清理与状态栏回调接线探针通过 | 状态栏原生仅支持一个项目和有限菜单结构；可见交互与点击仍需验收 |
+| `global-shortcut` | MyGo accelerator 规范化、注册、注销、触发与关闭清理；真机注册/查询/注销通过 | 实际按键触发、系统权限与冲突仍需验收 |
+| `deep-link`、`autostart` | 两框架启动 URL、后续 URL 回调与登录启动查询/修改；真机 URL 查询与 autostart=false 通过 | 实际 Want、权限和系统设置修改仍需验收 |
+| `accessibility` | 状态查询、ReduceMotion 订阅、两框架语义树、动作与 live announcements；新增接线已通过单测与原生编译 | 新增 provider / 动作 / motion 的设备运行验收尚未完成 |
+| `permission`、`process` | 独立可选服务、类型化请求/结果与 HAP 注册 | 探针仅检查接口存在，不弹权限对话框或重启应用 |
+| `resource`、`screenshot` 等 | 文件资源、系统截图基础能力 | 与框架对应接口及实际权限/URI 生命周期 |
 
 多窗口渲染要先扩展通用 Surface 身份、事件路由和上下文调度，窗口插件的 create 不能替代这些工作。
-拖放需要 XComponent / ArkUI 的拖放事件、UDMF 数据与框架 transfer 约定，当前未完成。
-机密存储、完整系统偏好、媒体服务等也不能仅凭现有插件存在就宣称已支持。
+
+本次 Category 1 / 2 接线增加 `OHAbility_Secret*` 机密存储、float PCM 音频流与系统声音、原生 drag/drop 事件、32-bit ID 映射的 accessibility tree/action、ReduceMotion / Viva settings observers，以及原生 WebView back/forward/stop/history 查询。音频写入在队列满时等待，Close 可以终止等待；秘密与音频可从任意 goroutine 调用。
+
+C 拖放接口仅支持文本与文件 URI、copy/move，没有原生取消或拒绝当前目标的操作。MyGo CancelDataDrag 只取消应用回调（exactly once），保留源占用直到原生 DragEnd，避免晚到事件结束下一次拖动；不能宣称系统拖影已立即消失。文件 URI 转路径不会授予文件访问权限。HighContrast 仍无独立原生查询。新增探针检查 secrets roundtrip、a11y tree/clear、drop enable/disable、silent audio write/close；它们的 `=1` 必须来自实际运行结果，编译通过不表示运行验收通过。

@@ -1,6 +1,7 @@
 package viva
 
 import (
+	"errors"
 	"fmt"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
@@ -24,12 +25,89 @@ func (a *Adapter) queueWindow(r services.WindowRequest) error {
 		return err
 	}
 	return a.session.Post(func() {
+		if a.closed {
+			return
+		}
 		if e := s.WindowOperation(r); e != nil {
 			a.serviceError = e
 		}
 	})
 }
 func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices {
+	result.WatchAppearance = func() {}
+	result.WatchSettings = a.watchSettings
+	result.StoreSecret = func(service, account string, data []byte) error {
+		if n, ok := a.session.Platform().(services.Secrets); ok {
+			return secretError(n.SetSecret(service, account, data))
+		}
+		return app.ErrSecretStoreUnavailable
+	}
+	result.LoadSecret = func(service, account string) ([]byte, error) {
+		if n, ok := a.session.Platform().(services.Secrets); ok {
+			data, err := n.Secret(service, account)
+			return data, secretError(err)
+		}
+		return nil, app.ErrSecretStoreUnavailable
+	}
+	result.DeleteSecret = func(service, account string) error {
+		if n, ok := a.session.Platform().(services.Secrets); ok {
+			return secretError(n.DeleteSecret(service, account))
+		}
+		return app.ErrSecretStoreUnavailable
+	}
+	result.PlaySystemSound = func(sound app.SystemSound) error {
+		if n, ok := a.session.Platform().(services.Audio); ok {
+			return vivaError(n.PlaySystemSound(int(sound)))
+		}
+		return app.ErrUnsupported
+	}
+	result.RequestClipboardImage = func(done func([]byte, error)) {
+		if done == nil {
+			return
+		}
+		if result.ClipboardImagePNG == nil {
+			done(nil, app.ErrUnsupported)
+			return
+		}
+		data, err := result.ClipboardImagePNG()
+		done(data, err)
+	}
+
+	result.SetAutostart = func(_ app.Autostart, enabled bool) error {
+		if n, ok := a.session.Platform().(services.Autostart); ok {
+			return vivaError(n.SetAutostart(enabled))
+		}
+		return app.ErrUnsupported
+	}
+	result.AutostartEnabled = func(_ string) (bool, error) {
+		if n, ok := a.session.Platform().(services.Autostart); ok {
+			value, err := n.AutostartEnabled()
+			return value, vivaError(err)
+		}
+		return false, app.ErrUnsupported
+	}
+	result.HighContrast = func() bool {
+		if n, ok := a.session.Platform().(services.Environment); ok {
+			c := n.Configuration()
+			return c.HighContrast || c.AccessibilityEnabled
+		}
+		return false
+	}
+	result.ReduceMotion = func() bool {
+		if n, ok := a.session.Platform().(services.Environment); ok {
+			return n.Configuration().ReduceMotion
+		}
+		return false
+	}
+	// The host draws native buttons. Custom-header support is requested separately.
+	result.DrawsWindowControls = func() bool { return false }
+	result.TitlebarInsets = func() (float32, float32) {
+		if a.config != nil && a.config.WindowMode == app.BackendWindowCustomTitlebar {
+			return 0, 3 * app.WindowControlWidth
+		}
+		return 0, 0
+	}
+
 	if e, ok := a.session.Platform().(services.Environment); ok {
 		result.PreferredLanguages = func() []string {
 			c := e.Configuration()
@@ -156,3 +234,60 @@ func (w window) SetFullscreen(on bool) error {
 	return nil
 }
 func (w window) Fullscreen() bool { return w.fullscreen }
+
+func secretError(err error) error {
+	if errors.Is(err, services.ErrSecretNotFound) {
+		return app.ErrSecretNotFound
+	}
+	if errors.Is(err, host.ErrUnsupported) {
+		return app.ErrSecretStoreUnavailable
+	}
+	return err
+}
+func (a *Adapter) watchSettings(fn func(app.BackendSetting)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	a.settingsMu.Lock()
+	if a.settingsObservers == nil {
+		a.settingsObservers = make(map[uint64]func(app.BackendSetting))
+	}
+	if len(a.settingsObservers) == 0 {
+		if e, ok := a.session.Platform().(services.Environment); ok {
+			a.settingsConfig = e.Configuration()
+		}
+	}
+	a.settingsNext++
+	id := a.settingsNext
+	a.settingsObservers[id] = fn
+	a.settingsMu.Unlock()
+	return func() { a.settingsMu.Lock(); delete(a.settingsObservers, id); a.settingsMu.Unlock() }
+}
+func (a *Adapter) settingsChanged(c host.Configuration) {
+	a.settingsMu.Lock()
+	old := a.settingsConfig
+	a.settingsConfig = c
+	var changed app.BackendSetting
+	if old.FontScale != c.FontScale || old.TextScale != c.TextScale {
+		changed |= app.BackendSettingFonts
+	}
+	if old.ReduceMotion != c.ReduceMotion {
+		changed |= app.BackendSettingMotion
+	}
+	var ids []uint64
+	for id := range a.settingsObservers {
+		ids = append(ids, id)
+	}
+	a.settingsMu.Unlock()
+	if changed == 0 {
+		return
+	}
+	for _, id := range ids {
+		a.settingsMu.Lock()
+		fn := a.settingsObservers[id]
+		a.settingsMu.Unlock()
+		if fn != nil {
+			fn(changed)
+		}
+	}
+}

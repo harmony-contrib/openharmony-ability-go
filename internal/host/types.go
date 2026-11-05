@@ -68,6 +68,12 @@ const (
 	SurfaceMoved
 	CloseRequested
 	WindowStateChanged
+	DragEnter
+	DragMove
+	DragLeave
+	DragDrop
+	DragEnd
+	AccessibilityAction
 )
 
 type PointerAction uint8
@@ -80,21 +86,62 @@ const (
 	PointerLeave
 )
 
+// Modifiers is a bit set shared by keyboard, pointer and scroll input.
+type Modifiers uint8
+
+const (
+	ModShift Modifiers = 1 << iota
+	ModCtrl
+	ModAlt
+	ModSuper
+)
+
+type Configuration struct {
+	Language                                  string
+	Dark, Known                               bool
+	TextScale, WeightScale                    float64
+	FontScale                                 float64
+	AccessibilityEnabled, TouchExploreEnabled bool
+	// HighContrast is false when unavailable.
+	HighContrast, ReduceMotion bool
+}
+type Bounds struct{ X, Y, Width, Height int }
+type WindowBoundsProvider interface{ WindowBounds() (Bounds, error) }
+
 type Pointer struct {
-	Action PointerAction
-	ID     int32
-	X, Y   float64
-	Button uint8
-	Touch  bool
+	Action           PointerAction
+	ID               int32
+	X, Y             float64
+	ScreenX, ScreenY float64
+	Button           uint8
+	Touch            bool
 }
 type Key struct {
+	Name string
 	Code int32
 	Rune rune
 	Down bool
 }
 
 // Event owns its strings. The driver must copy borrowed native event fields.
+type Drag struct {
+	X, Y              float64
+	Text              string
+	URIs              []string
+	Operation, Result int
+}
+type AccessAction struct {
+	NodeID   int64
+	Action   int32
+	Argument string
+}
+
 type Event struct {
+	Drag          Drag
+	AccessAction  AccessAction
+	Modifiers     Modifiers
+	ClickCount    int
+	Configuration Configuration
 	Kind          EventKind
 	Surface       Surface
 	Time          time.Time

@@ -1,3 +1,12 @@
+import { PermissionPlugin } from "@ohos-rs/ability-plugin-permission";
+import { ProcessPlugin } from "@ohos-rs/ability-plugin-process";
+import { AccessibilityPlugin } from "@ohos-rs/ability-plugin-accessibility";
+import { AutostartPlugin } from "@ohos-rs/ability-plugin-autostart";
+import { DeepLinkPlugin } from "@ohos-rs/ability-plugin-deep-link";
+import { GlobalShortcutPlugin } from "@ohos-rs/ability-plugin-global-shortcut";
+import { MenuPlugin } from "@ohos-rs/ability-plugin-menu";
+import { StatusbarPlugin } from "@ohos-rs/ability-plugin-statusbar";
+import { WebviewPlugin } from "@ohos-rs/ability-plugin-webview";
 import { WindowPlugin } from "@ohos-rs/ability-plugin-window";
 import { FilesPlugin } from "@ohos-rs/ability-plugin-files";
 import { UrlPlugin } from "@ohos-rs/ability-plugin-url";
@@ -12,6 +21,16 @@ import native from "libentry.so";
 
 export default class EntryAbility extends NativeAbility {
   public bridgePlugins = [
+    new LazyPlugin(() => new PermissionPlugin()),
+    new LazyPlugin(() => new ProcessPlugin()),
+    new LazyPlugin(() => new AccessibilityPlugin()),
+    new LazyPlugin(() => new AutostartPlugin()),
+    new LazyPlugin(() => new DeepLinkPlugin()),
+    new LazyPlugin(() => new GlobalShortcutPlugin()),
+    new LazyPlugin(() => new MenuPlugin()),
+    new LazyPlugin(() => new StatusbarPlugin()),
+    new LazyPlugin(() => new WebviewPlugin()),
+
     new LazyPlugin(() => new WindowPlugin()),
     new LazyPlugin(() => new FilesPlugin()),
     new LazyPlugin(() => new UrlPlugin()),

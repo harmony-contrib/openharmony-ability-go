@@ -20,6 +20,7 @@ import (
 	"os/openharmony"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,6 +39,7 @@ var factories = struct {
 }{values: make(map[string]Factory)}
 var current atomic.Pointer[host.Session]
 var selected atomic.Value
+var requested atomic.Value
 var lastError atomic.Value
 
 // Register installs one selectable application before the native session starts.
@@ -50,10 +52,12 @@ func Register(name string, factory Factory) {
 	factories.values[name] = factory
 	if selected.Load() == nil {
 		selected.Store(name)
+		requested.Store(name)
 	}
 }
 
 type Platform struct {
+	serviceState
 	lastText host.TextState
 	hasText  bool
 }
@@ -120,6 +124,7 @@ func activate(name string) error {
 		return fmt.Errorf("ability: unknown example %q", name)
 	}
 	p := new(Platform)
+	p.initServices()
 	s := host.New(p)
 	h, err := factory(s)
 	if err != nil {
@@ -132,7 +137,9 @@ func activate(name string) error {
 	}
 	if old := current.Swap(s); old != nil {
 		old.Close()
+		old.Platform().(*Platform).closeProtocols()
 	}
+	p.startServices(s)
 	selected.Store(name)
 	lastError.Store("")
 	var w, hgt C.int
@@ -167,6 +174,17 @@ func GoAbilityInit() C.int {
 		report(err)
 		return -1
 	}
+	for {
+		req, _ := requested.Load().(string)
+		if req == "" || req == name {
+			break
+		}
+		name = req
+		if err := activate(name); err != nil {
+			report(err)
+			return -1
+		}
+	}
 	return 0
 }
 
@@ -180,14 +198,34 @@ func GoAbilityEvent(raw *C.OGEvent) {
 	}
 	e := host.Event{Kind: host.EventKind(raw.kind), Time: time.Now(), Text: C.GoString(raw.text), Count: int(raw.count), Range: host.TextRange{Start: int(raw.start), End: int(raw.end)}, Command: int(raw.command), Focused: raw.focused != 0, Dark: raw.dark != 0, Precise: raw.precise != 0,
 		Surface: host.Surface{Width: int(raw.width), Height: int(raw.height), Scale: float64(raw.scale), OriginX: float64(raw.origin_x), OriginY: float64(raw.origin_y)},
-		Pointer: host.Pointer{Action: host.PointerAction(raw.action), ID: int32(raw.id), Button: uint8(raw.button), Touch: raw.touch != 0, X: float64(raw.x), Y: float64(raw.y)},
+		Pointer: host.Pointer{Action: host.PointerAction(raw.action), ID: int32(raw.id), Button: uint8(raw.button), Touch: raw.touch != 0, X: float64(raw.x), Y: float64(raw.y), ScreenX: float64(raw.screen_x), ScreenY: float64(raw.screen_y)},
 		Key:     host.Key{Code: int32(raw.code), Rune: rune(raw.count), Down: raw.down != 0}, X: float64(raw.x), Y: float64(raw.y)}
+	if e.Kind >= host.DragEnter && e.Kind <= host.DragEnd {
+		e.Drag = host.Drag{X: e.X, Y: e.Y, Text: e.Text, Operation: int(raw.operation), Result: int(raw.result)}
+		for _, uri := range strings.Split(C.GoString(raw.uris), "\n") {
+			if uri != "" {
+				e.Drag.URIs = append(e.Drag.URIs, uri)
+			}
+		}
+	}
+	if e.Kind == host.AccessibilityAction {
+		e.AccessAction = host.AccessAction{NodeID: int64(raw.node_id), Action: int32(raw.action), Argument: C.GoString(raw.argument)}
+	}
 	if e.Kind == host.ScrollInput {
 		e.Pointer.X, e.Pointer.Y = float64(raw.pointer_x), float64(raw.pointer_y)
 	}
 	if e.Kind == host.SurfaceCreated || e.Kind == host.SurfaceChanged || e.Kind == host.SurfaceDestroyed || e.Kind == host.SurfaceMoved || e.Kind == host.FocusChanged {
 		if p, ok := s.Platform().(*Platform); ok {
 			p.hasText = false
+		}
+	}
+	if p, ok := s.Platform().(*Platform); ok {
+		if e.Kind == host.Foreground {
+			p.drainOpenURL(false)
+		}
+		if e.Kind == host.ConfigurationChanged {
+			e.Configuration = p.Configuration()
+			e.Dark = e.Configuration.Dark
 		}
 	}
 	err := s.Dispatch(e)
@@ -201,6 +239,7 @@ func GoAbilityQuit() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if s := current.Swap(nil); s != nil {
+		s.Platform().(*Platform).closeProtocols()
 		s.Close()
 	}
 }
@@ -208,15 +247,16 @@ func GoAbilityQuit() {
 //export GoAbilitySelect
 func GoAbilitySelect(value *C.char) C.int {
 	name := C.GoString(value)
-	s := current.Load()
-	if s == nil {
-		return -2
-	}
 	factories.Lock()
 	exists := factories.values[name] != nil
 	factories.Unlock()
 	if !exists {
 		return -1
+	}
+	requested.Store(name)
+	s := current.Load()
+	if s == nil {
+		return 0
 	}
 	if active, _ := selected.Load().(string); active == name {
 		return 0

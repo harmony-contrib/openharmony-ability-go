@@ -21,6 +21,22 @@ import (
 )
 
 type Adapter struct {
+	settingsMu        sync.Mutex
+	settingsNext      uint64
+	settingsObservers map[uint64]func(app.BackendSetting)
+	settingsConfig    host.Configuration
+	accessIDs         services.AccessibilityIDs
+	accessNodes       []app.BackendAccessibilityNode
+
+	openURL         func(string)
+	initialURLRead  bool
+	declaredSchemes map[string]bool
+	statusID        uint64
+	webID           uint64
+	statusItems     map[string]*statusItem
+	webViews        map[uint32]*webView
+	nativeViews     []app.BackendNativeView
+
 	serviceError error
 	fullscreen   bool
 	maximized    bool
@@ -109,7 +125,7 @@ func (a *Adapter) Services() app.BackendServices {
 		}
 		result.OnClipboardChange = native.WatchClipboard
 	}
-	return result
+	return a.systemServices(result)
 }
 func (a *Adapter) Run(config app.BackendConfig) error                     { _, err := a.OpenWindow(config); return err }
 func (a *Adapter) RunApplication(start app.BackendApplicationStart) error { return start(a) }
@@ -120,10 +136,20 @@ func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error
 	if a.config != nil {
 		return nil, fmt.Errorf("%w: Ability owns one XComponent window", host.ErrUnsupported)
 	}
-	if len(config.NativeViews) != 0 {
-		return nil, fmt.Errorf("%w: native child views", host.ErrUnsupported)
-	}
 	a.config = &config
+	if d, ok := a.session.Platform().(services.Drag); ok {
+		if err := d.SetDropEnabled(config.OnFileDrop != nil); err != nil && config.OnFileDrop != nil {
+			a.serviceError = err
+		}
+	}
+	if config.Accessibility != nil {
+		if err := a.updateAccessibility(config.Accessibility); err != nil {
+			a.serviceError = err
+		}
+	}
+	a.initialWindow(config)
+	a.nativeViews = copyNativeViews(config.NativeViews)
+	a.bindWeb(config.Web)
 	if config.Waker != nil {
 		config.Waker.Bind(func() { a.redraw.Store(true); _ = a.session.RequestFrame() })
 	}
@@ -166,9 +192,6 @@ func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error
 	_ = a.session.RequestFrame()
 	return window{a}, nil
 }
-func (a *Adapter) AddStatusItem(app.BackendStatusItemConfig) (app.BackendStatusItem, error) {
-	return nil, host.ErrUnsupported
-}
 func (a *Adapter) SetDockBadge(string) {}
 func (a *Adapter) Quit()               { _ = a.session.Post(func() { _ = a.session.Exit() }) }
 func (a *Adapter) CloseWindow() {
@@ -208,10 +231,18 @@ func (a *Adapter) apply(f app.BackendFrame, err error) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if len(f.NativeViews) > 0 {
-		return false, fmt.Errorf("%w: native child views", host.ErrUnsupported)
+	if f.NativeViews != nil {
+		a.nativeViews = copyNativeViews(f.NativeViews)
+		if err := a.syncWebViews(); err != nil {
+			return false, err
+		}
 	}
-	changed := !f.Update.Empty() || f.Rectangles != nil || f.TextLabels != nil || f.TextInput.Changed
+	if f.Accessibility != nil {
+		if err := a.updateAccessibility(f.Accessibility); err != nil {
+			return false, err
+		}
+	}
+	changed := f.Accessibility != nil || !f.Update.Empty() || f.Rectangles != nil || f.TextLabels != nil || f.TextInput.Changed || f.NativeViews != nil
 	if f.Rectangles != nil || !f.Update.Empty() {
 		a.rectangles = append(a.rectangles[:0], f.Rectangles...)
 	}
@@ -226,6 +257,9 @@ func (a *Adapter) apply(f app.BackendFrame, err error) (bool, error) {
 	return changed, nil
 }
 func (a *Adapter) Event(s *host.Session, e host.Event) error {
+	if e.Kind == host.ConfigurationChanged {
+		a.settingsChanged(e.Configuration)
+	}
 	if a.config == nil || a.closed {
 		return nil
 	}
@@ -234,6 +268,10 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 	var err error
 	force := false
 	switch e.Kind {
+	case host.DragEnter, host.DragMove, host.DragLeave, host.DragDrop:
+		f, err = a.fileDrop(e)
+	case host.AccessibilityAction:
+		return a.accessibilityAction(e.AccessAction)
 	case host.WindowStateChanged:
 		if e.Command != 0 {
 			return nil
@@ -265,6 +303,11 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		a.CloseWindow()
 		return nil
 	case host.SurfaceMoved:
+		if a.accessNodes != nil {
+			if err := a.updateAccessibility(a.accessNodes); err != nil {
+				return err
+			}
+		}
 		a.frameMu.Lock()
 		a.bounds.X = float32(e.Surface.OriginX / e.Surface.Scale)
 		a.bounds.Y = float32(e.Surface.OriginY / e.Surface.Scale)
@@ -281,6 +324,11 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		a.frameMu.Unlock()
 		if c.OnResize != nil {
 			f, err = c.OnResize(app.BackendSize{Width: float32(w), Height: float32(h), Scale: float32(e.Surface.Scale)})
+		}
+		if a.accessNodes != nil {
+			if err := a.updateAccessibility(a.accessNodes); err != nil {
+				return err
+			}
 		}
 		force = true
 	case host.Background, host.SurfaceDestroyed:
@@ -303,6 +351,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		k := app.BackendPointerMove
 		switch p.Action {
 		case host.PointerDown:
+			if p.Button == 1 && c.PressAt != nil && c.PressAt(float32(p.X), float32(p.Y)) == app.BackendPressMove {
+				return a.queueWindow(services.WindowRequest{Action: services.WindowStartDrag})
+			}
 			k = app.BackendPointerDown
 		case host.PointerUp:
 			k = app.BackendPointerUp
@@ -512,6 +563,21 @@ func (a *Adapter) closeWindow() {
 		return
 	}
 	c := a.config
+	if d, ok := a.session.Platform().(services.Drag); ok && c.OnFileDrop != nil {
+		a.serviceError = d.SetDropEnabled(false)
+	}
+	if n, ok := a.session.Platform().(services.AccessibilityTree); ok && a.accessNodes != nil {
+		a.serviceError = n.UpdateAccessibilityTree(nil)
+	}
+	a.accessNodes = nil
+	_, a.accessIDs, _ = a.accessIDs.Snapshot(nil)
+	for _, v := range a.webViews {
+		v.Close()
+	}
+	a.nativeViews = nil
+	if c.Web != nil {
+		c.Web.Open = nil
+	}
 	a.config = nil
 	if c.Waker != nil {
 		c.Waker.Unbind()
@@ -528,6 +594,21 @@ func (a *Adapter) Close(*host.Session) {
 		return
 	}
 	a.closed = true
+	a.settingsMu.Lock()
+	clear(a.settingsObservers)
+	a.settingsMu.Unlock()
+	if n, ok := a.session.Platform().(services.DeepLink); ok {
+		n.WatchOpenURL(nil)
+	}
+	if n, ok := a.session.Platform().(services.Statusbar); ok {
+		n.WatchStatusItems(nil, nil)
+		for id, s := range a.statusItems {
+			s.removed.Store(true)
+			_ = n.RemoveStatusItem(id)
+		}
+		clear(a.statusItems)
+	}
+	a.openURL = nil
 	a.releasePictures()
 	a.closeWindow()
 	_ = a.session.Platform().SetTextInput(host.TextState{})
@@ -574,15 +655,25 @@ func vivaKey(k host.Key) (ui.Key, string) {
 func (a *Adapter) render(f host.Frame) error {
 	slices.SortStableFunc(a.rectangles, func(a, b app.BackendRectangle) int { return int(a.Layer) - int(b.Layer) })
 	slices.SortStableFunc(a.labels, func(a, b label) int { return int(a.layer) - int(b.layer) })
-	ri, li := 0, 0
+	var views []app.BackendNativeView
+	for _, v := range a.nativeViews {
+		if a.webViews[v.ID] != nil && v.Bounds.Width > 0 && v.Bounds.Height > 0 {
+			views = append(views, v)
+		}
+	}
+	slices.SortStableFunc(views, func(a, b app.BackendNativeView) int { return int(a.Layer) - int(b.Layer) })
+	ri, li, vi := 0, 0, 0
 	d := a.device
-	for ri < len(a.rectangles) || li < len(a.labels) {
+	for ri < len(a.rectangles) || li < len(a.labels) || vi < len(views) {
 		layer := uint16(65535)
 		if ri < len(a.rectangles) {
 			layer = a.rectangles[ri].Layer
 		}
 		if li < len(a.labels) && a.labels[li].layer < layer {
 			layer = a.labels[li].layer
+		}
+		if vi < len(views) && views[vi].Layer < layer {
+			layer = views[vi].Layer
 		}
 		var primitives []gpu.Primitive
 		for ri < len(a.rectangles) && a.rectangles[ri].Layer == layer {
@@ -625,6 +716,16 @@ func (a *Adapter) render(f host.Frame) error {
 			if err := d.TextureGLES(p.texture, gpu.Rect{X: l.x, Y: l.y, Width: l.width, Height: l.height}, l.clip, l.clipped); err != nil {
 				return err
 			}
+		}
+		for vi < len(views) && views[vi].Layer == layer {
+			if renderer, ok := d.(gpu.NativeViewsGLES); ok {
+				if err := renderer.ClearRegionGLES(gpu.Rect(views[vi].Bounds)); err != nil {
+					return err
+				}
+			} else {
+				return fmt.Errorf("%w: native view compositing", app.ErrUnsupported)
+			}
+			vi++
 		}
 	}
 	return nil

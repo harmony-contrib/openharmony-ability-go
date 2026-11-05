@@ -11,6 +11,7 @@
 int og_plugins_register(void);
 int og_plugin_window(uint64_t, int, int, int64_t, int64_t, int64_t, int64_t,
                      const char *);
+int og_plugin_window_icon(uint64_t, const unsigned char *, size_t, uint32_t);
 int og_plugin_window_state(uint64_t, int);
 int og_plugin_custom_cursor(uint64_t, const unsigned char *, size_t, uint32_t,
                             uint32_t, uint32_t, uint32_t);

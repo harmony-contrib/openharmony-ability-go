@@ -8,8 +8,10 @@
 typedef struct {
   int kind, width, height, action, id, button, code, down, count, focused,
       touch, dark, start, end, command, precise;
-  double scale, x, y, origin_x, origin_y, pointer_x, pointer_y;
-  const char *text;
+  double scale, x, y, origin_x, origin_y, pointer_x, pointer_y, screen_x, screen_y;
+  int operation, result;
+  int64_t node_id;
+  const char *text, *uris, *argument;
 } OGEvent;
 typedef struct {
   double width, ascent, descent;

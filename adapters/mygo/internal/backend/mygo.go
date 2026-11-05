@@ -14,13 +14,22 @@ import (
 	"github.com/egoist/mygo/backend"
 	"github.com/egoist/mygo/backend/gles"
 	"github.com/egoist/mygo/backend/render"
-	"github.com/egoist/mygo/transfer"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
 )
 
 type Adapter struct {
+	pointerID                  int32
+	dragSource                 *window
+	applicationMenu, popupMenu *backend.Menu
+	popupWindow                *window
+	hotkeys                    map[int]string
+	trays                      map[string]*tray
+	initialURLRead             bool
+	nextView                   uint64
+	declaredSchemes            map[string]bool
+
 	serviceError  error
 	notifications map[string]bool
 	pointer       backend.Point
@@ -59,6 +68,9 @@ func New(s *host.Session) (*Adapter, error) {
 	if err := fontapi.UseFontProvider(p); err != nil {
 		return nil, err
 	}
+	if audioSvc, ok := s.Platform().(services.Audio); ok {
+		installAudioOutput(audioSvc)
+	}
 	return &Adapter{session: s, device: device, executor: executor, fonts: p}, nil
 }
 func (a *Adapter) Name() string { return "openharmony/ability-gles" }
@@ -77,7 +89,11 @@ func (a *Adapter) RunHosted(stopped func()) error {
 	a.stopped = stopped
 	a.handler.Ready()
 	a.handler.Dispatch()
-	return a.fonts.Error()
+	a.watchDeepLinks()
+	if a.fonts != nil {
+		return a.fonts.Error()
+	}
+	return nil
 }
 func (a *Adapter) IsMainThread() bool { return a.executor.IsApplicationThread() }
 func (a *Adapter) Signal() {
@@ -97,13 +113,24 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	if a.window != nil {
 		return nil, fmt.Errorf("%w: one XComponent window per Ability", host.ErrUnsupported)
 	}
-	if !opts.Surface {
-		return nil, fmt.Errorf("%w: this backend supports native Content windows", host.ErrUnsupported)
+	if opts == nil {
+		return nil, fmt.Errorf("mygo: nil window options")
 	}
 	w := &window{a: a, handler: h, opts: *opts, focused: true}
 	a.window = w
+	w.minimum, w.maximum = opts.MinSize, opts.MaxSize
+	if !opts.Surface {
+		v, err := w.createWebView(opts, h)
+		if err != nil {
+			a.window = nil
+			return nil, err
+		}
+		w.page = v
+	}
+	w.applyInitialOptions()
 	_ = a.session.Post(func() {
 		if !w.closed {
+			w.enableAccessibility()
 			w.handler.Focused()
 			w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFocus})
 			w.RequestFrame()
@@ -112,12 +139,20 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	return w, nil
 }
 func (a *Adapter) Event(s *host.Session, e host.Event) error {
+	if e.Kind == host.DragEnd {
+		a.dragEnded(e.Drag)
+		return nil
+	}
 	w := a.window
 	if w == nil || w.closed {
 		return nil
 	}
 	ev := backend.SurfaceEvent{}
 	switch e.Kind {
+	case host.DragEnter, host.DragMove, host.DragLeave, host.DragDrop:
+		return w.dragEvent(e)
+	case host.AccessibilityAction:
+		return w.accessibilityAction(e.AccessAction)
 	case host.WindowStateChanged:
 		if e.Command != 0 {
 			return nil
@@ -157,6 +192,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		a.current = e.Surface
 		w.handler.Moved()
 		w.SetTextInput(w.input)
+		if w.accessTree != nil {
+			w.UpdateAccessibility(w.accessTree)
+		}
 		return a.err
 	case host.SurfaceCreated, host.SurfaceChanged:
 		a.current = e.Surface
@@ -164,6 +202,12 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 			w.focused = true
 			w.handler.Focused()
 			w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFocus})
+		}
+		if w.page != nil {
+			w.syncPage()
+		}
+		if w.accessTree != nil {
+			w.UpdateAccessibility(w.accessTree)
 		}
 		w.handler.Resized()
 		ev.Kind = backend.SurfaceResize
@@ -192,6 +236,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 	case host.PointerInput:
 		p := e.Pointer
+		if p.Action != host.PointerLeave {
+			a.pointerID = p.ID
+		}
 		scale := s.Surface().Scale
 		if scale <= 0 {
 			scale = 1
@@ -319,6 +366,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		ev.Kind = backend.KeyPressed
 		ev.Key = backend.KeyEnter
 	case host.ConfigurationChanged:
+		w.accessibilityEnabled(e.Configuration.AccessibilityEnabled)
 		if a.handler != nil {
 			a.handler.ThemeChanged()
 		}
@@ -354,6 +402,25 @@ func (a *Adapter) Close(s *host.Session) {
 		return
 	}
 	a.closed = true
+	if n, ok := a.session.Platform().(services.DeepLink); ok {
+		n.WatchOpenURL(nil)
+	}
+	if n, ok := a.session.Platform().(services.Menu); ok {
+		n.WatchMenu(nil, nil)
+	}
+	if n, ok := a.session.Platform().(services.GlobalShortcut); ok {
+		n.WatchShortcuts(nil)
+		for _, v := range a.hotkeys {
+			_ = n.UnregisterShortcut(v)
+		}
+		clear(a.hotkeys)
+	}
+	if n, ok := a.session.Platform().(services.Statusbar); ok {
+		n.WatchStatusItems(nil, nil)
+		for _, t := range a.trays {
+			t.Destroy()
+		}
+	}
 	if a.window != nil {
 		a.window.Close()
 	}
@@ -380,6 +447,17 @@ func (a *Adapter) Diagnostics() string {
 }
 
 type window struct {
+	accessIDs       services.AccessibilityIDs
+	accessibilityOn bool
+	accessTree      *backend.AccessTree
+	dragState       dragState
+
+	presenter       pixelPresenter
+	createPresenter func() (pixelPresenter, error)
+	menu            *backend.Menu
+	page            *webView
+	webViews        map[string]*webView
+
 	backend.WindowBase
 	a                                *Adapter
 	handler                          backend.WindowHandler
@@ -394,7 +472,12 @@ type window struct {
 	composition                      backend.InputComposition
 }
 
-func (w *window) Surface() backend.Surface { return w }
+func (w *window) Surface() backend.Surface {
+	if !w.opts.Surface {
+		return nil
+	}
+	return w
+}
 func (w *window) SetTitle(v string) {
 	w.opts.Title = v
 	w.a.queueWindow(services.WindowRequest{Action: services.WindowTitle, Text: v}, nil)
@@ -411,11 +494,22 @@ func (w *window) Bounds() backend.Rect {
 func (w *window) ContentBounds() backend.Rect { return w.Bounds() }
 func (w *window) IsVisible() bool             { return w.visible && !w.closed }
 func (w *window) Show() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowShow}, func() { w.visible = true; w.RequestFrame() })
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowShow}, func() {
+		w.visible = true
+		if w.page != nil {
+			w.syncPage()
+		}
+		w.RequestFrame()
+	})
 }
 func (w *window) ShowInactive() { w.Show() }
 func (w *window) Hide() {
-	w.a.queueWindow(services.WindowRequest{Action: services.WindowHide}, func() { w.visible = false })
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowHide}, func() {
+		w.visible = false
+		if w.page != nil {
+			w.syncPage()
+		}
+	})
 }
 func (w *window) IsFocused() bool { return w.focused && !w.closed }
 func (w *window) Focus() {
@@ -434,13 +528,27 @@ func (w *window) Blur() {
 	}
 }
 func (w *window) IsResizable() bool { return w.opts.Resizable }
-func (w *window) IsClosable() bool  { return !w.closed }
+func (w *window) IsClosable() bool  { return !w.closed && w.opts.Closable }
 func (w *window) Opacity() float64  { return 1 }
 func (w *window) Close() {
 	if w.closed {
 		return
 	}
 	w.closed = true
+	w.CancelDataDrag()
+	if len(w.dragState.formats) > 0 {
+		if n, ok := w.a.session.Platform().(services.Drag); ok {
+			w.a.serviceError = n.SetDropEnabled(false)
+		}
+	}
+	if w.accessTree != nil {
+		if n, ok := w.a.session.Platform().(services.AccessibilityTree); ok {
+			w.a.serviceError = n.UpdateAccessibilityTree(nil)
+		}
+	}
+	for _, v := range w.webViews {
+		v.Close()
+	}
 	// Content releases its renderer through the renderer-owned resource lease.
 	// No outer lease is held when a UI callback closes its own window.
 	w.handler.Closed()
@@ -474,9 +582,6 @@ func (w *window) RequestFrame() {
 	}
 }
 func (w *window) FramesAtOnce() {}
-func (w *window) PresentPixels([]byte, int, int, int) {
-	w.a.err = fmt.Errorf("mygo ability: GPU renderer attempted CPU fallback")
-}
 func (w *window) SetTextInput(t backend.TextInputState) {
 	if t.Client != w.input.Client {
 		w.composition.Reset()
@@ -498,22 +603,6 @@ func (w *window) SetTextInput(t backend.TextInputState) {
 		w.a.err = err
 	}
 }
-func (w *window) UpdateAccessibility(*backend.AccessTree) {}
-func (w *window) StartDataDrag(backend.DragRequest)       { w.a.err = host.ErrUnsupported }
-func (w *window) CancelDataDrag()                         {}
-
-// Registration is best-effort: an unsupported native drop target receives no
-// drag events. Merely listing accepted formats must not fail ordinary frames.
-func (w *window) SetDropFormats([]transfer.Format) {}
-func (w *window) NewWebView(*backend.WindowOptions, backend.WindowHandler) (backend.WebView, error) {
-	return nil, host.ErrUnsupported
-}
-func (w *window) PlaceWebViews(v []backend.WebViewPlacement) {
-	if len(v) > 0 {
-		w.a.err = host.ErrUnsupported
-	}
-}
-
 func keyModifier(c int32) backend.Modifiers {
 	switch c {
 	case 2047, 2048:
@@ -540,3 +629,7 @@ func mygoKey(k host.Key) backend.Key {
 	}
 	return backend.KeyForRune(k.Rune)
 }
+
+var _ backend.Backend = (*Adapter)(nil)
+var _ backend.Window = (*window)(nil)
+var _ backend.Surface = (*window)(nil)

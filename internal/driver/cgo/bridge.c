@@ -15,6 +15,7 @@
 extern int GoAbilityInit(void);
 extern void GoAbilityEvent(OGEvent *event);
 extern void GoAbilityQuit(void);
+extern void GoAbilityOpenURL(char *);
 extern int GoAbilitySelect(char *name);
 extern long long GoAbilityMetric(int index);
 extern char *GoAbilityName(void);
@@ -198,6 +199,8 @@ static void app_event(void *state, const OHAbility_Event *e) {
       if (t->points[i].id == t->changed_id) {
         out.x = t->points[i].x / scale;
         out.y = t->points[i].y / scale;
+        out.screen_x = t->points[i].screen_x / scale;
+        out.screen_y = t->points[i].screen_y / scale;
         break;
       }
     break;
@@ -209,11 +212,15 @@ static void app_event(void *state, const OHAbility_Event *e) {
                  : m->action == OH_ABILITY_MOUSE_RELEASE ? 2
                  : m->action == OH_ABILITY_MOUSE_CANCEL  ? 3
                                                          : 0;
-    out.button = m->button == OH_ABILITY_MOUSE_RIGHT_BUTTON    ? 2
+    out.button = m->button == OH_ABILITY_MOUSE_LEFT_BUTTON ? 1
+                 : m->button == OH_ABILITY_MOUSE_RIGHT_BUTTON ? 2
                  : m->button == OH_ABILITY_MOUSE_MIDDLE_BUTTON ? 3
-                                                               : 1;
+                 : m->button == OH_ABILITY_MOUSE_BACK_BUTTON ? 4
+                 : m->button == OH_ABILITY_MOUSE_FORWARD_BUTTON ? 5 : 0;
     out.x = m->x / scale;
     out.y = m->y / scale;
+    out.screen_x = m->screen_x / scale;
+    out.screen_y = m->screen_y / scale;
     break;
   }
   case OH_ABILITY_EVENT_INPUT_AXIS:
@@ -246,6 +253,9 @@ static void app_event(void *state, const OHAbility_Event *e) {
   case OH_ABILITY_EVENT_IME_ENTER:
     out.kind = 12;
     break;
+  case OH_ABILITY_EVENT_NEW_WANT:
+    GoAbilityOpenURL((char *)e->data.want.uri);
+    return;
   case OH_ABILITY_EVENT_CONFIG_CHANGED:
     out.kind = 13;
     out.dark = e->data.config_changed.configuration.color_mode ==
@@ -276,6 +286,25 @@ static void app_event(void *state, const OHAbility_Event *e) {
   case OH_ABILITY_EVENT_IME_EDIT_COMMAND:
     out.kind = 20;
     out.command = e->data.ime_edit.command;
+    break;
+  case OH_ABILITY_EVENT_DRAG_ENTER:
+  case OH_ABILITY_EVENT_DRAG_MOVE:
+  case OH_ABILITY_EVENT_DRAG_LEAVE:
+  case OH_ABILITY_EVENT_DRAG_DROP:
+  case OH_ABILITY_EVENT_DRAG_END:
+    out.kind = 24 + (e->kind - OH_ABILITY_EVENT_DRAG_ENTER);
+    out.x = e->data.drag.x / scale;
+    out.y = e->data.drag.y / scale;
+    out.text = e->data.drag.text;
+    out.uris = e->data.drag.uris_newline;
+    out.operation = e->data.drag.operation;
+    out.result = e->data.drag.result;
+    break;
+  case OH_ABILITY_EVENT_ACCESSIBILITY_ACTION:
+    out.kind = 29;
+    out.node_id = e->data.accessibility_action.node_id;
+    out.action = e->data.accessibility_action.action;
+    out.argument = e->data.accessibility_action.argument;
     break;
   case OH_ABILITY_EVENT_LOW_MEMORY:
     out.kind = 14;

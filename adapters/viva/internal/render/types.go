@@ -53,3 +53,7 @@ type GLES interface {
 	DeleteGLES(Texture)
 	GLESInfo() Info
 }
+
+// NativeViewsGLES clears a region at its compositing layer so native pages
+// beneath the drawing surface show through. Higher layers can still paint UI.
+type NativeViewsGLES interface{ ClearRegionGLES(Rect) error }

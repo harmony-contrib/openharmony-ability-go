@@ -98,3 +98,7 @@ func (p *Device) TextureGLES(t Texture, r, c Rect, clipped bool) error {
 	return glStatus(C.vr_texture(C.uint(t), C.float(r.X), C.float(r.Y), C.float(r.Width), C.float(r.Height), C.int(v), C.float(c.X), C.float(c.Y), C.float(c.Width), C.float(c.Height)))
 }
 func (p *Device) DeleteGLES(t Texture) { C.vr_delete(C.uint(t)) }
+
+func (p *Device) ClearRegionGLES(r Rect) error {
+	return glStatus(C.vr_clear_region(C.float(r.X), C.float(r.Y), C.float(r.Width), C.float(r.Height)))
+}

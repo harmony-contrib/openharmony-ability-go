@@ -3,8 +3,10 @@
 package mygo
 
 import (
+	"bytes"
 	"errors"
 	"github.com/egoist/mygo/backend"
+	"github.com/egoist/mygo/backend/gles"
 	"github.com/egoist/mygo/backend/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
@@ -15,6 +17,7 @@ type leaseDevice struct {
 	t                   *testing.T
 	active, lost        bool
 	resources, presents int
+	endError            error
 }
 
 func (d *leaseDevice) BeginGLES(host.Surface) error {
@@ -43,7 +46,7 @@ func (d *leaseDevice) EndGLES(present bool) error {
 	if present {
 		d.presents++
 	}
-	return nil
+	return d.endError
 }
 func (*leaseDevice) GLESInfo() gpu.Info             { return gpu.Info{} }
 func (*leaseDevice) GLESProcAddress(string) uintptr { return 0 }
@@ -169,5 +172,92 @@ func TestTransientSurfaceLossDefersWithoutCPUFallback(t *testing.T) {
 		if target.released != 1 || d.active {
 			t.Fatal("lost surface prevented retained context cleanup")
 		}
+	}
+}
+
+func TestCaptureLeaseChannelsAndFailurePaths(t *testing.T) {
+	for _, mode := range []string{"success", "draw-error", "read-error", "lost", "lazy", "end-error", "invalid-read"} {
+		t.Run(mode, func(t *testing.T) {
+			d := &leaseDevice{t: t, lost: mode == "lost"}
+			a := &Adapter{device: d, current: host.Surface{Width: 2, Height: 1, Scale: 1, Generation: 1}}
+			target := &leaseTarget{d: d, fail: mode == "draw-error"}
+			if mode == "end-error" {
+				d.endError = errors.New("release failed")
+			}
+			r := &leasedRenderer{a: a, inner: target}
+			if mode == "lazy" {
+				r.inner = nil
+				r.create = func() (render.Renderer, error) { return target, nil }
+			}
+			reads := 0
+			r.readFramebuffer = func(_ gles.Context, w, h int) ([]byte, error) {
+				reads++
+				if !d.active {
+					t.Fatal("read without lease")
+				}
+				if w != 2 || h != 1 {
+					t.Fatal(w, h)
+				}
+				if mode == "invalid-read" {
+					return []byte{1}, nil
+				}
+				if mode == "read-error" {
+					return nil, errors.New("read failed")
+				}
+				return []byte{10, 20, 30, 128, 40, 50, 60, 255}, nil
+			}
+			w, h, pix, err := r.Capture(&render.Scene{})
+			if mode == "success" || mode == "lazy" {
+				if err != nil || w != 2 || h != 1 || !bytes.Equal(pix, []byte{30, 20, 10, 128, 60, 50, 40, 255}) {
+					t.Fatal(w, h, pix, err)
+				}
+			} else if err == nil || pix != nil {
+				t.Fatal("lost failure", err, pix)
+			}
+			if d.active || d.presents != 0 || a.framed != 0 {
+				t.Fatal("capture retained or presented lease")
+			}
+			if (mode == "draw-error" || mode == "lost") && reads != 0 {
+				t.Fatal("read after failure")
+			}
+		})
+	}
+}
+
+type testPresenter struct {
+	d      *leaseDevice
+	frames int
+	err    error
+}
+
+func (p *testPresenter) Present(b []byte, stride, w, h int) error {
+	if !p.d.active {
+		p.d.t.Fatal("pixel presentation without lease")
+	}
+	p.frames++
+	return p.err
+}
+func TestSoftwarePresentationOwnsLeaseAndRejectsStaleSize(t *testing.T) {
+	d := &leaseDevice{t: t}
+	a := &Adapter{device: d, current: host.Surface{Generation: 1, Width: 2, Height: 1, Scale: 1}}
+	p := &testPresenter{d: d}
+	w := &window{a: a, createPresenter: func() (pixelPresenter, error) {
+		if !d.active {
+			t.Fatal("create without lease")
+		}
+		return p, nil
+	}}
+	w.PresentPixels(make([]byte, 8), 8, 2, 1)
+	if a.err != nil || d.active || d.presents != 1 || p.frames != 1 {
+		t.Fatal(a.err, d, p)
+	}
+	w.PresentPixels(make([]byte, 4), 4, 1, 1)
+	if !errors.Is(a.err, host.ErrSurfaceLost) || p.frames != 1 {
+		t.Fatal("stale size presented")
+	}
+	p.err = errors.New("failed present")
+	w.PresentPixels(make([]byte, 8), 8, 2, 1)
+	if a.err == nil || d.active || d.presents != 1 {
+		t.Fatal("failed upload presented")
 	}
 }

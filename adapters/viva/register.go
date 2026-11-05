@@ -49,7 +49,7 @@ func Register(name string, entry func() error, opts ...Option) {
 			}
 			return detail
 		}
-		if err = core.UseBackend(b); err != nil {
+		if err = core.UseBackend(registeredBackend{b}); err != nil {
 			return nil, err
 		}
 		if err = entry(); err != nil {

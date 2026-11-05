@@ -2,7 +2,29 @@
 // UI frameworks retain ownership of layout, editing and glyph/line caches.
 package typography
 
-import "image"
+import (
+	"image"
+	"io"
+
+	"golang.org/x/image/font/sfnt"
+)
+
+// ParseFont parses a single font or the first face of a TrueType collection.
+// The returned font borrows data, which the caller must keep unchanged.
+func ParseFont(data []byte) (*sfnt.Font, error) {
+	if len(data) < 4 {
+		return nil, io.ErrUnexpectedEOF
+	}
+	font, err := sfnt.Parse(data)
+	if err == nil && !(len(data) >= 4 && string(data[:4]) == "ttcf") {
+		return font, nil
+	}
+	collection, err := sfnt.ParseCollection(data)
+	if err != nil {
+		return nil, err
+	}
+	return collection.Font(0)
+}
 
 type Style struct {
 	Size, Weight       float64

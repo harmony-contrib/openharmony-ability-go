@@ -3,7 +3,9 @@
 package mygo
 
 import (
+	"errors"
 	"fmt"
+	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/backend"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 func (a *Adapter) system() (services.System, error) {
@@ -21,6 +24,9 @@ func (a *Adapter) system() (services.System, error) {
 }
 func (a *Adapter) queueWindow(r services.WindowRequest, applied func()) {
 	_ = a.session.Post(func() {
+		if a.closed {
+			return
+		}
 		s, e := a.system()
 		if e == nil {
 			e = s.WindowOperation(r)
@@ -199,7 +205,8 @@ func (t theme) UIFont() string                       { return "sans-serif" }
 func (t theme) FontRendering() backend.FontRendering { return backend.FontRendering{Antialias: "gray"} }
 func (t theme) Preferences() backend.Preferences {
 	if e, ok := t.a.session.Platform().(services.Environment); ok {
-		return backend.Preferences{TextScale: e.Configuration().TextScale}
+		c := e.Configuration()
+		return backend.Preferences{TextScale: c.TextScale, HighContrast: c.HighContrast || c.AccessibilityEnabled, ReduceMotion: c.ReduceMotion}
 	}
 	return backend.Preferences{}
 }
@@ -388,18 +395,15 @@ func (w *window) Center() {
 }
 func (w *window) SetMinimumSize(s backend.Size) { w.minimum = s; w.applyLimits() }
 func (w *window) SetMaximumSize(s backend.Size) { w.maximum = s; w.applyLimits() }
-func (w *window) SetResizable(on bool)          { w.opts.Resizable = on; w.applyLimits() }
+func (w *window) SetResizable(on bool) {
+	w.a.queueWindow(services.WindowRequest{Action: services.WindowResizable, On: on}, func() { w.opts.Resizable = on })
+}
 func (w *window) applyLimits() {
 	s := w.a.current.Scale
 	if s <= 0 {
 		s = 1
 	}
 	lo, hi := w.minimum, w.maximum
-	if !w.opts.Resizable {
-		b := w.Bounds()
-		lo = backend.Size{Width: b.Width, Height: b.Height}
-		hi = lo
-	}
 	px := func(n int) int { return int(math.Round(float64(n) * s)) }
 	w.a.queueWindow(services.WindowRequest{Action: services.WindowLimits, A: px(lo.Width), B: px(lo.Height), C: px(hi.Width), D: px(hi.Height)}, nil)
 }
@@ -419,4 +423,55 @@ func (w *window) SetCursor(cursor backend.Cursor) {
 			w.a.serviceError = err
 		}
 	})
+}
+
+func (a *Adapter) Secrets() backend.Secrets { return a }
+func (a *Adapter) SetSecret(service, account string, data []byte) error {
+	if n, ok := a.session.Platform().(services.Secrets); ok {
+		return mygoSecretError(n.SetSecret(service, account, data))
+	}
+	return backend.ErrUnsupported
+}
+func (a *Adapter) Secret(service, account string) ([]byte, error) {
+	if n, ok := a.session.Platform().(services.Secrets); ok {
+		data, err := n.Secret(service, account)
+		return data, mygoSecretError(err)
+	}
+	return nil, backend.ErrUnsupported
+}
+func (a *Adapter) DeleteSecret(service, account string) error {
+	if n, ok := a.session.Platform().(services.Secrets); ok {
+		return mygoSecretError(n.DeleteSecret(service, account))
+	}
+	return backend.ErrUnsupported
+}
+func mygoSecretError(err error) error {
+	if errors.Is(err, services.ErrSecretNotFound) {
+		return backend.ErrSecretNotFound
+	}
+	if errors.Is(err, host.ErrUnsupported) {
+		return backend.ErrUnsupported
+	}
+	return err
+}
+
+type audioDevice struct{ services.AudioStream }
+
+func (d audioDevice) Close() { _ = d.AudioStream.Close() }
+func audioOutput(n services.Audio) audio.OutputOpener {
+	return func(time.Duration) (audio.Device, int, error) {
+		stream, err := n.OpenAudioStream(48000, 2)
+		if err != nil {
+			return nil, 0, err
+		}
+		return audioDevice{stream}, 960, nil
+	}
+}
+func installAudioOutput(n services.Audio) { audio.UseOutput(audioOutput(n)) }
+func (s shell) Beep() {
+	if n, ok := s.a.session.Platform().(services.Audio); ok {
+		s.a.serviceError = n.PlaySystemSound(0)
+	} else {
+		s.a.serviceError = backend.ErrUnsupported
+	}
 }

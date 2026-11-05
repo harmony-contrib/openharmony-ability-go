@@ -1,7 +1,11 @@
 //go:build openharmony && cgo
 
 #include "plugins.h"
+#include "services.h"
+#include <stdatomic.h>
 #include <stdlib.h>
+static atomic_int og_window_move_pending = 0;
+static atomic_int og_decoration_flags = 15;
 extern void GoAbilityPluginResult(uint64_t, int, int, char *, char *);
 extern void GoAbilityPluginFiles(uint64_t, int, char **, size_t, char *);
 extern void GoAbilityPluginDisplays(uint64_t, int, OHAbility_DisplaySnapshot *,
@@ -64,9 +68,21 @@ static void window_close_requested(const OHAbility_WindowCloseRequested *request
   }
   (void)reply(&response, context);
 }
+static void window_move_requested(const OHAbility_WindowMoveRequested *request,
+                                  OHAbility_Window_MoveRequestedReply reply,
+                                  void *context, void *userdata) {
+  (void)userdata;
+  OHAbility_WindowMoveResponse response = {0};
+  response.start_moving =
+      (request && request->window_id == 0 &&
+       atomic_exchange(&og_window_move_pending, 0) != 0);
+  (void)reply(&response, context);
+}
 int og_plugins_register(void) {
   int s = 0;
-  OHAbility_Window_Handlers window_handlers = {.on_close_requested = window_close_requested};
+  OHAbility_Window_Handlers window_handlers = {
+      .on_close_requested = window_close_requested,
+      .on_move_requested = window_move_requested};
   if (!s)
     s = OHAbility_Window_RegisterPlugin(&window_handlers, NULL);
   if (!s)
@@ -79,6 +95,7 @@ int og_plugins_register(void) {
     s = OHAbility_SystemState_RegisterPlugin(NULL, NULL);
   if (!s)
     s = OHAbility_AppControl_RegisterPlugin(NULL, NULL);
+  if (!s) s = og_services_register();
   return s;
 }
 int og_plugin_window(uint64_t token, int op, int on, int64_t a, int64_t b,
@@ -129,7 +146,9 @@ int og_plugin_window(uint64_t token, int op, int on, int64_t a, int64_t b,
     OHAbility_WindowKeepScreenOnRequest r = {.window_id = 0, .on = on != 0};
     return OHAbility_Window_SetKeepScreenOn(&r, NULL, window_done, u);
   }
-  case 19: {
+  case 19:
+  case 26:
+  case 27: {
     OHAbility_WindowDecorationsRequest r = {.window_id = 0,
                                             .decorations = on != 0};
     return OHAbility_Window_SetDecorations(&r, NULL, window_done, u);
@@ -161,6 +180,26 @@ int og_plugin_window(uint64_t token, int op, int on, int64_t a, int64_t b,
   case 17: {
     OHAbility_CursorVisibleRequest r = {.visible = on != 0};
     return OHAbility_Window_SetCursorVisible(&r, NULL, window_done, u);
+  }
+  case 21: {
+    OHAbility_WindowColorRequest r = {.window_id = 0, .color = (uint32_t)a};
+    return OHAbility_Window_SetBackgroundColor(&r, NULL, window_done, u);
+  }
+  case 20:
+    atomic_store(&og_window_move_pending, 1);
+    result(token, 0, 1, NULL, NULL);
+    return 0;
+  case 22:
+  case 23:
+  case 24:
+  case 25: {
+    // resizable=8, minimizable=4, maximizable=2, closable=1.
+    int bit = 1 << (25 - op);
+    int flags = on != 0 ? atomic_fetch_or(&og_decoration_flags, bit) | bit
+                        : atomic_fetch_and(&og_decoration_flags, ~bit) & ~bit;
+    return OHAbility_Window_SetDecorationFlags(
+        &(OHAbility_DecorationFlagsRequest){.window_id = 0, .flags = flags},
+        NULL, window_done, u);
   }
   default:
     return OH_ABILITY_ERROR_NOT_FOUND;
@@ -241,4 +280,9 @@ int og_plugin_color_mode(int mode) {
   OHAbility_SetColorModeResponse out = {0};
   int s = OHAbility_AppControl_SetColorModeFromWorker(&r, &out, NULL);
   return s ? s : (out.accepted ? 0 : OH_ABILITY_ERROR_BRIDGE);
+}
+
+int og_plugin_window_icon(uint64_t token, const unsigned char *rgba, size_t len, uint32_t size) {
+  OHAbility_WindowIconRequest r = {.window_id = 0, .rgba = {rgba, len}, .size = size};
+  return OHAbility_Window_SetWindowIcon(&r, NULL, window_done, (void *)(uintptr_t)token);
 }

@@ -1,17 +1,67 @@
 # 验证记录与能力边界
 
-日期：2026-11-04。当前完成通用自定义后端扩展、两框架原生 GLES 路径及部分系统插件接入，**尚未完成全部平台能力**。
-每条证据对应独立构建快照；完整工具链、源树摘要与 native / HAP SHA-256 见 [validation-artifacts.json](validation-artifacts.json)。
-本地原始日志和 JPEG 保存在 `evidence/local/`，该目录不提交版本库；仓库中的 JSON 保留每条证据的相对路径和产物摘要。
+日期：2026-11-05。当前完成通用自定义后端扩展、两框架原生 GLES 路径及部分系统插件接入，**尚未完成全部平台能力**。
+每条证据对应独立构建快照；历史模拟器的工具链、源树摘要与 native / HAP SHA-256 见 [validation-artifacts.json](validation-artifacts.json)。
+真机的输入、结果及产物摘要见下列 `evidence/local/` 验证 JSON；原始日志和 JPEG 同存于该本地目录，不提交版本库。
+
+## Category 1 / 2 capability wiring（2026-11-05）
+
+本轮在 `feat/complete-viva-mygo-capabilities` 上补全 secrets、audio、drag/drop、accessibility tree/action/announcement、ReduceMotion、Viva settings/clipboard image、原生 WebView history、permission/process 注册与服务。保持既有未提交工作。
+
+使用用户指定的 go-patch Go 1.27.3 和 `/Applications/DevEco-Studio.app/Contents` SDK。root、Viva (`viva_custom_backend`)、MyGo (`mygo_custom_backend`) 的 `go test ./...` 通过；host lifecycle/concurrency、audio queue close/retry、services 和两适配器的 race 检查通过。新增测试覆盖错误映射、树根/稳定 ID/旧动作拒绝、拖放取消与完成回调、settings watcher 移除、原生导航调用和关闭后行为。
+
+原生构建命令为 `python3 scripts/build-native.py --example integration --arch arm64` 和 `--example ability --arch arm64`。构建快照、完整 SHA-256 与命令结果见本地 `build/capability-validation/results.json`；原始 native manifest 分别在 `build/{integration,ability}/arm64-v8a/build.json`。HAP workspace 补入已导入插件的模块声明，并用 `ohpm-rs install` 更新本地依赖。
+
+补充运行了 Rust dependency 的 `cargo test -p openharmony-ability-plugin-accessibility --lib`，但 macOS linker 缺少 OHOS `deviceinfo_ndk.z`，未能运行该套件；这不属于上述通过的 Go 测试。更新后的 ArkTS 通过 HAP 编译。
+
+三个依赖修复也属于本轮构建输入：`../mygo/backend/backend.go` 导出通用 `ErrSecretNotFound` alias；`../openharmony-ability-c/ability/src/accessibility_provider.c` 为 API 23 provider accessor 添加 availability guard，保留 API 13 XComponent fallback，仍以 API 20 构建；`../../ohos-rs/openharmony-activity/plugins/accessibility` 接受 C 宿主的 `"default"` motion observer ID，同时保留 Rust 数字 ID。
+
+**本轮没有 device/emulator 运行验收记录。** 只发现连接的设备 `3QC0124B20000099`，未收到本轮明确目标选择，未安装或启动 HAP；也没有已选择且连接的模拟器。下方历史 PASS 和历史哈希不适用于本次产物。新的 `secrets=1 a11y-tree=1 drag=1 audio=1` 探针输出仍待三例设备/模拟器实际运行确认。
+
+## Step 3B（当前工作树）
+
+两适配器新增 autostart、deep link、状态栏/托盘、WebView 创建/控制/布局和协议接线；MyGo 新增菜单、菜单自动化、全局快捷键、GLES capture 与软件帧 presenter；Viva 新增 raster offscreen、原生 view 透明区域和注册 facade 转发。窗口背景色与图标复用已有类型化 C facade。新增测试检查转换结果、事件顺序、关闭后的迟到事件、失败路径与 GL lease。
+
+`internal/driver/cgo` 已连接 `WindowStartDrag`（通过 `on_move_requested`）、`WindowResizable`、`WindowMinimizable`、`WindowMaximizable`、`WindowClosable`（通过 `OHAbility_Window_SetDecorationFlags`），以及 `WindowHeaderVisible`、`WindowTitlebarButtonsVisible`（复用 decorations 契约）。图标使用 `OHAbility_Window_SetWindowIcon`，接受方形 straight RGBA。`internal/typography` 已支持 TTC 集合首个 face 的解析，并有正常集合和损坏输入测试；上述窗口 action 的逐项交互效果仍需专项验收。
+
+本地框架接口与任务中的部分名称不同：Viva 使用 `WindowMode`、`WindowIcon{Size, RGBA}`，fullscreen 通过 `BackendWindow.SetFullscreen`；偏好来自宿主 `Environment.Configuration`。MyGo 使用 `backend.Menu`、`RegisterHotkey(id, accelerator)`、`App().SetOpenAtLogin(open,id,name,arg)` 和异步 cookie API；scheme 通过 `WindowOptions.Schemes` / `WindowHandler.SchemeRequest`。`WindowOptions` 中没有 `HasPosition`、`Minimized`、`Icon`、`Menu` 字段，图标和菜单由已有 setter 接入。Find 等页面操作使用框架自己的脚本与已接入的 Eval/CallAsyncFunction。
+
+WebView 的协议消息桥使用初始化脚本和原生 scheme handler，无轮询；仍需设备上验证 ArkWeb 的 fetch/CSP 行为、透明层合成、焦点和初始化时机。自定义 scheme 必须在 engine 初始化前声明。独立数据 store、部分 clip/输入 covers、导航拦截决策、动态替换初始化脚本及可选 PDF 版式参数仍不支持；cookie 查询仅返回原生提供的 name/value，不能虚构完整属性。状态栏也保留原生一个项目、方形图标和有限菜单形状的约束。不能将本次接线标记为“所有平台能力零缺口”。
 
 ## 环境
 
 - DevEco Studio 26.0.0.821，API 26；MateBook Pro UI 模式模拟器 7.0.0.107，arm64，屏幕 3120×2080，scale 1.9。
 - 使用 go-patch 打包的 Go 1.27.3，`GOOS=openharmony`、`CGO_ENABLED=1`；版本与 patch SHA 见 [source-pins.json](source-pins.json)。
-- 安装 `entry-default-unsigned.hap`，无需签名；所有命令显式指定 `127.0.0.1:5555`。
-- 原生驱动实际报告 `OpenGL ES 3.0 (4.1 Metal - 89.4) | Mali-G77`。本次未验证真机 / Vulkan。
+- 历史模拟器安装 `entry-default-unsigned.hap`，无需签名；命令显式指定 `127.0.0.1:5555`，驱动报告 `OpenGL ES 3.0 (4.1 Metal - 89.4) | Mali-G77`。
+- 真机显式指定 `3QC0124B20000099`，安装 `entry-default-signed.hap`；驱动报告 `OpenGL ES 3.2 B312 | Maleoon 916`。签名配置和凭据仅保留本地；Vulkan 未实现。
 
-## 模拟器结果
+## 真机结果
+
+目标 `3QC0124B20000099` 的 7 个验证套件均记录 `PASS`。下表证据目录均位于 `evidence/local/`；集成、输入、剪贴板结果分别保存在 `verification.json`、`input-verification.json`、`clipboard-verification.json`，其中 `artifact` 包含完整 HAP / native SHA-256、工具链及源树摘要。
+
+| 证据目录 | 结果 | 实际检查 | HAP SHA 前缀 |
+| --- | --- | --- | --- |
+| `ability-device` | PASS | 按钮、GLES、缩放/恢复、前后台、重建、空闲、系统关闭 | `0b29fee81c4c` |
+| `viva-device` | PASS | GLES、窗口缩放/恢复、前后台、重建、空闲 | `2124df4d7128` |
+| `viva-ime-device` | PASS | 系统中文 IME：`你好小连`；退格后 `你好小` | `2124df4d7128` |
+| `viva-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返 `你好小连`，变化回调 0→1→2 | `2124df4d7128` |
+| `mygo-device` | PASS | 按钮、GLES、窗口缩放/恢复、前后台、重建、空闲 | `2124df4d7128` |
+| `mygo-ime-device` | PASS | 系统中文 IME：`你好小连`；退格后 `你好小` | `2124df4d7128` |
+| `mygo-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返 `你好小` | `2124df4d7128` |
+
+Ability 记录对应较早的独立产物；六项 Viva / MyGo 记录对应集成 HAP `2124df4d7128`。IME 结果取实际 `afterInput` / `afterBackspace`，本轮真机记录不作为 emoji 输入验收。
+
+真机字体探针为 `native-font-probe=6/6 glyphs=24 color=1 fonts=11 registered=1 inline-object=37`。集成包插件诊断如下，`clipboard-formats=0/1` 表示各次快照为 0 或 1：
+
+```text
+ability-c-plugins=4/4 displays=1 clipboard-formats=0/1 clipboard-watch=1 accessibility=font-scale:1,enabled:false,touch-explore:false autostart=false deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 error=""
+```
+
+插件探针覆盖显示器、代码路径、窗口状态、scheme、剪贴板格式/订阅、无障碍状态、autostart / deep link 查询、菜单设置/清理及快捷键注册/查询/注销。`statusbar=1`、`webview=1` 仅覆盖接口与回调接线，不能替代可见交互、页面加载和协议行为的专项验收。
+
+## 历史模拟器结果
+
+以下结果对应各自旧产物，不代表当前工作树已在模拟器重新运行。
 
 | 项目 | 结果 | 实际检查 | HAP SHA 前缀 |
 | --- | --- | --- | --- |
@@ -35,7 +85,7 @@
 原版表单的保存结果另有 本地截图核验 `evidence/local/viva-original-textfield-plugin-ime/visual-verification.json`。
 
 字体探针实际通过 office、中文、emoji、组合字符、阿拉伯文和混合希伯来文共 6/6 case，24 glyph、1 个彩色 glyph。
-同时验证了 11 个字体 family、应用字体注册及 37px inline object 的位置；这不能替代完整双向编辑、TTC、多行复杂排版专项。
+同时验证了 11 个字体 family、应用字体注册及 37px inline object 的位置；这不能替代完整双向编辑和多行复杂排版专项。
 插件探针通过真实显示器、bundle code dir、窗口状态、scheme 查询、剪贴板格式与 native 订阅。
 
 Gallery 自身每秒更新时钟，故跳过静止应用的 idle 断言。滚轮注入后的新帧不能单独证明滚动正确；滚动位置及复杂手势仍需专项验收。
@@ -66,7 +116,7 @@ Viva 默认全量测试在 Go 1.27.3 下仅 `cmd/viva` 打包用例因最低 mac
 修复默认 Web / 非桌面构建缺失入口后，默认与自定义 app 测试、Web vet、FreeBSD app 构建通过；
 默认 vet、headless vet、Windows / Linux vet 也通过。历史模拟器产物未因此重新打包。
 
-ASAN 的 host suite 不包含新增剪贴板 NDK 对象；该扩展由 SDK 编译和上述模拟器真实快捷键 / 订阅验证覆盖，尚无 NDK 对象的 ASAN 结论。
+ASAN 的 host suite 不包含新增剪贴板 NDK 对象；该扩展由 SDK 编译和上述真机 / 模拟器真实快捷键与订阅验证覆盖，尚无 NDK 对象的 ASAN 结论。
 
 ## MyGo 未使用功能的体积
 
@@ -92,15 +142,15 @@ ASAN 的 host suite 不包含新增剪贴板 NDK 对象；该扩展由 SDK 编�
 | 能力 | 当前状态 / 后续边界 |
 | --- | --- |
 | 多窗口 UI | 当前一个 native module / XComponent；需扩展 Surface 身份、路由和 GPU 调度，第二窗口明确拒绝 |
-| WebView / Viva NativeViews | 当前不支持；需将现有 webview 插件与框架 IPC、会话、协议、位置/焦点连接 |
-| 原生菜单、状态栏/托盘、全局快捷键、deep link | 有可复用插件，尚未完成模型与回调适配 |
+| WebView / Viva NativeViews | Step 3B 已连接基础 host、页面 API、协议消息桥和布局；高级能力及设备验证见上文 |
+| 原生菜单、状态栏/托盘、全局快捷键、deep link | 已完成契约接线、宿主测试及上述真机基础探针；实际触发、权限和可见交互仍需专项验收 |
 | 拖放 / 无障碍 | 需传递框架 transfer 生命周期、语义树和动作；系统状态查询不足以完成 UI 能力 |
 | 系统服务完整性 | 机密存储、媒体、完整偏好、文件图标、通知点击/操作回调、部分窗口初始选项等仍未完成 |
-| 字体 / 输入完整性 | TTF / OTF 注册已连接；TTC、完整 bidi 编辑、多指/触控笔等仍需实现或专项验证 |
+| 字体 / 输入完整性 | TTF / OTF 注册与 TTC 首个 face 解析已支持；完整 bidi 编辑、多指/触控笔等仍需实现或专项验证 |
 | 剪贴板完整性 | 外部 pixel-map 到 PNG、文件 URI 权限语义、跨应用权限等未完成 |
-| Offscreen | Viva 提供通用扩展契约，OHOS 具体 offscreen 实现未提供 |
+| Offscreen | Viva raster offscreen 和 MyGo GLES Capture 已实现并有宿主测试；native readback/字体仍待运行验收 |
 | 生命周期语义 | Hosted Run 注册后返回；依赖阻塞 Run 或其后 defer 的业务需调整。MyGo App / 字体单例重启需重启进程 |
-| Vulkan / 真机 | 尚未实现 Vulkan 后端或完成真机运行验证 |
+| Vulkan | 尚未实现；真机 GLES 运行结果见上表 |
 
 框架核心只增加通用自定义后端边界，OHOS 实现保留在外部适配库。
 当前原生 UI 和插件接入成果不能标记为“Viva / MyGo 所有能力全部完成”。

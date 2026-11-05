@@ -2,6 +2,7 @@ package host
 
 import (
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,6 +13,12 @@ const maxPosts = 1024
 // Session is one native module's application. Dispatch, Pump, Attach and Close
 // belong to its one executor. Post and RequestFrame are goroutine-safe.
 type Session struct {
+	modifiers             Modifiers
+	modifierKeys          map[string]Modifiers
+	clicks                map[uint8]clickState
+	activeClicks          map[int32]map[uint8]int
+	windowBounds          Bounds
+	hasWindowBounds       bool
 	platform              Platform
 	handler               Handler
 	surface               Surface
@@ -90,6 +97,7 @@ func (s *Session) Dispatch(e Event) error {
 		return ErrClosed
 	}
 	s.events.Add(1)
+	s.normalizeInput(&e)
 	switch e.Kind {
 	case SurfaceCreated, SurfaceChanged:
 		e.Surface.Generation = s.generation.Add(1)
@@ -229,4 +237,139 @@ func (s *Session) Exit() error {
 		return p.Terminate()
 	}
 	return ErrUnsupported
+}
+
+// SetWindowBounds updates the logical screen origin on the application executor.
+func (s *Session) SetWindowBounds(bounds Bounds) {
+	s.windowBounds, s.hasWindowBounds = bounds, bounds.Width > 0 && bounds.Height > 0
+}
+
+type clickState struct {
+	when  time.Time
+	x, y  float64
+	count int
+}
+
+func modifier(k Key) Modifiers {
+	switch k.Code {
+	case 2047, 2048:
+		return ModShift
+	case 2072, 2073:
+		return ModCtrl
+	case 2045, 2046:
+		return ModAlt
+	case 2076, 2077:
+		return ModSuper
+	}
+	switch strings.ToLower(k.Name) {
+	case "shift", "shiftleft", "shiftright":
+		return ModShift
+	case "control", "ctrl", "controlleft", "controlright":
+		return ModCtrl
+	case "alt", "altleft", "altright", "altgraph":
+		return ModAlt
+	case "super", "meta", "metaleft", "metaright", "command":
+		return ModSuper
+	}
+	return 0
+}
+func (s *Session) normalizeInput(e *Event) {
+	if e.Kind == Background || e.Kind == SurfaceDestroyed || (e.Kind == FocusChanged && !e.Focused) {
+		s.modifiers = 0
+		clear(s.modifierKeys)
+		clear(s.activeClicks)
+		clear(s.clicks)
+	}
+	if e.Kind == KeyInput {
+		if m := modifier(e.Key); m != 0 {
+			if s.modifierKeys == nil {
+				s.modifierKeys = make(map[string]Modifiers)
+			}
+			identity := strings.ToLower(e.Key.Name)
+			if e.Key.Code != 0 {
+				identity = string(rune(e.Key.Code))
+			}
+			if e.Key.Down {
+				s.modifierKeys[identity] = m
+			} else {
+				delete(s.modifierKeys, identity)
+			}
+			s.modifiers = 0
+			for _, v := range s.modifierKeys {
+				s.modifiers |= v
+			}
+		}
+		if e.Modifiers == 0 {
+			e.Modifiers = s.modifiers
+		}
+	}
+	if e.Kind != PointerInput && e.Kind != ScrollInput {
+		return
+	}
+	if e.Modifiers == 0 {
+		e.Modifiers = s.modifiers
+	}
+	if e.Pointer.ScreenX == 0 && e.Pointer.ScreenY == 0 {
+		if p, ok := s.platform.(WindowBoundsProvider); ok {
+			if bounds, err := p.WindowBounds(); err == nil {
+				s.SetWindowBounds(bounds)
+			}
+		}
+		if s.hasWindowBounds {
+			e.Pointer.ScreenX = float64(s.windowBounds.X) + e.Pointer.X
+			e.Pointer.ScreenY = float64(s.windowBounds.Y) + e.Pointer.Y
+		}
+	}
+	if e.Kind != PointerInput {
+		return
+	}
+	p := e.Pointer
+	if s.clicks == nil {
+		s.clicks = make(map[uint8]clickState)
+	}
+	if s.activeClicks == nil {
+		s.activeClicks = make(map[int32]map[uint8]int)
+	}
+	switch p.Action {
+	case PointerDown:
+		when := e.Time
+		if when.IsZero() {
+			when = time.Now()
+		}
+		previous := s.clicks[p.Button]
+		if e.ClickCount <= 0 {
+			e.ClickCount = 1
+			elapsed := when.Sub(previous.when)
+			if previous.count > 0 && elapsed >= 0 && elapsed <= 400*time.Millisecond && math.Hypot(p.X-previous.x, p.Y-previous.y) <= 6 {
+				e.ClickCount = previous.count + 1
+			}
+		}
+		s.clicks[p.Button] = clickState{when, p.X, p.Y, e.ClickCount}
+		if s.activeClicks[p.ID] == nil {
+			s.activeClicks[p.ID] = make(map[uint8]int)
+		}
+		s.activeClicks[p.ID][p.Button] = e.ClickCount
+	case PointerMove, PointerUp:
+		active := s.activeClicks[p.ID]
+		if e.ClickCount <= 0 {
+			e.ClickCount = active[p.Button]
+			// Native move events may omit the pressed button.
+			if p.Button == 0 && len(active) == 1 {
+				for _, n := range active {
+					e.ClickCount = n
+				}
+			}
+		}
+		if p.Action == PointerUp {
+			if p.Button == 0 && len(active) == 1 {
+				clear(active)
+			}
+			delete(active, p.Button)
+			if len(active) == 0 {
+				delete(s.activeClicks, p.ID)
+			}
+		}
+	case PointerCancel, PointerLeave:
+		delete(s.activeClicks, p.ID)
+	}
 }

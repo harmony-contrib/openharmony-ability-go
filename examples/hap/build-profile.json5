@@ -65,6 +65,42 @@
     {
       "name": "plugin_app_control",
       "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/app-control"
+    },
+    {
+      "name": "plugin_accessibility",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/accessibility"
+    },
+    {
+      "name": "plugin_autostart",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/autostart"
+    },
+    {
+      "name": "plugin_deep_link",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/deep-link"
+    },
+    {
+      "name": "plugin_global_shortcut",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/global-shortcut"
+    },
+    {
+      "name": "plugin_menu",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/menu"
+    },
+    {
+      "name": "plugin_statusbar",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/statusbar"
+    },
+    {
+      "name": "plugin_webview",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/webview"
+    },
+    {
+      "name": "plugin_permission",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/permission"
+    },
+    {
+      "name": "plugin_process",
+      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/process"
     }
   ]
 }

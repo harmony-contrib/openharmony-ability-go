@@ -18,6 +18,8 @@ import (
 )
 
 type pluginResult struct {
+	codes    []int32
+	number   float64
 	value    int
 	text     string
 	files    []string
@@ -350,3 +352,16 @@ func GoAbilityApplicationReady() C.int {
 	}
 	return 0
 }
+
+func (p *Platform) SetWindowIcon(rgba []byte, width, height int) error {
+	if err := validStatusIcon(rgba, width, height); err != nil {
+		return err
+	}
+	data := C.CBytes(rgba)
+	defer C.free(data)
+	return acceptedPlugin(func(t C.uint64_t) C.int {
+		return C.og_plugin_window_icon(t, (*C.uchar)(data), C.size_t(len(rgba)), C.uint32_t(width))
+	})
+}
+
+var _ services.WindowIcon = (*Platform)(nil)

@@ -46,7 +46,7 @@ def main():
         CXX=str(toolchain/'ohos-scripts'/('cxx-'+args.arch)),
         CGO_CFLAGS='-I'+str(ability/'ability/include')+' -I'+str(ability/'plugins/clipboard/include')+' -DOH_ABILITY_ENABLE_IME -DOH_ABILITY_ENABLE_DISPLAY -DOH_ABILITY_PLUGIN_NODE',
         GOCACHE=str(ROOT/'build/gocache'),GOMODCACHE=os.environ.get('GOMODCACHE',str(Path.home()/'go/pkg/mod')))
-    for plugin in ['window','files','url','notification','system-state','app-control','contract']:
+    for plugin in ['window','files','url','notification','system-state','app-control','contract','accessibility','autostart','deep-link','global-shortcut','menu','statusbar','webview','permission','process']:
         env['CGO_CFLAGS']+=' -I'+str(ability/'plugins'/plugin/'include')
     # cgo's cache does not track headers outside the package. Include their
     # content identity in its flags when the shared Ability ABI changes.
