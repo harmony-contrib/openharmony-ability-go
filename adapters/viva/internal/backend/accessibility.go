@@ -118,7 +118,7 @@ func (a *Adapter) updateAccessibility(nodes []app.BackendAccessibilityNode) erro
 }
 
 func (a *Adapter) accessibilityAction(action host.AccessAction) error {
-	if a.config.OnAccessibility == nil {
+	if a.closed || a.config == nil || a.config.OnAccessibility == nil {
 		return nil
 	}
 	id, ok := a.accessIDs.Original(action.NodeID)
@@ -159,6 +159,9 @@ func (a *Adapter) accessibilityAction(action host.AccessAction) error {
 		return nil
 	}
 	_, err := a.config.OnAccessibility(req, func(frame app.BackendFrame) error {
+		if a.closed || a.config == nil {
+			return host.ErrClosed
+		}
 		changed, err := a.apply(frame, nil)
 		if err == nil && changed {
 			err = a.session.RequestFrame()

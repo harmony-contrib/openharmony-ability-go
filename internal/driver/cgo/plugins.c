@@ -100,8 +100,9 @@ window_close_requested(const OHAbility_WindowCloseRequested *request,
                        void *context, void *userdata) {
   (void)userdata;
   OHAbility_WindowCloseResponse response = {0};
-  if (request->window_id == 0 && GoAbilityApplicationReady()) {
-    OHAbility_Event event = {.kind = OH_ABILITY_EVENT_BACK_PRESS};
+  if (request && GoAbilityApplicationReady()) {
+    OHAbility_Event event = {.kind = OH_ABILITY_EVENT_BACK_PRESS,
+                             .window_id = request->window_id};
     // The framework serial executor decides whether to quit. Do not invoke
     // Go UI code while inside the synchronous N-API window callback.
     response.prevent_close = OHAbility_PostEvent(&event) == OH_ABILITY_ERROR_OK;
@@ -149,7 +150,7 @@ int og_plugin_window(uint64_t token, uint32_t window_id, int op, int on,
     return OHAbility_Window_Show(&id, NULL, window_done, u);
   case 1: {
     if (window_id != 0)
-      return OH_ABILITY_ERROR_NOT_FOUND;
+      return OHAbility_Window_Minimize(&id, NULL, window_done, u);
     OHAbility_HideAbilityRequest r = {0};
     OHAbility_HideAbilityResponse out = {0};
     int s = OHAbility_AppControl_HideAbilityFromWorker(&r, &out, NULL);

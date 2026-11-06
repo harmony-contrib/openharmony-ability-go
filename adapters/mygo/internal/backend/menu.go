@@ -118,7 +118,7 @@ func (w *window) SetMenu(m *backend.Menu) {
 	if shown == nil {
 		shown = w.a.applicationMenu
 	}
-	err = n.SetMenubarItems(0, menuItems(shown))
+	err = n.SetMenubarItems(max(0, w.id), menuItems(shown))
 	w.a.serviceError = err
 	if err == nil {
 		w.menu = next
@@ -126,7 +126,7 @@ func (w *window) SetMenu(m *backend.Menu) {
 }
 func (w *window) SetAutoHideMenu(on bool) {
 	if n, ok := w.a.session.Platform().(services.Menu); ok {
-		w.a.serviceError = n.SetMenubarVisible(0, !on)
+		w.a.serviceError = n.SetMenubarVisible(max(0, w.id), !on)
 		if w.a.serviceError == nil {
 			w.opts.AutoHideMenu = on
 		}
@@ -154,7 +154,11 @@ func (a *Adapter) PopupMenu(m *backend.Menu, win backend.Window, pos *backend.Po
 		x, y = pos.X, pos.Y
 	}
 	a.popupMenu, a.popupWindow = cloneMenu(m), w
-	a.serviceError = n.PopupMenu(0, menuItems(a.popupMenu), x, y, pos != nil)
+	popupID := 0
+	if a.popupWindow != nil {
+		popupID = max(0, a.popupWindow.id)
+	}
+	a.serviceError = n.PopupMenu(popupID, menuItems(a.popupMenu), x, y, pos != nil)
 	if a.serviceError != nil {
 		a.popupMenu = nil
 		a.popupWindow = nil

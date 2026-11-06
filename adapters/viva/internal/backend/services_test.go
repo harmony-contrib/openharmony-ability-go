@@ -534,3 +534,19 @@ func TestNativeWebNavigation(t *testing.T) {
 		t.Fatal("closed view navigated")
 	}
 }
+
+func TestTemplateStatusIcons(t *testing.T) {
+	a, p := serviceAdapter()
+	icon := app.BackendStatusIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}, Template: true}
+	s, err := a.AddStatusItem(app.BackendStatusItemConfig{Icon: icon})
+	if err != nil {
+		t.Fatal(err)
+	}
+	icon.RGBA = []byte{4, 5, 6, 255}
+	if err = s.SetIcon(icon); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Status[s.(*statusItem).id].IconRGBA; !reflect.DeepEqual(got, icon.RGBA) {
+		t.Fatal(got)
+	}
+}

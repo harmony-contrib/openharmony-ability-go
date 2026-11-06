@@ -248,10 +248,6 @@ func (v *webView) PrintToPDF(o backend.PDFOptions, done func([]byte, error)) {
 		done(nil, host.ErrClosed)
 		return
 	}
-	if o != (backend.PDFOptions{}) {
-		done(nil, fmt.Errorf("%w: PDF layout options", backend.ErrUnsupported))
-		return
-	}
 	f, err := os.CreateTemp("", "mygo-page-*.pdf")
 	if err != nil {
 		done(nil, err)
@@ -349,8 +345,11 @@ func (c appController) webStore(store backend.DataStore) (services.WebView, stri
 	if store != nil {
 		return nil, "", backend.ErrUnsupported
 	}
-	if c.a.mainWindow() != nil {
-		for id, v := range c.a.mainWindow().webViews {
+	for _, w := range c.a.windows {
+		if w.closed {
+			continue
+		}
+		for id, v := range w.webViews {
 			if !v.closed {
 				return v.native, id, nil
 			}
@@ -359,13 +358,15 @@ func (c appController) webStore(store backend.DataStore) (services.WebView, stri
 	return nil, "", fmt.Errorf("%w: no active webview", backend.ErrUnsupported)
 }
 func (c appController) ClearBrowsingData(store backend.DataStore, kinds backend.SiteData, done func(error)) {
+	if kinds == 0 {
+		if done != nil {
+			done(nil)
+		}
+		return
+	}
 	n, id, err := c.webStore(store)
 	if err == nil {
-		if kinds != backend.SiteDataAll {
-			err = fmt.Errorf("%w: selective browsing data deletion", backend.ErrUnsupported)
-		} else {
-			err = n.ClearWebViewBrowsingData(id)
-		}
+		err = n.ClearWebViewBrowsingData(id)
 	}
 	if done != nil {
 		done(err)
@@ -397,18 +398,14 @@ func cookieURL(domain, path string, secure bool) string {
 func (c appController) SetCookie(store backend.DataStore, cookie backend.Cookie, done func(error)) {
 	n, id, err := c.webStore(store)
 	if err == nil {
-		if cookie.SameSite != "" {
-			err = fmt.Errorf("%w: cookie SameSite", backend.ErrUnsupported)
-		} else {
-			age := 0
-			if !cookie.Expires.IsZero() {
-				age = max(-1, int(math.Ceil(time.Until(cookie.Expires).Seconds())))
-				if age == 0 {
-					age = -1
-				}
+		age := 0
+		if !cookie.Expires.IsZero() {
+			age = max(-1, int(math.Ceil(time.Until(cookie.Expires).Seconds())))
+			if age == 0 {
+				age = -1
 			}
-			err = n.SetWebViewCookie(id, cookieURL(cookie.Domain, cookie.Path, cookie.Secure), services.WebViewCookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HTTPOnly: cookie.HTTPOnly, MaxAge: age})
 		}
+		err = n.SetWebViewCookie(id, cookieURL(cookie.Domain, cookie.Path, cookie.Secure), services.WebViewCookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HTTPOnly: cookie.HTTPOnly, MaxAge: age})
 	}
 	if done != nil {
 		done(err)

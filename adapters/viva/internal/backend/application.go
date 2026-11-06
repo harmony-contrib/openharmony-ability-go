@@ -55,7 +55,7 @@ func (a *Adapter) initialWindow(c app.BackendConfig) {
 			a.serviceError = err
 		}
 	}
-	scale := a.session.Surface().Scale
+	scale := a.windowScale()
 	if scale <= 0 {
 		scale = 1
 	}
@@ -127,9 +127,6 @@ func (a *Adapter) AddStatusItem(c app.BackendStatusItemConfig) (app.BackendStatu
 	if a.closed {
 		return nil, host.ErrClosed
 	}
-	if c.Icon.Template {
-		return nil, fmt.Errorf("%w: template status icons", app.ErrUnsupported)
-	}
 	if !c.Icon.Valid() {
 		return nil, fmt.Errorf("viva: invalid status icon")
 	}
@@ -170,9 +167,6 @@ func (a *Adapter) AddStatusItem(c app.BackendStatusItemConfig) (app.BackendStatu
 func (s *statusItem) SetIcon(icon app.BackendStatusIcon) error {
 	if s.removed.Load() {
 		return host.ErrClosed
-	}
-	if icon.Template {
-		return fmt.Errorf("%w: template status icons", app.ErrUnsupported)
 	}
 	if !icon.Valid() {
 		return fmt.Errorf("viva: invalid status icon")

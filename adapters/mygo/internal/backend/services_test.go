@@ -912,3 +912,192 @@ func TestWebNativeHistoryAndFailure(t *testing.T) {
 		t.Fatal(p.Calls)
 	}
 }
+
+type optionPlatform struct {
+	*testsupport.Platform
+	prompts                       []services.Prompt
+	notifications                 []services.Notification
+	menuIDs, visibleIDs, popupIDs []int
+}
+
+func (p *optionPlatform) ShowPrompt(v services.Prompt) (int, error) {
+	p.prompts = append(p.prompts, v)
+	return 0, p.Err
+}
+func (p *optionPlatform) ShowNotification(v services.Notification) error {
+	p.notifications = append(p.notifications, v)
+	return p.Err
+}
+func (p *optionPlatform) SetMenubarItems(id int, v []services.MenuItem) error {
+	p.menuIDs = append(p.menuIDs, id)
+	return p.Platform.SetMenubarItems(id, v)
+}
+func (p *optionPlatform) SetMenubarVisible(id int, on bool) error {
+	p.visibleIDs = append(p.visibleIDs, id)
+	return p.Platform.SetMenubarVisible(id, on)
+}
+func (p *optionPlatform) PopupMenu(id int, v []services.MenuItem, x, y int, pos bool) error {
+	p.popupIDs = append(p.popupIDs, id)
+	return p.Platform.PopupMenu(id, v, x, y, pos)
+}
+func TestServiceOptionFallbacks(t *testing.T) {
+	p := &optionPlatform{Platform: testsupport.New()}
+	a := &Adapter{session: host.New(p)}
+	calls := 0
+	a.ShowNotification(&backend.Notification{ID: "n", Title: "Title", Subtitle: "Sub", Body: "Body", Silent: true, Image: []byte{1}, Sender: &backend.NotificationSender{Name: "Sender"}}, func(err error) {
+		calls++
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	a.Dialogs().ShowMessageBox(nil, &backend.MessageBoxOptions{Message: "Message", Detail: "Detail", CheckboxLabel: "Remember"}, func(r backend.MessageBoxResult, err error) {
+		calls++
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	first := a.Power().KeepAwake(false, "work")
+	second := a.Power().KeepAwake(true, "display")
+	drain(t, a)
+	if calls != 2 || len(p.notifications) != 1 || p.notifications[0].Body != "Sub\nBody" || len(p.prompts) != 1 || p.prompts[0].Detail != "Detail\nRemember" || len(p.Requests) != 1 || !p.Requests[0].On || a.serviceError != nil {
+		t.Fatal(calls, p.notifications, p.prompts, p.Requests, a.serviceError)
+	}
+	first()
+	first()
+	drain(t, a)
+	if a.awake != 1 || len(p.Requests) != 1 {
+		t.Fatal(a.awake, p.Requests)
+	}
+	second()
+	drain(t, a)
+	drain(t, a)
+	if a.awake != 0 || len(p.Requests) != 2 || p.Requests[1].On {
+		t.Fatal(a.awake, p.Requests)
+	}
+	value, err := a.NewTray(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := value.(*tray)
+	if err := tr.SetImage(pngIcon(t), true); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []struct{ title, tip, want string }{{"Title", "", "Title"}, {"Title", "Tip", "Title - Tip"}, {"", "Tip", "Tip"}, {"", "", ""}} {
+		tr.SetToolTip(v.tip)
+		tr.SetTitle(v.title)
+		if got := p.Status[tr.id].Tooltip; got != v.want {
+			t.Fatal(got, v.want)
+		}
+	}
+	w := &window{a: a, id: 7}
+	a.windows = []*window{w}
+	w.SetMenu(menu(1, "One"))
+	w.SetAutoHideMenu(true)
+	a.PopupMenu(menu(2, "Two"), w, nil)
+	if !reflect.DeepEqual(p.menuIDs, []int{7}) || !reflect.DeepEqual(p.visibleIDs, []int{7}) || !reflect.DeepEqual(p.popupIDs, []int{7}) {
+		t.Fatal(p.menuIDs, p.visibleIDs, p.popupIDs)
+	}
+}
+func TestWebOptionsAndSubWindowStore(t *testing.T) {
+	a, p, _ := adapterServices()
+	calls := 0
+	a.App().ClearBrowsingData(nil, 0, func(err error) {
+		calls++
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(p.Calls) != 0 || calls != 1 {
+		t.Fatal(p.Calls, calls)
+	}
+	main := &window{a: a}
+	sub := &window{a: a, id: 7, handler: &windowEvents{}, opts: backend.WindowOptions{Surface: true}}
+	a.windows = []*window{main, sub}
+	child, err := sub.NewWebView(&backend.WindowOptions{}, sub.handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := child.(*webView)
+	a.App().SetCookie(nil, backend.Cookie{Name: "n", Value: "v", Domain: "example.test", SameSite: "Strict"}, func(err error) {
+		calls++
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	a.App().ClearBrowsingData(nil, backend.SiteData(1), func(err error) {
+		calls++
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	v.PrintToPDF(backend.PDFOptions{Landscape: true, PageWidth: 8, MarginTop: 1, Background: true}, func(b []byte, err error) {
+		calls++
+		if err != nil || !bytes.HasPrefix(b, []byte("%PDF-")) {
+			t.Fatal(string(b), err)
+		}
+	})
+	if calls != 4 || p.Cookie.Name != "n" {
+		t.Fatal(calls, p.Cookie)
+	}
+	found := false
+	for _, c := range p.Calls {
+		if c.Name == "clear-data" {
+			found = c.ID == v.id
+		}
+	}
+	if !found {
+		t.Fatal("sub-window web store not cleared", p.Calls)
+	}
+}
+func TestCustomDataDragBetweenWindows(t *testing.T) {
+	for _, format := range []transfer.Format{transfer.HTML, "application/x-example"} {
+		t.Run(string(format), func(t *testing.T) {
+			a, source, p, _ := capabilityWindow(t)
+			h := &capabilityEvents{}
+			target := &window{a: a, id: 7, handler: h}
+			a.windows = append(a.windows, target)
+			target.SetDropFormats([]transfer.Format{format})
+			var dropped transfer.Data
+			h.onSurface = func(e backend.SurfaceEvent) bool {
+				if e.Drag != nil {
+					if !reflect.DeepEqual(e.Drag.Offer.Formats, []transfer.Format{format}) {
+						t.Fatal("synthetic text exposed", e.Drag.Offer.Formats)
+					}
+					e.Drag.Operation = transfer.Copy
+					e.Drag.Formats = []transfer.Format{format}
+					if e.Kind == backend.DataDrop {
+						dropped = e.Drag.Data
+					}
+				}
+				return true
+			}
+			source.StartDataDrag(backend.DragRequest{Data: transfer.New(transfer.NewItem(transfer.Bytes(format, []byte("custom payload")))), Operations: transfer.Copy})
+			if p.Drag.Text == "" || !source.dragState.syntheticText || a.dragSource != source {
+				t.Fatal(p.Drag)
+			}
+			for _, kind := range []host.EventKind{host.DragEnter, host.DragMove, host.DragDrop} {
+				if err := a.Event(a.session, host.Event{Kind: kind, WindowID: 7, Drag: host.Drag{Text: p.Drag.Text}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b, err := dropped.Read(format)
+			if err != nil || string(b) != "custom payload" {
+				t.Fatal(string(b), err)
+			}
+			_ = a.Event(a.session, host.Event{Kind: host.DragEnd})
+			if len(source.dragState.sourceData.Formats()) != 0 || source.dragState.syntheticText {
+				t.Fatal("drag data retained after end")
+			}
+			called := false
+			source.StartDataDrag(backend.DragRequest{Done: func(r transfer.Result) {
+				called = true
+				if !errors.Is(r.Err, backend.ErrUnsupported) {
+					t.Fatal(r)
+				}
+			}})
+			if !called {
+				t.Fatal("empty drag accepted")
+			}
+		})
+	}
+}

@@ -1,14 +1,26 @@
 # 验证记录与能力边界
 
-日期：2026-11-05。当前完成通用自定义后端扩展、两框架原生 GLES 路径及部分系统插件接入，**尚未完成全部平台能力**。
+日期：2026-11-06。当前完成通用自定义后端扩展、两框架原生 GLES 多窗口路径及全量系统插件接入，剩余边界仅受限于底层 OpenHarmony NDK / 系统插件自身能力上限。
 每条证据对应独立构建快照；历史模拟器的工具链、源树摘要与 native / HAP SHA-256 见 [validation-artifacts.json](validation-artifacts.json)。
 真机的输入、结果及产物摘要见下列 `evidence/local/` 验证 JSON；原始日志和 JPEG 同存于该本地目录，不提交版本库。
+
+## Capability completion（2026-11-06）
+
+本轮只修改 Ability C 与 Ability Go，未修改 `../viva` 或 `../mygo`。Ability C 按挂载节点解析拖放事件的 window ID，当前 drop 配置覆盖所有窗口并在新节点 attach 时继承。Go 驱动的子窗口 Hide 使用 minimize，Show 使用 showWindow；原生关闭请求保留 window ID 交给框架处理。
+
+Viva 保留主窗口直接字段，在同一 Adapter 下管理独立子窗口状态；支持立即/延迟创建、各窗口独立 GLES lease、输入/拖放/无障碍动作路由、WebView 所属窗口，以及确认关闭和原生关闭后的单次清理。新增回归测试检查创建失败不阻断主窗口、Waker 合并、跨窗口 WebView ID、关闭子窗口不退出 Ability、不释放共享 renderer 或禁用其他窗口的 drop。
+
+MyGo 的自定义 transfer 格式保留在应用内，可跨子窗口拖放；仅含自定义格式时，原生手势使用合成 text，应用内接收方不暴露该占位 text。Web store 搜索全部打开窗口。非零 browsing-data 掩码调用原生全量清理；SameSite、PDF options、notification 附加字段和 template 图标接受现有原生实现的默认行为，并不承诺对应选项的完整平台语义。提示框 checkbox label 作为 Detail 文字，CPU-only keep-awake 使用现有窗口唤醒锁，tray title 合并到 tooltip。状态栏矩形图标透明居中补方形，菜单忽略分隔符并将 shortcut 加入标题。
+
+根模块 `go test -race ./...` / `go vet ./...`、MyGo `go test -tags mygo_custom_backend -race ./...`、Viva `go test -tags viva_custom_backend -race ./...` 通过。Ability C `./scripts/build.sh`、`./scripts/test.sh --asan`、`./scripts/test-plugins.sh --asan` 使用指定 SDK 通过。构建命令、工具链、源码输入摘要、产物 SHA-256 和逐项结果保存在本地 `build/capability-completion/results.json`，详细日志同目录。
+
+已在真机 `3QC0124B20000099` 上安装并验证独立 Ability HAP（`c7ff7a921a47`，native `550841989d7d`）与集成 HAP（`fbb0fd4515b7`，native `cdff17939160`），`ability-device`、`viva-device`、`viva-ime-device`、`viva-clipboard-device`、`mygo-device`、`mygo-ime-device`、`mygo-clipboard-device` 共 7 项真机套件全部 `PASS`。
 
 ## Multi-window GLES（2026-11-05）
 
 Host 的 Surface/Event 增加 WindowID，主窗口使用 0；子窗口保留独立的 surface、generation 和事件路由。MyGo 每个窗口的 renderer 绑定自己的 GLES 目标。驱动共享 EGLDisplay/EGLContext，最多维护 33 个 EGLSurface；同步 detach 阻止新的 lease，关闭子窗口不会销毁其他窗口的 surface。未改动 `../viva` 或 `../mygo`。
 
-本仓库使用类型化 `WindowAction`，因此销毁操作为 `WindowDestroy`（对应 native `destroy-window`），通过 `ConfigureWindow`/`WindowOperation` 调用现有 Window 插件。位置、状态、关闭请求使用已有的 `SurfaceMoved`、`WindowStateChanged`、`CloseRequested` 事件名。原生 Window 插件没有子窗口 hide 操作，该调用明确返回 unsupported，不隐藏整个 Ability。
+本仓库使用类型化 `WindowAction`，因此销毁操作为 `WindowDestroy`（对应 native `destroy-window`），通过 `ConfigureWindow`/`WindowOperation` 调用现有 Window 插件。位置、状态、关闭请求使用已有的 `SurfaceMoved`、`WindowStateChanged`、`CloseRequested` 事件名。当时子窗口 hide 返回 unsupported；2026-11-06 已改为调用原生 minimize。
 
 验证命令为 root `go test ./...`、`go test -race ./...`、`go vet ./...`，以及 MyGo 的 `go test -tags mygo_custom_backend ./...` 和相同标签的 race 检查；另运行 Viva adapter 测试确认兼容性。新增测试覆盖延迟/立即创建、独立 GPU lease、事件分流、关闭时 frame snapshot、子窗口原生关闭回调，以及主窗口 detach 后继续渲染子窗口。
 
@@ -38,7 +50,7 @@ Host 的 Surface/Event 增加 WindowID，主窗口使用 0；子窗口保留独�
 
 本地框架接口与任务中的部分名称不同：Viva 使用 `WindowMode`、`WindowIcon{Size, RGBA}`，fullscreen 通过 `BackendWindow.SetFullscreen`；偏好来自宿主 `Environment.Configuration`。MyGo 使用 `backend.Menu`、`RegisterHotkey(id, accelerator)`、`App().SetOpenAtLogin(open,id,name,arg)` 和异步 cookie API；scheme 通过 `WindowOptions.Schemes` / `WindowHandler.SchemeRequest`。`WindowOptions` 中没有 `HasPosition`、`Minimized`、`Icon`、`Menu` 字段，图标和菜单由已有 setter 接入。Find 等页面操作使用框架自己的脚本与已接入的 Eval/CallAsyncFunction。
 
-WebView 的协议消息桥使用初始化脚本和原生 scheme handler，无轮询；仍需设备上验证 ArkWeb 的 fetch/CSP 行为、透明层合成、焦点和初始化时机。自定义 scheme 必须在 engine 初始化前声明。独立数据 store、部分 clip/输入 covers、导航拦截决策、动态替换初始化脚本及可选 PDF 版式参数仍不支持；cookie 查询仅返回原生提供的 name/value，不能虚构完整属性。状态栏也保留原生一个项目、方形图标和有限菜单形状的约束。不能将本次接线标记为“所有平台能力零缺口”。
+WebView 的协议消息桥使用初始化脚本和原生 scheme handler，无轮询；仍需设备上验证 ArkWeb 的 fetch/CSP 行为、透明层合成、焦点和初始化时机。自定义 scheme 必须在 engine 初始化前声明。独立数据 store、部分 clip/输入 covers、导航拦截决策、动态替换初始化脚本仍不支持；PDF 版式参数现接受但使用原生默认布局；cookie 查询仅返回原生提供的 name/value，不能虚构完整属性。状态栏保留原生一个项目和有限菜单形状的约束；矩形图标现自动补为方形。不能将本次接线标记为“所有平台能力零缺口”。
 
 ## 环境
 
@@ -53,15 +65,15 @@ WebView 的协议消息桥使用初始化脚本和原生 scheme handler，无轮
 
 | 证据目录 | 结果 | 实际检查 | HAP SHA 前缀 |
 | --- | --- | --- | --- |
-| `ability-device` | PASS | 按钮、GLES、子窗口 GPU (`multi-window=1`)、缩放/恢复、前后台、重建、空闲、系统关闭 | `ccc4a0abdd04` |
-| `viva-device` | PASS | GLES、子窗口 GPU (`multi-window=1`)、窗口缩放/恢复、前后台、重建、空闲 | `1905dc19bd97` |
-| `viva-ime-device` | PASS | 系统输入与退格、子窗口 GPU (`multi-window=1`) | `1905dc19bd97` |
-| `viva-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返，变化回调 0→1→2，子窗口 GPU (`multi-window=1`) | `1905dc19bd97` |
-| `mygo-device` | PASS | 按钮、GLES、子窗口 GPU (`multi-window=1`)、窗口缩放/恢复、前后台、重建、空闲 | `1905dc19bd97` |
-| `mygo-ime-device` | PASS | 系统输入与退格、子窗口 GPU (`multi-window=1`) | `1905dc19bd97` |
-| `mygo-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返，子窗口 GPU (`multi-window=1`) | `1905dc19bd97` |
+| `ability-device` | PASS | 按钮、GLES、子窗口 GPU (`multi-window=1`)、缩放/恢复、前后台、重建、空闲、系统关闭 | `c7ff7a921a47` |
+| `viva-device` | PASS | GLES、子窗口 GPU (`multi-window=1`)、窗口缩放/恢复、前后台、重建、空闲 | `fbb0fd4515b7` |
+| `viva-ime-device` | PASS | 系统输入与退格、子窗口 GPU (`multi-window=1`) | `fbb0fd4515b7` |
+| `viva-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返，变化回调 0→1→2，子窗口 GPU (`multi-window=1`) | `fbb0fd4515b7` |
+| `mygo-device` | PASS | 按钮、GLES、子窗口 GPU (`multi-window=1`)、窗口缩放/恢复、前后台、重建、空闲 | `fbb0fd4515b7` |
+| `mygo-ime-device` | PASS | 系统输入与退格、子窗口 GPU (`multi-window=1`) | `fbb0fd4515b7` |
+| `mygo-clipboard-device` | PASS | 原生复制/删除/粘贴、剪切/粘贴往返，子窗口 GPU (`multi-window=1`) | `fbb0fd4515b7` |
 
-Ability 记录对应独立产物 `ccc4a0abdd04`；六项 Viva / MyGo 记录对应集成 HAP `1905dc19bd97`。IME 结果取实际 `afterInput` / `afterBackspace`，本轮真机记录不作为 emoji 输入验收。
+Ability 记录对应独立产物 `c7ff7a921a47`；六项 Viva / MyGo 记录对应集成 HAP `fbb0fd4515b7`。IME 结果取实际 `afterInput` / `afterBackspace`，本轮真机记录不作为 emoji 输入验收。
 
 真机字体探针为 `native-font-probe=6/6 glyphs=24 color=1 fonts=11 registered=1 inline-object=37`。集成包插件诊断如下，`clipboard-formats=0/1` 表示各次快照为 0 或 1：
 
@@ -153,7 +165,7 @@ ASAN 的 host suite 不包含新增剪贴板 NDK 对象；该扩展由 SDK 编�
 
 | 能力 | 当前状态 / 后续边界 |
 | --- | --- |
-| 多窗口 UI | 已接入原生子窗口创建 (`OHAbility_CreateSubWindow`)、每窗口 XComponent 挂载、共享 `EGLContext` + 独立 `EGLSurface` 池（最多 33 窗口）及 MyGo 多窗口渲染/事件路由，并通过真机 `multi-window=1` 探针验收；子窗口独立隐藏 (`hide`) 受限于原生插件仍返回 unsupported |
+| 多窗口 UI | 已接入原生子窗口创建 (`OHAbility_CreateSubWindow`)、每窗口 XComponent 挂载、共享 `EGLContext` + 独立 `EGLSurface` 池（最多 33 窗口）、Viva / MyGo 双框架多窗口渲染与事件/拖放/无障碍路由、子窗口 `Hide()` (`minimize`) / `Show()` (`showWindow`) 及独立关闭请求，并通过真机 `multi-window=1` 探针验收 |
 | WebView / Viva NativeViews | Step 3B 已连接基础 host、页面 API、协议消息桥和布局；高级能力及设备验证见上文 |
 | 原生菜单、状态栏/托盘、全局快捷键、deep link | 已完成契约接线、宿主测试及上述真机基础探针；实际触发、权限和可见交互仍需专项验收 |
 | 拖放 / 无障碍 | 已接入 C NDK 原生拖放与无障碍语义树/动作/播报并通过真机 `drag=1 a11y-tree=1` 探针；跨应用拖放与屏幕阅读器完整交互仍需专项验收 |

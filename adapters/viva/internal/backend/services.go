@@ -24,7 +24,8 @@ func (a *Adapter) queueWindow(r services.WindowRequest) error {
 	if err != nil {
 		return err
 	}
-	return a.session.Post(func() {
+	return a.postWindow(func() {
+		r.WindowID = a.id
 		if a.closed {
 			return
 		}
@@ -207,7 +208,7 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 		for i := 0; i < len(pixels); i += 4 {
 			rgba.Pix[i], rgba.Pix[i+1], rgba.Pix[i+2], rgba.Pix[i+3] = pixels[i+2], pixels[i+1], pixels[i], pixels[i+3]
 		}
-		scale := a.session.Surface().Scale
+		scale := a.windowScale()
 		if scale <= 0 {
 			scale = 1
 		}
@@ -220,11 +221,20 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 	return result
 }
 func (w window) SetFullscreen(on bool) error {
+	if w.closed {
+		return host.ErrClosed
+	}
 	system, err := w.nativeSystem()
 	if err != nil {
 		return err
 	}
-	if err := system.WindowOperation(services.WindowRequest{Action: services.WindowFullscreen, On: on}); err != nil {
+	r := services.WindowRequest{WindowID: w.id, Action: services.WindowFullscreen, On: on}
+	if w.id < 0 {
+		err = w.queueWindow(r)
+	} else {
+		err = system.WindowOperation(r)
+	}
+	if err != nil {
 		return err
 	}
 	w.fullscreen = on

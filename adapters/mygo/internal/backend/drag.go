@@ -22,6 +22,8 @@ type dragState struct {
 	done              func(transfer.Result)
 	operations        transfer.Operation
 	session           string
+	sourceData        transfer.Data
+	syntheticText     bool
 }
 
 func (w *window) SetDropFormats(formats []transfer.Format) {
@@ -74,9 +76,15 @@ func (w *window) StartDataDrag(req backend.DragRequest) {
 	for _, file := range files {
 		data.URIs = append(data.URIs, (&url.URL{Scheme: "file", Path: file}).String())
 	}
+	syntheticText := false
 	if data.Text == "" && len(data.URIs) == 0 {
-		fail(fmt.Errorf("%w: native drag supports text and files", backend.ErrUnsupported))
-		return
+		if len(req.Data.Formats()) == 0 {
+			fail(backend.ErrUnsupported)
+			return
+		}
+		// ArkUI needs a native representation to start the gesture. Keep the
+		// original formats in Go for transfers between this application's windows.
+		data.Text, syntheticText = "mygo-drag", true
 	}
 	if len(req.Preview) > 0 {
 		if req.Width <= 0 || req.Height <= 0 || req.Width > 8192 || req.Height > 8192 || len(req.Preview) != req.Width*req.Height*4 {
@@ -91,6 +99,7 @@ func (w *window) StartDataDrag(req backend.DragRequest) {
 		data.PreviewHotX, data.PreviewHotY = float64(req.HotX), float64(req.HotY)
 	}
 	w.a.dragSource = w
+	w.dragState.sourceData, w.dragState.syntheticText = req.Data, syntheticText
 	w.dragState.done, w.dragState.operations, w.dragState.session = req.Done, req.Operations.Allowed(), req.Session
 	if err := native.StartDrag(data); err != nil {
 		w.a.dragSource = nil
@@ -100,6 +109,10 @@ func (w *window) StartDataDrag(req backend.DragRequest) {
 func (w *window) finishDrag(result transfer.Result) {
 	done := w.dragState.done
 	w.dragState.done = nil
+	if w.a.dragSource != w {
+		w.dragState.sourceData = transfer.Data{}
+		w.dragState.syntheticText = false
+	}
 	if done != nil {
 		done(result)
 	}
@@ -126,7 +139,7 @@ func (a *Adapter) dragEnded(d host.Drag) {
 	if canceled {
 		operation = transfer.None
 	}
-	surface := a.session.Surface()
+	surface := a.session.SurfaceFor(max(0, w.id))
 	scale := surface.Scale
 	if scale <= 0 {
 		scale = 1
@@ -152,7 +165,7 @@ func (w *window) dragEvent(e host.Event) error {
 	payload := w.dragState.incoming
 	paths := services.LocalFilePaths(payload.URIs)
 	var reps []transfer.Representation
-	if payload.Text != "" {
+	if payload.Text != "" && (w.a.dragSource == nil || !w.a.dragSource.dragState.syntheticText) {
 		reps = append(reps, transfer.Bytes(transfer.Text, []byte(payload.Text)))
 	}
 	if len(paths) > 0 {
@@ -166,6 +179,26 @@ func (w *window) dragEvent(e host.Event) error {
 	var data transfer.Data
 	if len(reps) > 0 {
 		data = transfer.New(transfer.NewItem(reps...))
+	}
+	if source := w.a.dragSource; source != nil && len(source.dragState.sourceData.Formats()) > 0 {
+		// Preserve source item boundaries and lazy providers, adding any native
+		// aliases (for example URIList for FileList) without duplicate formats.
+		original := source.dragState.sourceData
+		items := original.Items()
+		var extra []transfer.Representation
+		for _, format := range data.Formats() {
+			if !slices.Contains(original.Formats(), format) {
+				value, err := data.Read(format)
+				if err != nil {
+					return err
+				}
+				extra = append(extra, transfer.Bytes(format, value))
+			}
+		}
+		if len(extra) > 0 {
+			items = append(items, transfer.NewItem(extra...))
+		}
+		data = transfer.New(items...)
 	}
 	offered := data.Formats()
 	suggested := transfer.Copy
@@ -184,7 +217,7 @@ func (w *window) dragEvent(e host.Event) error {
 		if len(formats) == 0 {
 			formats = w.dragState.formats
 		}
-		if len(reps) > 0 {
+		if len(offered) > 0 {
 			var err error
 			query.Data, err = data.Materialize(formats)
 			if err != nil && !errors.Is(err, transfer.ErrFormat) {

@@ -93,11 +93,24 @@ func validStatusIcon(rgba []byte, width, height int) error {
 	if width < 1 || height < 1 || width > 1024 || height > 1024 || len(rgba) != width*height*4 {
 		return fmt.Errorf("ability: invalid status icon")
 	}
-	if width != height {
-		return fmt.Errorf("%w: non-square status icon", host.ErrUnsupported)
-	}
 	return nil
 }
+
+// squareStatusIcon centers rectangular RGBA images without stretching them.
+// The caller validates dimensions and byte length before padding.
+func squareStatusIcon(rgba []byte, width, height int) ([]byte, int) {
+	side := max(width, height)
+	if width == height {
+		return rgba, side
+	}
+	out := make([]byte, side*side*4)
+	x, y := (side-width)/2, (side-height)/2
+	for row := 0; row < height; row++ {
+		copy(out[((y+row)*side+x)*4:], rgba[row*width*4:(row+1)*width*4])
+	}
+	return out, side
+}
+
 func (a *cArena) statusMenu(items []services.MenuItem) C.OHAbility_NestedVecStatusBarMenuItemDataList {
 	out := C.OHAbility_NestedVecStatusBarMenuItemDataList{}
 	if len(items) > 256 {
@@ -109,37 +122,57 @@ func (a *cArena) statusMenu(items []services.MenuItem) C.OHAbility_NestedVecStat
 		return out
 	}
 	data := unsafe.Slice((*C.OHAbility_StatusBarMenuItemData)(mem), len(items))
-	for i, item := range items {
-		if item.Separator || !item.Enabled || item.Shortcut != "" || item.Icon != "" || item.Action != "" || len(item.Children) > 256 {
+	count := 0
+	for _, item := range items {
+		if item.Separator {
+			continue
+		}
+		i := count
+		count++
+		if !item.Enabled || item.Icon != "" || item.Action != "" || len(item.Children) > 256 {
 			a.err = fmt.Errorf("%w: status menu options", host.ErrUnsupported)
 			return out
 		}
 		action := C.OHAbility_StatusBarMenuActionData{ability_name: a.str("EntryAbility"), has_menu_code: true, menu_code: a.str(item.ID), has_notify_only: true, notify_only: true}
-		data[i] = C.OHAbility_StatusBarMenuItemData{title: a.str(item.Title), has_menu_code: true, menu_code: a.str(item.ID), has_menu_action: true, menu_action: action, has_options: true, options: C.OHAbility_StatusBarMenuOptionsData{has_selected: true, selected: C.bool(item.Checked)}}
+		title := item.Title
+		if item.Shortcut != "" {
+			title += " (" + item.Shortcut + ")"
+		}
+		data[i] = C.OHAbility_StatusBarMenuItemData{title: a.str(title), has_menu_code: true, menu_code: a.str(item.ID), has_menu_action: true, menu_action: action, has_options: true, options: C.OHAbility_StatusBarMenuOptionsData{has_selected: true, selected: C.bool(item.Checked)}}
 		if len(item.Children) > 0 {
 			subMem := a.alloc(len(item.Children), unsafe.Sizeof(C.OHAbility_StatusBarSubMenuItemData{}))
 			if subMem == nil {
 				return out
 			}
 			sub := unsafe.Slice((*C.OHAbility_StatusBarSubMenuItemData)(subMem), len(item.Children))
-			for j, child := range item.Children {
-				if child.Separator || !child.Enabled || len(child.Children) > 0 || child.Shortcut != "" || child.Icon != "" || child.Action != "" {
+			subCount := 0
+			for _, child := range item.Children {
+				if child.Separator {
+					continue
+				}
+				j := subCount
+				subCount++
+				if !child.Enabled || len(child.Children) > 0 || child.Icon != "" || child.Action != "" {
 					a.err = fmt.Errorf("%w: status submenu options", host.ErrUnsupported)
 					return out
 				}
 				ca := action
 				ca.menu_code = a.str(child.ID)
-				sub[j] = C.OHAbility_StatusBarSubMenuItemData{sub_title: a.str(child.Title), has_menu_code: true, menu_code: ca.menu_code, menu_action: ca, has_options: true, options: C.OHAbility_StatusBarMenuOptionsData{has_selected: true, selected: C.bool(child.Checked)}}
+				title := child.Title
+				if child.Shortcut != "" {
+					title += " (" + child.Shortcut + ")"
+				}
+				sub[j] = C.OHAbility_StatusBarSubMenuItemData{sub_title: a.str(title), has_menu_code: true, menu_code: ca.menu_code, menu_action: ca, has_options: true, options: C.OHAbility_StatusBarMenuOptionsData{has_selected: true, selected: C.bool(child.Checked)}}
 			}
 			data[i].has_sub_menu = true
-			data[i].sub_menu = C.OHAbility_StatusBarSubMenuItemDataList{data: (*C.OHAbility_StatusBarSubMenuItemData)(subMem), length: C.size_t(len(sub))}
+			data[i].sub_menu = C.OHAbility_StatusBarSubMenuItemDataList{data: (*C.OHAbility_StatusBarSubMenuItemData)(subMem), length: C.size_t(subCount)}
 		}
 	}
 	groupMem := a.alloc(1, unsafe.Sizeof(C.OHAbility_StatusBarMenuItemDataList{}))
 	if groupMem == nil {
 		return out
 	}
-	*(*C.OHAbility_StatusBarMenuItemDataList)(groupMem) = C.OHAbility_StatusBarMenuItemDataList{data: (*C.OHAbility_StatusBarMenuItemData)(mem), length: C.size_t(len(items))}
+	*(*C.OHAbility_StatusBarMenuItemDataList)(groupMem) = C.OHAbility_StatusBarMenuItemDataList{data: (*C.OHAbility_StatusBarMenuItemData)(mem), length: C.size_t(count)}
 	return C.OHAbility_NestedVecStatusBarMenuItemDataList{data: (*C.OHAbility_StatusBarMenuItemDataList)(groupMem), length: 1}
 }
 func (p *Platform) AddStatusItem(spec services.StatusItemSpec) error {
@@ -154,9 +187,10 @@ func (p *Platform) AddStatusItem(spec services.StatusItemSpec) error {
 	}
 	a := new(cArena)
 	defer a.free()
-	pixels := a.bytes(spec.IconRGBA)
+	rgba, side := squareStatusIcon(spec.IconRGBA, spec.Width, spec.Height)
+	pixels := a.bytes(rgba)
 	// Without a QuickOperation UIExtensionAbility, an empty name enables icon clicks.
-	r := C.OHAbility_StatusBarAddItemsRequest{has_white_icon: true, white_icon: pixels, has_black_icon: true, black_icon: pixels, icon_size: C.uint32_t(spec.Width), ability_name: a.str(""), title: a.str(spec.ID), height: C.uint32_t(spec.Height), has_hover_tips: true, hover_tips: a.str(spec.Tooltip), has_menu_groups: true, menu_groups: a.statusMenu(spec.Menu)}
+	r := C.OHAbility_StatusBarAddItemsRequest{has_white_icon: true, white_icon: pixels, has_black_icon: true, black_icon: pixels, icon_size: C.uint32_t(side), ability_name: a.str(""), title: a.str(spec.ID), height: C.uint32_t(side), has_hover_tips: true, hover_tips: a.str(spec.Tooltip), has_menu_groups: true, menu_groups: a.statusMenu(spec.Menu)}
 	if a.err != nil {
 		return a.err
 	}
@@ -181,8 +215,9 @@ func (p *Platform) UpdateStatusItemIcon(id string, rgba []byte, width, height in
 	}
 	a := new(cArena)
 	defer a.free()
+	rgba, side := squareStatusIcon(rgba, width, height)
 	pixels := a.bytes(rgba)
-	r := C.OHAbility_StatusBarUpdateIconRequest{has_white_icon: true, white_icon: pixels, has_black_icon: true, black_icon: pixels, icon_size: C.uint32_t(width)}
+	r := C.OHAbility_StatusBarUpdateIconRequest{has_white_icon: true, white_icon: pixels, has_black_icon: true, black_icon: pixels, icon_size: C.uint32_t(side)}
 	if a.err != nil {
 		return a.err
 	}

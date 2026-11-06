@@ -133,12 +133,13 @@ func decodeIcon(data []byte) ([]byte, int, int, error) {
 }
 
 type tray struct {
-	a       *Adapter
-	native  services.Statusbar
-	id      string
-	handler backend.TrayHandler
-	menu    *backend.Menu
-	closed  bool
+	a          *Adapter
+	native     services.Statusbar
+	id         string
+	handler    backend.TrayHandler
+	menu       *backend.Menu
+	closed     bool
+	title, tip string
 }
 
 func (a *Adapter) NewTray(h backend.TrayHandler) (backend.Tray, error) {
@@ -190,9 +191,6 @@ func (t *tray) SetImage(data []byte, template bool) error {
 	if t.closed {
 		return backend.ErrUnsupported
 	}
-	if template {
-		return fmt.Errorf("%w: template tray icons", backend.ErrUnsupported)
-	}
 	pixels, w, h, err := decodeIcon(data)
 	if err != nil {
 		return err
@@ -200,14 +198,25 @@ func (t *tray) SetImage(data []byte, template bool) error {
 	return t.native.UpdateStatusItemIcon(t.id, pixels, w, h)
 }
 func (t *tray) SetTitle(title string) {
-	if title != "" {
-		t.a.serviceError = fmt.Errorf("%w: tray title", backend.ErrUnsupported)
-	}
+	t.title = title
+	t.updateTooltip()
 }
 func (t *tray) SetToolTip(tip string) {
-	if !t.closed {
-		t.a.serviceError = t.native.UpdateStatusItemTooltip(t.id, tip)
+	t.tip = tip
+	t.updateTooltip()
+}
+func (t *tray) updateTooltip() {
+	if t.closed {
+		return
 	}
+	tip := t.tip
+	if t.title != "" {
+		tip = t.title
+		if t.tip != "" {
+			tip += " - " + t.tip
+		}
+	}
+	t.a.serviceError = t.native.UpdateStatusItemTooltip(t.id, tip)
 }
 func (t *tray) updateMenu() {
 	if !t.closed {

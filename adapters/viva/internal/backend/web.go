@@ -28,7 +28,7 @@ func (a *Adapter) bindWeb(h *app.BackendWebHost) {
 	}
 	h.Open = a.openWebView
 	if h.Ready != nil {
-		_ = a.session.Post(func() {
+		_ = a.postWindow(func() {
 			if !a.closed && a.config != nil && a.config.Web == h {
 				h.Ready()
 			}
@@ -49,8 +49,12 @@ func (a *Adapter) openWebView(c app.BackendWebViewConfig) (app.BackendWebView, e
 	if a.webViews[c.ID] != nil {
 		return nil, fmt.Errorf("viva: duplicate webview ID %d", c.ID)
 	}
-	a.webID++
-	v := &webView{a: a, native: native, id: "viva-" + strconv.FormatUint(a.webID, 10), config: c}
+	if a.id < 0 {
+		return nil, host.ErrSurfaceLost
+	}
+	root := a.root()
+	root.webID++
+	v := &webView{a: a, native: native, id: "viva-" + strconv.FormatUint(root.webID, 10), config: c}
 	opened := false
 	defer func() {
 		if !opened {
@@ -95,7 +99,7 @@ func (a *Adapter) openWebView(c app.BackendWebViewConfig) (app.BackendWebView, e
 	if content != "" && c.BaseURL != "" {
 		content = "<base href=\"" + html.EscapeString(c.BaseURL) + "\">" + content
 	}
-	if err := native.CreateWebView(services.WebViewSpec{InitializationScripts: scripts, ID: v.id, Bounds: services.Bounds{Width: 1, Height: 1}, URL: c.URL, HTML: content, JavaScriptEnabled: true, DOMStorage: true}); err != nil {
+	if err := native.CreateWebView(services.WebViewSpec{WindowID: a.id, InitializationScripts: scripts, ID: v.id, Bounds: services.Bounds{Width: 1, Height: 1}, URL: c.URL, HTML: content, JavaScriptEnabled: true, DOMStorage: true}); err != nil {
 		return nil, vivaError(err)
 	}
 	if a.webViews == nil {

@@ -17,7 +17,7 @@
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "d73ae08b25d51e70d060e89a975c0b5b1df93997",
+    "revision": "0da64584c8bffce97c2f4b9ad4ffd698acc94869",
     "baselineRevision": "9a9d84665915ef20507be10a515464f5b89f3a7b"
   },
   "arktsHost": {

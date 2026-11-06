@@ -21,6 +21,17 @@ import (
 )
 
 type Adapter struct {
+	// The root Adapter remains window 0. Each child owns the same window-local
+	// fields and shares only the session, renderer and text engine with its root.
+	parent        *Adapter
+	id            int
+	created       bool
+	surface       host.Surface
+	subWindows    []*Adapter
+	nextSubID     int
+	pendingWindow []func()
+	focusedWindow *Adapter
+
 	settingsMu        sync.Mutex
 	settingsNext      uint64
 	settingsObservers map[uint64]func(app.BackendSetting)
@@ -61,6 +72,7 @@ type Adapter struct {
 	closed       bool
 	visible      bool
 	frameMu      sync.RWMutex
+	frameReady   bool
 	bounds       ui.Rect
 	Detail       func() string
 }
@@ -134,28 +146,39 @@ func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error
 		return nil, host.ErrClosed
 	}
 	if a.config != nil {
-		return nil, fmt.Errorf("%w: Ability owns one XComponent window", host.ErrUnsupported)
+		return a.root().openSubWindow(config)
 	}
+	return a.openWindow(config)
+}
+func (a *Adapter) openWindow(config app.BackendConfig) (app.BackendWindow, error) {
 	a.config = &config
-	if d, ok := a.session.Platform().(services.Drag); ok {
-		if err := d.SetDropEnabled(config.OnFileDrop != nil); err != nil && config.OnFileDrop != nil {
-			a.serviceError = err
-		}
+	a.visible = true
+	if a.parent == nil && a.focusedWindow == nil {
+		a.focusedWindow = a
 	}
+	a.updateDropEnabled()
 	if config.Accessibility != nil {
 		if err := a.updateAccessibility(config.Accessibility); err != nil {
 			a.serviceError = err
 		}
 	}
-	a.initialWindow(config)
+	if a.id < 0 {
+		a.pendingWindow = append(a.pendingWindow, func() { a.initialWindow(config) })
+	} else {
+		a.initialWindow(config)
+	}
 	a.nativeViews = copyNativeViews(config.NativeViews)
 	a.bindWeb(config.Web)
 	if config.Waker != nil {
 		config.Waker.Bind(func() { a.redraw.Store(true); _ = a.session.RequestFrame() })
 	}
 	a.rectangles = append(a.rectangles[:0], config.Rectangles...)
-	if err := a.setLabels(config.TextLabels, 1); err != nil {
-		a.closeWindow()
+	if err := a.setLabels(config.TextLabels, a.windowScale()); err != nil {
+		if a.parent != nil {
+			a.closeSubWindow(true)
+		} else {
+			a.closeWindow()
+		}
 		return nil, err
 	}
 	a.input = config.TextInput
@@ -163,13 +186,13 @@ func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error
 		config.Actions.RequestClose = func() { a.CloseWindow() }
 		config.Actions.Minimize = func() { _ = a.queueWindow(services.WindowRequest{Action: services.WindowMinimize}) }
 		config.Actions.ToggleMaximize = func() {
-			_ = a.session.Post(func() {
+			_ = a.postWindow(func() {
 				system, e := a.nativeSystem()
 				if e != nil {
 					a.serviceError = e
 					return
 				}
-				max, e := system.WindowState(true)
+				max, e := a.windowState(true)
 				if e != nil {
 					a.serviceError = e
 					return
@@ -178,7 +201,7 @@ func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error
 				if max {
 					op = services.WindowRestore
 				}
-				a.serviceError = system.WindowOperation(services.WindowRequest{Action: op})
+				a.serviceError = system.WindowOperation(services.WindowRequest{WindowID: a.id, Action: op})
 				if a.serviceError == nil {
 					a.maximized = !max
 				}
@@ -187,6 +210,7 @@ func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error
 		config.Actions.Maximized = func() bool { return a.maximized }
 	}
 	a.frameMu.Lock()
+	a.frameReady = true
 	a.bounds = ui.Rect{Width: float32(config.Width), Height: float32(config.Height)}
 	a.frameMu.Unlock()
 	_ = a.session.RequestFrame()
@@ -199,10 +223,20 @@ func (a *Adapter) CloseWindow() {
 		if a.config == nil {
 			return
 		}
+		close := func() {
+			if a.config == nil || a.closed {
+				return
+			}
+			if a.parent != nil {
+				a.closeSubWindow(true)
+			} else {
+				_ = a.session.Exit()
+			}
+		}
 		if a.config.OnCloseRequest != nil {
-			a.config.OnCloseRequest(func() { _ = a.session.Exit() })
+			a.config.OnCloseRequest(func() { _ = a.session.Post(close) })
 		} else {
-			_ = a.session.Exit()
+			close()
 		}
 	})
 }
@@ -223,7 +257,7 @@ func (a *Adapter) Show() {
 func (a *Adapter) FrameBounds() (ui.Rect, bool) {
 	a.frameMu.RLock()
 	defer a.frameMu.RUnlock()
-	return a.bounds, !a.session.Closed()
+	return a.bounds, a.frameReady && !a.session.Closed()
 }
 func (w window) Frame() (ui.Rect, bool) { return w.FrameBounds() }
 
@@ -247,7 +281,7 @@ func (a *Adapter) apply(f app.BackendFrame, err error) (bool, error) {
 		a.rectangles = append(a.rectangles[:0], f.Rectangles...)
 	}
 	if f.TextLabels != nil {
-		if err := a.setLabels(f.TextLabels, a.session.Surface().Scale); err != nil {
+		if err := a.setLabels(f.TextLabels, a.windowScale()); err != nil {
 			return false, err
 		}
 	}
@@ -257,6 +291,25 @@ func (a *Adapter) apply(f app.BackendFrame, err error) (bool, error) {
 	return changed, nil
 }
 func (a *Adapter) Event(s *host.Session, e host.Event) error {
+	if a.closed {
+		return nil
+	}
+	if e.WindowID != 0 {
+		if w := a.windowByID(e.WindowID); w != nil {
+			return w.windowEvent(s, e)
+		}
+		return nil
+	}
+	if e.Kind == host.SurfaceCreated || e.Kind == host.SurfaceChanged {
+		for _, w := range slices.Clone(a.subWindows) {
+			if err := w.ensureSubWindow(); err != nil {
+				a.serviceError, w.serviceError = err, err
+			}
+		}
+	}
+	return a.windowEvent(s, e)
+}
+func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 	if e.Kind == host.ConfigurationChanged {
 		a.settingsChanged(e.Configuration)
 	}
@@ -272,10 +325,15 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		f, err = a.fileDrop(e)
 	case host.AccessibilityAction:
 		return a.accessibilityAction(e.AccessAction)
-	case host.WindowStateChanged:
-		if e.Command != 0 {
-			return nil
+	case host.WindowClosed:
+		if a.parent != nil {
+			a.created = false
+			a.closeSubWindow(false)
+		} else {
+			a.closeWindow()
 		}
+		return nil
+	case host.WindowStateChanged:
 		maximized, fullscreen := e.Count == 2, e.Count == 1
 		if maximized != a.maximized {
 			a.maximized = maximized
@@ -303,6 +361,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		a.CloseWindow()
 		return nil
 	case host.SurfaceMoved:
+		a.surface = e.Surface
 		if a.accessNodes != nil {
 			if err := a.updateAccessibility(a.accessNodes); err != nil {
 				return err
@@ -318,6 +377,8 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		return a.syncInput()
 	case host.SurfaceCreated, host.SurfaceChanged:
+		a.surface = e.Surface
+		a.updateDropEnabled()
 		w, h := e.Surface.LogicalSize()
 		a.frameMu.Lock()
 		a.bounds = ui.Rect{X: float32(e.Surface.OriginX / e.Surface.Scale), Y: float32(e.Surface.OriginY / e.Surface.Scale), Width: float32(w), Height: float32(h)}
@@ -332,12 +393,20 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		force = true
 	case host.Background, host.SurfaceDestroyed:
+		if e.Kind == host.SurfaceDestroyed {
+			a.surface = host.Surface{WindowID: a.id}
+		}
 		a.modifiers = 0
 		a.dragging = false
 		if c.OnFocusLost != nil {
 			f, err = c.OnFocusLost()
 		}
 	case host.FocusChanged:
+		if e.Focused {
+			a.root().focusedWindow = a
+		} else if a.root().focusedWindow == a {
+			a.root().focusedWindow = nil
+		}
 		force = true
 		if !e.Focused {
 			a.modifiers = 0
@@ -508,8 +577,27 @@ func (a *Adapter) edit(e app.BackendTextEvent) error {
 	a.redraw.Store(true)
 	return nil
 }
-func (a *Adapter) Frame(s *host.Session, f host.Frame) (err error) {
-	if a.closed || a.config == nil || !a.visible {
+func (a *Adapter) Frame(s *host.Session, f host.Frame) error {
+	if a.closed {
+		return nil
+	}
+	windows := slices.Clone(a.subWindows)
+	if err := a.frameWindow(f); err != nil {
+		return err
+	}
+	for _, w := range windows {
+		surface := s.SurfaceFor(w.id)
+		if !surface.Valid() {
+			surface = w.surface
+		}
+		if err := w.frameWindow(host.Frame{Surface: surface, Time: f.Time}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (a *Adapter) frameWindow(f host.Frame) (err error) {
+	if a.closed || a.config == nil || !a.visible || !f.Surface.Valid() {
 		return nil
 	}
 	if a.redraw.Swap(false) && a.config.OnRedraw != nil {
@@ -517,7 +605,10 @@ func (a *Adapter) Frame(s *host.Session, f host.Frame) (err error) {
 			return err
 		}
 	}
-	if a.text.err != nil {
+	if a.closed || a.config == nil {
+		return nil
+	}
+	if a.text != nil && a.text.err != nil {
 		return a.text.err
 	}
 	if err = a.device.BeginGLES(f.Surface); err != nil {
@@ -549,6 +640,9 @@ func (a *Adapter) Frame(s *host.Session, f host.Frame) (err error) {
 	return err
 }
 func (a *Adapter) syncInput() error {
+	if a.root().focusedWindow != a && (a.parent != nil || a.root().focusedWindow != nil) {
+		return nil
+	}
 	if a.input == nil {
 		return a.session.Platform().SetTextInput(host.TextState{})
 	}
@@ -563,9 +657,11 @@ func (a *Adapter) closeWindow() {
 		return
 	}
 	c := a.config
-	if d, ok := a.session.Platform().(services.Drag); ok && c.OnFileDrop != nil {
-		a.serviceError = d.SetDropEnabled(false)
-	}
+	a.frameMu.Lock()
+	a.frameReady = false
+	a.frameMu.Unlock()
+	a.config = nil
+	a.updateDropEnabled()
 	if n, ok := a.session.Platform().(services.AccessibilityTree); ok && a.accessNodes != nil {
 		a.serviceError = n.UpdateAccessibilityTree(nil)
 	}
@@ -609,6 +705,9 @@ func (a *Adapter) Close(*host.Session) {
 		clear(a.statusItems)
 	}
 	a.openURL = nil
+	for _, w := range slices.Clone(a.subWindows) {
+		w.closeSubWindow(true)
+	}
 	a.releasePictures()
 	a.closeWindow()
 	_ = a.session.Platform().SetTextInput(host.TextState{})

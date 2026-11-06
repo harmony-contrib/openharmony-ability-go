@@ -9,6 +9,7 @@ import (
 )
 
 func (a *Adapter) declareScheme(n services.WebView, name string) error {
+	a = a.root()
 	if a.declaredSchemes[name] {
 		return nil
 	}

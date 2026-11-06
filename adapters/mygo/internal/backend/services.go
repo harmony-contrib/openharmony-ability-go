@@ -4,7 +4,6 @@ package mygo
 
 import (
 	"errors"
-	"fmt"
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/backend"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
@@ -148,9 +147,12 @@ func (d dialogs) ShowMessageBox(_ backend.Window, o *backend.MessageBoxOptions, 
 			done(backend.MessageBoxResult{}, e)
 			return
 		}
+		detail := o.Detail
 		if o.CheckboxLabel != "" {
-			done(backend.MessageBoxResult{}, host.ErrUnsupported)
-			return
+			if detail != "" {
+				detail += "\n"
+			}
+			detail += o.CheckboxLabel
 		}
 		level := uint32(0)
 		if o.Type == "warning" {
@@ -162,7 +164,7 @@ func (d dialogs) ShowMessageBox(_ backend.Window, o *backend.MessageBoxOptions, 
 		if len(buttons) == 0 {
 			buttons = []string{"OK"}
 		}
-		index, e := s.ShowPrompt(services.Prompt{Message: o.Message, Detail: o.Detail, Level: level, Buttons: buttons, CancelIndex: o.CancelID})
+		index, e := s.ShowPrompt(services.Prompt{Message: o.Message, Detail: detail, Level: level, Buttons: buttons, CancelIndex: o.CancelID})
 		done(backend.MessageBoxResult{Response: index}, e)
 	})
 }
@@ -324,10 +326,6 @@ type power struct {
 
 func (a *Adapter) Power() backend.Power { return power{Power: a.Base.Power(), a: a} }
 func (p power) KeepAwake(display bool, reason string) func() {
-	if !display {
-		p.a.serviceError = fmt.Errorf("%w: independent CPU wake lock", host.ErrUnsupported)
-		return func() {}
-	}
 	p.a.awake++
 	if p.a.awake == 1 {
 		p.a.queueWindow(services.WindowRequest{Action: services.WindowKeepAwake, On: true}, nil)
@@ -350,10 +348,6 @@ func (a *Adapter) ShowNotification(n *backend.Notification, done func(error)) {
 		s, e := a.system()
 		if e != nil {
 			done(e)
-			return
-		}
-		if n.Silent || len(n.Image) > 0 || n.Sender != nil {
-			done(host.ErrUnsupported)
 			return
 		}
 		body := n.Body
