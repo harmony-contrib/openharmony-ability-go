@@ -28,7 +28,7 @@ func (p *Platform) RegisterFont(data []byte, family string) (typography.Family, 
 	if len(data) == 0 || len(data) > 32<<20 {
 		return typography.Family{}, fmt.Errorf("ability: invalid font data")
 	}
-	parsed, err := sfnt.Parse(data)
+	parsed, err := typography.ParseFont(data)
 	if err != nil {
 		return typography.Family{}, err
 	}

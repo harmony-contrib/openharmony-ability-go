@@ -157,7 +157,10 @@ func (a *Adapter) trimPictures() {
 func (a *Adapter) releasePictures() {
 	// Resource deletion uses the retained EGL context even after XComponent
 	// detach. The native driver destroys the context only after Handler.Close.
-	leased := a.device.BeginGLES(a.session.Surface()) == nil
+	if a.device == nil {
+		return
+	}
+	leased := a.device.BeginGLES(a.currentSurface()) == nil
 	if !leased {
 		if d, ok := a.device.(gpu.ResourceGLES); ok {
 			leased = d.BeginGLESResources() == nil
@@ -172,7 +175,7 @@ func (a *Adapter) releasePictures() {
 		for _, t := range a.discarded {
 			a.device.DeleteGLES(t)
 		}
-		if r, ok := a.device.(interface{ Release() }); ok {
+		if r, ok := a.device.(interface{ Release() }); ok && a.parent == nil {
 			r.Release()
 		}
 		_ = a.device.EndGLES(false)

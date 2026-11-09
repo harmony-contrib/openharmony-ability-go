@@ -1,0 +1,199 @@
+package services
+
+import "errors"
+
+// Optional plugin contracts are separate from System so clients can opt in to
+// capabilities independently. Unless stated otherwise, methods and watchers
+// belong to the host executor;
+// watch callbacks are delivered there serially. Passing nil removes a watcher;
+// WatchWebView uses an empty WebViewCallbacks value.
+type Autostart interface {
+	SetAutostart(enabled bool) error
+	AutostartEnabled() (bool, error)
+}
+type AccessibilityState struct {
+	FontScale                                  float64
+	Enabled, TouchExploreEnabled, ReduceMotion bool
+}
+type Accessibility interface {
+	AccessibilityState() (AccessibilityState, error)
+}
+type DeepLink interface {
+	InitialURL() (string, error)
+	LatestURL() (string, error)
+	WatchOpenURL(fn func(string))
+}
+type MenuItem struct {
+	ID, Title        string
+	Enabled, Checked bool
+	// Checkable preserves checkbox presentation while Checked is false.
+	Checkable, Separator   bool
+	Shortcut, Icon, Action string
+	Children               []MenuItem
+}
+type Menu interface {
+	SetMenubarItems(windowID int, items []MenuItem) error
+	SetMenubarVisible(windowID int, visible bool) error
+	PopupMenu(windowID int, items []MenuItem, x, y int, hasPosition bool) error
+	ExecutePredefinedMenu(action string) error
+	WatchMenu(onClick func(id string), onOpen func(id string))
+}
+
+// Statusbar currently supports one application item and square RGBA icons.
+// Unsupported item shapes/options return host.ErrUnsupported.
+type StatusItemSpec struct {
+	ID            string
+	IconRGBA      []byte
+	Width, Height int
+	Tooltip       string
+	Menu          []MenuItem
+}
+type Statusbar interface {
+	AddStatusItem(spec StatusItemSpec) error
+	UpdateStatusItemIcon(id string, rgba []byte, width, height int) error
+	UpdateStatusItemTooltip(id, tooltip string) error
+	UpdateStatusItemMenu(id string, items []MenuItem) error
+	RemoveStatusItem(id string) error
+	WatchStatusItems(onIconClick func(id string), onMenuClick func(id, menuID string))
+}
+
+// IsShortcutRegistered reports registrations accepted through this instance.
+// The C plugin provides no system-wide query.
+type GlobalShortcut interface {
+	RegisterShortcut(shortcut string) error
+	UnregisterShortcut(shortcut string) error
+	IsShortcutRegistered(shortcut string) (bool, error)
+	UnregisterAllShortcuts() error
+	WatchShortcuts(fn func(shortcut string))
+}
+
+// Scheme option bits used by the pinned ArkWeb protocol contract.
+const (
+	WebSchemeStandard     uint32 = 1 << 0
+	WebSchemeSecure       uint32 = 1 << 3
+	WebSchemeCORSEnabled  uint32 = 1 << 4
+	WebSchemeFetchEnabled uint32 = 1 << 6
+)
+
+type WebViewSpec struct {
+	// InitializationScripts run before page scripts. Strings are copied by the driver.
+	InitializationScripts                            []string
+	ID                                               string
+	WindowID                                         int
+	Bounds                                           Bounds
+	URL, HTML, UserAgent, BackgroundColor            string
+	Visible, JavaScriptEnabled, DevTools, DOMStorage bool
+}
+
+// Cookie queries expose only Name/Value; the platform does not return attributes.
+type WebViewCookie struct {
+	Name, Value, Domain, Path string
+	Secure, HTTPOnly          bool
+	MaxAge                    int // seconds; negative deletes the cookie
+}
+
+// Callbacks are notifications on the session executor. Navigation is allowed;
+// native new-window and download decisions retain their conservative defaults.
+type WebViewCallbacks struct {
+	PageBegin, PageEnd                   func(url string)
+	TitleChange                          func(title string)
+	Navigation, NewWindow, DownloadStart func(url string)
+	DownloadEnd                          func(url, path string, success bool)
+	PrintState                           func(state, message string)
+}
+
+// Protocol requests are copied before leaving the native IO callback. This
+// contract supports GET/HEAD; other methods return HTTP 501 and report unsupported.
+type WebViewProtocolRequest struct{ URL, Method string }
+type WebViewProtocolResponse struct {
+	Status   int
+	MIMEType string
+	Body     []byte
+}
+type WebViewProtocolHandler func(WebViewProtocolRequest) (WebViewProtocolResponse, error)
+type WebView interface {
+	CreateWebView(WebViewSpec) error
+	RemoveWebView(id string) error
+	SetWebViewBounds(id string, bounds Bounds) error
+	SetWebViewVisible(id string, visible bool) error
+	WebViewLoadURL(id, url string) error
+	WebViewLoadHTML(id, html string) error
+	WebViewGoBack(id string) error
+	WebViewGoForward(id string) error
+	WebViewStopLoading(id string) error
+	WebViewCanGoBack(id string) (bool, error)
+	WebViewCanGoForward(id string) (bool, error)
+	WebViewReload(id string) error
+	WebViewEvaluateScript(id, script string) (string, error)
+	// WebViewZoom returns the last successfully requested zoom, initially 1.
+	WebViewZoom(id string) (float64, error)
+	SetWebViewZoom(id string, zoom float64) error
+	SetWebViewUserAgent(id, userAgent string) error
+	SetWebViewBackgroundColor(id, color string) error
+	// WebViewOpenDevTools enables remote debugging; it does not open a local inspector.
+	WebViewOpenDevTools(id string) error
+	WebViewPrint(id string) error
+	WebViewCreatePDF(id, path string) error
+	WebViewCaptureScreenshot(id string) ([]byte, error) // PNG
+	WebViewCookies(id, url string) ([]WebViewCookie, error)
+	SetWebViewCookie(id, url string, cookie WebViewCookie) error
+	DeleteWebViewCookie(id, url string, cookie WebViewCookie) error
+	ClearWebViewBrowsingData(id string) error
+	// Schemes must be declared before engine initialization and bound before create.
+	// Native declarations have module lifetime; duplicate bindings are rejected.
+	DeclareWebViewScheme(scheme string, options uint32) error
+	BindWebViewProtocol(id, scheme string, handler WebViewProtocolHandler) error
+	WatchWebView(id string, callbacks WebViewCallbacks)
+}
+
+// Secrets methods are safe from any goroutine. Returned bytes are caller-owned.
+var ErrSecretNotFound = errors.New("ability: secret not found")
+
+type Secrets interface {
+	SetSecret(service, account string, data []byte) error
+	Secret(service, account string) ([]byte, error)
+	DeleteSecret(service, account string) error
+}
+
+// Audio streams accept interleaved float PCM. Write blocks for buffer space;
+// Close is idempotent and interrupts blocked writers. All methods are goroutine-safe.
+type AudioStream interface {
+	Write(samples []float32) error
+	Close() error
+}
+type Audio interface {
+	OpenAudioStream(sampleRate, channels int) (AudioStream, error)
+	PlaySystemSound(kind int) error
+}
+type DragData struct {
+	Text                        string
+	URIs                        []string
+	PointerID                   int32
+	PreviewRGBA                 []byte
+	PreviewWidth, PreviewHeight int
+	PreviewHotX, PreviewHotY    float64
+}
+
+// Drag operations use the native numbering: 0 is copy, 1 is move.
+type Drag interface {
+	SetDropEnabled(enabled bool) error
+	SetDropOperation(operation int) error
+	StartDrag(data DragData) error
+}
+type AccessibilityNode struct {
+	ID, ParentID                                                int64
+	ChildIDs                                                    []int64
+	Role, Label, Value, Description                             string
+	X, Y, Width, Height                                         float64
+	Focused, Focusable, Disabled, Checked, HasChecked, Selected bool
+	Password, Editable, Scrollable                              bool
+	Actions                                                     uint32
+}
+type AccessibilityTree interface {
+	UpdateAccessibilityTree(nodes []AccessibilityNode) error
+	AnnounceAccessibility(text string, assertive bool) error
+}
+type Permission interface {
+	RequestPermissions(permissions []string) ([]int32, error)
+}
+type Process interface{ RestartProcess() error }

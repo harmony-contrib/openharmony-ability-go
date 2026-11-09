@@ -1,0 +1,152 @@
+//go:build mygo_custom_backend && !js
+
+package mygo
+
+import (
+	"fmt"
+	"github.com/egoist/mygo/backend"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+)
+
+func (w *window) applyInitialOptions() {
+	o := w.opts
+	if o.Title != "" {
+		w.SetTitle(o.Title)
+	}
+	if o.MinSize.Width > 0 || o.MinSize.Height > 0 || o.MaxSize.Width > 0 || o.MaxSize.Height > 0 {
+		w.applyLimits()
+	}
+	scale := w.currentSurface().Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	if o.StateBounds != nil {
+		r := *o.StateBounds
+		w.queueWindow(services.WindowRequest{Action: services.WindowMove, A: r.X, B: r.Y}, nil)
+		w.queueWindow(services.WindowRequest{Action: services.WindowResize, A: r.Width, B: r.Height}, nil)
+	} else if !o.Center && (o.X != 0 || o.Y != 0) {
+		w.queueWindow(services.WindowRequest{Action: services.WindowMove, A: int(float64(o.X) * scale), B: int(float64(o.Y) * scale)}, nil)
+	}
+	if o.Frameless {
+		w.queueWindow(services.WindowRequest{Action: services.WindowDecorations, On: false}, nil)
+	}
+	if o.TitleBarStyle == "hidden" || o.TitleBarStyle == "hiddenInset" {
+		w.queueWindow(services.WindowRequest{Action: services.WindowHeaderVisible, On: false}, nil)
+		w.queueWindow(services.WindowRequest{Action: services.WindowTitlebarButtonsVisible, On: !o.HideWindowButtons}, nil)
+	}
+	if o.AlwaysOnTop {
+		w.queueWindow(services.WindowRequest{Action: services.WindowTopmost, On: true}, nil)
+	}
+	for _, r := range []services.WindowRequest{
+		{Action: services.WindowResizable, On: o.Resizable},
+		{Action: services.WindowMinimizable, On: o.Minimizable},
+		{Action: services.WindowMaximizable, On: o.Maximizable},
+		{Action: services.WindowClosable, On: o.Closable},
+		{Action: services.WindowDraggable, On: o.Movable},
+		{Action: services.WindowFocusable, On: o.Focusable},
+	} {
+		if !r.On {
+			w.queueWindow(r, nil)
+		}
+	}
+	if o.BackgroundColor != nil {
+		w.SetBackgroundColor(*o.BackgroundColor)
+	}
+	if o.FullScreen {
+		w.SetFullScreen(true)
+	} else if o.Maximized {
+		w.Maximize()
+	}
+	if w.a.applicationMenu != nil {
+		w.SetMenu(nil)
+	}
+	if o.AutoHideMenu {
+		w.SetAutoHideMenu(true)
+	}
+}
+func (w *window) StartDrag() {
+	w.queueWindow(services.WindowRequest{Action: services.WindowStartDrag}, nil)
+}
+func (w *window) SetMinimizable(on bool) {
+	w.queueWindow(services.WindowRequest{Action: services.WindowMinimizable, On: on}, func() { w.opts.Minimizable = on })
+}
+func (w *window) IsMinimizable() bool { return w.opts.Minimizable }
+func (w *window) SetMaximizable(on bool) {
+	w.queueWindow(services.WindowRequest{Action: services.WindowMaximizable, On: on}, func() { w.opts.Maximizable = on })
+}
+func (w *window) IsMaximizable() bool { return w.opts.Maximizable }
+func (w *window) SetClosable(on bool) {
+	w.queueWindow(services.WindowRequest{Action: services.WindowClosable, On: on}, func() { w.opts.Closable = on })
+}
+func (w *window) SetBackgroundColor(c backend.Color) {
+	value := uint32(c.A)<<24 | uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B)
+	w.queueWindow(services.WindowRequest{Action: services.WindowBackgroundColor, A: int(value)}, nil)
+	if w.page != nil {
+		w.page.SetBackgroundColor(c)
+	}
+}
+func (w *window) SetIcon(data []byte) error {
+	n, ok := w.a.session.Platform().(services.WindowIcon)
+	if !ok {
+		return backend.ErrUnsupported
+	}
+	pixels, width, height, err := decodeIcon(data)
+	if err != nil {
+		return err
+	}
+	return n.SetWindowIcon(pixels, width, height)
+}
+func (w *window) TitleBar() backend.TitleBar {
+	if w.opts.Frameless || w.fullscreen || w.opts.HideWindowButtons || w.opts.TitleBarStyle == "" || w.opts.TitleBarStyle == "default" {
+		return backend.TitleBar{}
+	}
+	return backend.TitleBar{Height: max(w.opts.TitleBarHeight, 28), Right: 138}
+}
+
+// Negative IDs reserve deferred native windows without colliding with real IDs.
+func (w *window) ensureSubWindow() error {
+	if w.closed {
+		return host.ErrClosed
+	}
+	if w.id >= 0 {
+		return nil
+	}
+	if !w.a.session.Surface().Valid() {
+		return host.ErrSurfaceLost
+	}
+	mw, ok := w.a.session.Platform().(services.MultiWindow)
+	if !ok {
+		return host.ErrUnsupported
+	}
+	o := w.opts
+	scale := w.a.session.Surface().Scale
+	cfg := services.SubWindowConfig{Name: o.Title, Width: float64(o.Width) * scale, Height: float64(o.Height) * scale,
+		X: float64(o.X) * scale, Y: float64(o.Y) * scale, Decorations: !o.Frameless, Transparent: o.Transparent,
+		Show: w.wantShow, Focus: w.wantFocus, Modal: o.Modal, Independent: o.Parent == nil}
+	if o.Center {
+		cfg.X, cfg.Y = 0, 0
+	}
+	if o.StateBounds != nil {
+		r := o.StateBounds
+		cfg.X, cfg.Y, cfg.Width, cfg.Height = float64(r.X), float64(r.Y), float64(r.Width), float64(r.Height)
+	}
+	if c := o.BackgroundColor; c != nil {
+		cfg.HasBackground = true
+		cfg.BackgroundARGB = uint32(c.A)<<24 | uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B)
+	}
+	id, err := mw.CreateSubWindow(cfg)
+	if err != nil {
+		return err
+	}
+	if id <= 0 || w.a.windowByID(id) != nil {
+		return fmt.Errorf("mygo: invalid native sub-window ID %d", id)
+	}
+	w.id, w.created = id, true
+	pending := w.pendingWindow
+	w.pendingWindow = nil
+	for _, fn := range pending {
+		fn()
+	}
+	return nil
+}

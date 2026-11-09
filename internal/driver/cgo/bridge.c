@@ -1,6 +1,7 @@
 //go:build openharmony && cgo
 
 #include "bridge.h"
+#include "plugins.h"
 #include <arkui/ui_input_event.h>
 #include <hilog/log.h>
 #include <native_drawing/drawing_bitmap.h>
@@ -15,6 +16,7 @@
 extern int GoAbilityInit(void);
 extern void GoAbilityEvent(OGEvent *event);
 extern void GoAbilityQuit(void);
+extern void GoAbilityOpenURL(char *);
 extern int GoAbilitySelect(char *name);
 extern long long GoAbilityMetric(int index);
 extern char *GoAbilityName(void);
@@ -22,6 +24,39 @@ extern char *GoAbilityError(void);
 extern char *GoAbilityDetail(void);
 static pthread_mutex_t present_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_int surface_live;
+// Protected by present_lock. The native registry supplies mounts that are ready
+// before the application consumes SurfaceCreated; this table also blocks new
+// leases during the synchronous before-detach/dispose interval.
+static struct {
+  uint32_t id;
+  bool used, live;
+} sub_surfaces[32];
+static int sub_surface_slot(uint32_t id) {
+  for (int i = 0; i < 32; i++)
+    if (sub_surfaces[i].used && sub_surfaces[i].id == id)
+      return i;
+  return -1;
+}
+static int track_sub_surface(uint32_t id, bool live) {
+  int slot = sub_surface_slot(id);
+  if (slot < 0) {
+    for (int i = 0; i < 32; i++)
+      if (!sub_surfaces[i].used) {
+        slot = i;
+        sub_surfaces[i].id = id;
+        sub_surfaces[i].used = true;
+        sub_surfaces[i].live = live;
+        break;
+      }
+  } else if (!live)
+    sub_surfaces[slot].live = false;
+  return slot;
+}
+static void forget_sub_surface(uint32_t id) {
+  int slot = sub_surface_slot(id);
+  if (slot >= 0)
+    sub_surfaces[slot].used = false;
+}
 static int window_focused;
 static _Atomic pthread_t application_thread;
 static atomic_int application_thread_live;
@@ -30,10 +65,20 @@ int og_is_application_thread(void) {
          pthread_equal(atomic_load(&application_thread), pthread_self());
 }
 
-OHNativeWindow *og_lock_window(void) {
+OHNativeWindow *og_lock_window_for(uint32_t window_id) {
   pthread_mutex_lock(&present_lock);
-  OHNativeWindow *window =
-      atomic_load(&surface_live) ? OHAbility_AcquireNativeWindow() : NULL;
+  int slot = window_id > 0 ? sub_surface_slot(window_id) : -1;
+  if (slot >= 0 && !sub_surfaces[slot].live) {
+    pthread_mutex_unlock(&present_lock);
+    return NULL;
+  }
+  OHNativeWindow *window = (window_id > 0 || atomic_load(&surface_live))
+                               ? OHAbility_AcquireNativeWindowFor(window_id)
+                               : NULL;
+  if (window && window_id > 0 && track_sub_surface(window_id, true) < 0) {
+    OHAbility_ReleaseNativeWindow(window);
+    window = NULL;
+  }
   if (!window)
     pthread_mutex_unlock(&present_lock);
   return window;
@@ -51,6 +96,30 @@ int og_metrics(int *width, int *height, double *scale) {
   int rc = OHAbility_GetContentRect(&r);
   *width = r.width;
   *height = r.height;
+  *scale = OHAbility_GetScale();
+  if (*scale <= 0)
+    *scale = 1;
+  return rc;
+}
+// The Ability registry tracks live sub-window mounts even before their queued
+// surface events reach the application executor (e.g. during capability
+// probes).
+int og_window_surface_ready(uint32_t window_id) {
+  OHNativeWindow *window = og_lock_window_for(window_id);
+  if (!window)
+    return 0;
+  OHAbility_ReleaseNativeWindow(window);
+  og_unlock_window();
+  return 1;
+}
+int og_metrics_for(uint32_t window_id, int *width, int *height, int *x, int *y,
+                   double *scale) {
+  OHAbility_Rect r = {0};
+  int rc = OHAbility_GetContentRectFor(window_id, &r);
+  *width = r.width;
+  *height = r.height;
+  *x = r.left;
+  *y = r.top;
   *scale = OHAbility_GetScale();
   if (*scale <= 0)
     *scale = 1;
@@ -126,6 +195,7 @@ static void app_quit(void *state, int result) {
 static void app_event(void *state, const OHAbility_Event *e) {
   (void)state;
   OGEvent out = {0};
+  out.window_id = (int)e->window_id;
   int w = 0, h = 0;
   double scale = 1;
   og_metrics(&w, &h, &scale);
@@ -133,7 +203,21 @@ static void app_event(void *state, const OHAbility_Event *e) {
   out.height = h;
   out.scale = scale;
   og_surface_origin(&out.origin_x, &out.origin_y);
-  out.focused = window_focused;
+  out.focused = e->window_id == 0 ? window_focused : 0;
+  if (e->window_id > 0) {
+    int x = 0, y = 0;
+    og_metrics_for(e->window_id, &out.width, &out.height, &x, &y, &out.scale);
+    out.origin_x = x;
+    out.origin_y = y;
+    if ((e->kind == OH_ABILITY_EVENT_SURFACE_CREATED ||
+         e->kind == OH_ABILITY_EVENT_SURFACE_CHANGED) &&
+        e->data.surface.width > 0) {
+      out.width = e->data.surface.width;
+      out.height = e->data.surface.height;
+      out.origin_x = e->data.surface.offset_x;
+      out.origin_y = e->data.surface.offset_y;
+    }
+  }
   switch (e->kind) {
   case OH_ABILITY_EVENT_USER:
     out.kind = 0;
@@ -147,14 +231,35 @@ static void app_event(void *state, const OHAbility_Event *e) {
     break;
   case OH_ABILITY_EVENT_SURFACE_CREATED:
     out.kind = 1;
-    atomic_store(&surface_live, 1);
+    if (e->window_id == 0)
+      atomic_store(&surface_live, 1);
+    else {
+      pthread_mutex_lock(&present_lock);
+      track_sub_surface(e->window_id, true);
+      pthread_mutex_unlock(&present_lock);
+    }
     break;
   case OH_ABILITY_EVENT_SURFACE_CHANGED:
     out.kind = 2;
     break;
   case OH_ABILITY_EVENT_SURFACE_DESTROYED:
     out.kind = 3;
-    atomic_store(&surface_live, 0);
+    if (e->window_id == 0)
+      atomic_store(&surface_live, 0);
+    pthread_mutex_lock(&present_lock);
+    og_gl_detach_window_locked(e->window_id);
+    if (e->window_id > 0)
+      forget_sub_surface(e->window_id);
+    pthread_mutex_unlock(&present_lock);
+    break;
+  case OH_ABILITY_EVENT_WINDOW_CLOSED:
+    out.kind = 30;
+    og_plugin_window_closed(e->window_id);
+    pthread_mutex_lock(&present_lock);
+    og_gl_detach_window_locked(e->window_id);
+    if (e->window_id > 0)
+      forget_sub_surface(e->window_id);
+    pthread_mutex_unlock(&present_lock);
     break;
   case OH_ABILITY_EVENT_START:
   case OH_ABILITY_EVENT_RESUME:
@@ -167,7 +272,8 @@ static void app_event(void *state, const OHAbility_Event *e) {
   case OH_ABILITY_EVENT_WINDOW_FOCUS_CHANGE:
     out.kind = 6;
     out.focused = e->data.window_focus.focused;
-    window_focused = out.focused;
+    if (e->window_id == 0)
+      window_focused = out.focused;
     break;
   case OH_ABILITY_EVENT_WINDOW_STATUS_CHANGE:
     out.kind = 23;
@@ -177,12 +283,14 @@ static void app_event(void *state, const OHAbility_Event *e) {
   case OH_ABILITY_EVENT_GAINED_FOCUS:
     out.kind = 6;
     out.focused = 1;
-    window_focused = 1;
+    if (e->window_id == 0)
+      window_focused = 1;
     break;
   case OH_ABILITY_EVENT_LOST_FOCUS:
     out.kind = 6;
     out.focused = 0;
-    window_focused = 0;
+    if (e->window_id == 0)
+      window_focused = 0;
     break;
   case OH_ABILITY_EVENT_INPUT_TOUCH: {
     out.kind = 7;
@@ -198,6 +306,8 @@ static void app_event(void *state, const OHAbility_Event *e) {
       if (t->points[i].id == t->changed_id) {
         out.x = t->points[i].x / scale;
         out.y = t->points[i].y / scale;
+        out.screen_x = t->points[i].screen_x / scale;
+        out.screen_y = t->points[i].screen_y / scale;
         break;
       }
     break;
@@ -209,11 +319,16 @@ static void app_event(void *state, const OHAbility_Event *e) {
                  : m->action == OH_ABILITY_MOUSE_RELEASE ? 2
                  : m->action == OH_ABILITY_MOUSE_CANCEL  ? 3
                                                          : 0;
-    out.button = m->button == OH_ABILITY_MOUSE_RIGHT_BUTTON    ? 2
-                 : m->button == OH_ABILITY_MOUSE_MIDDLE_BUTTON ? 3
-                                                               : 1;
+    out.button = m->button == OH_ABILITY_MOUSE_LEFT_BUTTON      ? 1
+                 : m->button == OH_ABILITY_MOUSE_RIGHT_BUTTON   ? 2
+                 : m->button == OH_ABILITY_MOUSE_MIDDLE_BUTTON  ? 3
+                 : m->button == OH_ABILITY_MOUSE_BACK_BUTTON    ? 4
+                 : m->button == OH_ABILITY_MOUSE_FORWARD_BUTTON ? 5
+                                                                : 0;
     out.x = m->x / scale;
     out.y = m->y / scale;
+    out.screen_x = m->screen_x / scale;
+    out.screen_y = m->screen_y / scale;
     break;
   }
   case OH_ABILITY_EVENT_INPUT_AXIS:
@@ -246,6 +361,9 @@ static void app_event(void *state, const OHAbility_Event *e) {
   case OH_ABILITY_EVENT_IME_ENTER:
     out.kind = 12;
     break;
+  case OH_ABILITY_EVENT_NEW_WANT:
+    GoAbilityOpenURL((char *)e->data.want.uri);
+    return;
   case OH_ABILITY_EVENT_CONFIG_CHANGED:
     out.kind = 13;
     out.dark = e->data.config_changed.configuration.color_mode ==
@@ -277,6 +395,25 @@ static void app_event(void *state, const OHAbility_Event *e) {
     out.kind = 20;
     out.command = e->data.ime_edit.command;
     break;
+  case OH_ABILITY_EVENT_DRAG_ENTER:
+  case OH_ABILITY_EVENT_DRAG_MOVE:
+  case OH_ABILITY_EVENT_DRAG_LEAVE:
+  case OH_ABILITY_EVENT_DRAG_DROP:
+  case OH_ABILITY_EVENT_DRAG_END:
+    out.kind = 24 + (e->kind - OH_ABILITY_EVENT_DRAG_ENTER);
+    out.x = e->data.drag.x / scale;
+    out.y = e->data.drag.y / scale;
+    out.text = e->data.drag.text;
+    out.uris = e->data.drag.uris_newline;
+    out.operation = e->data.drag.operation;
+    out.result = e->data.drag.result;
+    break;
+  case OH_ABILITY_EVENT_ACCESSIBILITY_ACTION:
+    out.kind = 29;
+    out.node_id = e->data.accessibility_action.node_id;
+    out.action = e->data.accessibility_action.action;
+    out.argument = e->data.accessibility_action.argument;
+    break;
   case OH_ABILITY_EVENT_LOW_MEMORY:
     out.kind = 14;
     out.count = e->data.memory_level.level;
@@ -291,7 +428,19 @@ static void before_detach(napi_env env, void *userdata) {
   (void)userdata;
   pthread_mutex_lock(&present_lock);
   atomic_store(&surface_live, 0);
-  og_gl_detach_locked();
+  og_gl_detach_window_locked(0);
+  pthread_mutex_unlock(&present_lock);
+}
+static void before_detach_window(napi_env env, uint32_t window_id,
+                                 void *userdata) {
+  (void)env;
+  (void)userdata;
+  pthread_mutex_lock(&present_lock);
+  if (window_id == 0)
+    atomic_store(&surface_live, 0);
+  else
+    track_sub_surface(window_id, false);
+  og_gl_detach_window_locked(window_id);
   pthread_mutex_unlock(&present_lock);
 }
 static napi_value stats(napi_env env, napi_callback_info info) {
@@ -357,7 +506,9 @@ int og_register(napi_env env, napi_value exports) {
   if ((rc = OHAbility_SetEventDriven(true)))
     return rc;
   OHAbility_SetBackPressInterceptor(intercept_back, NULL);
-  OHAbility_HostCallbacks hooks = {.before_render_detach = before_detach};
+  OHAbility_HostCallbacks hooks = {.before_render_detach = before_detach,
+                                   .before_render_detach_window =
+                                       before_detach_window};
   if ((rc = OHAbility_SetHostCallbacks(&hooks, NULL)))
     return rc;
   napi_property_descriptor properties[] = {

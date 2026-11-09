@@ -1,4 +1,5 @@
 import { DefaultXComponent, invokeNativeBackPressInterceptor } from "@ohos-rs/ability";
+import { MenuBarComponent } from "@ohos-rs/ability-plugin-menu";
 import native from "libentry.so";
 
 @Entry
@@ -26,6 +27,7 @@ struct Index {
   }
   build() {
     Column({ space: 8 }) {
+      MenuBarComponent({ windowId: 0 })
       Row({ space: 8 }) {
         Button("Ability")
           .id("ability")

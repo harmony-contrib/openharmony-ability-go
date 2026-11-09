@@ -18,8 +18,10 @@ var (
 
 // Surface describes an actual XComponent buffer. Coordinates exposed to clients
 // are logical pixels; Width and Height are device pixels. Generation changes
-// whenever a surface is attached, resized, or lost, even if its address is reused.
+// on attachment (and main-window resize/loss). Size and identity together reject
+// stale leases; sub-window generations survive geometry-only changes.
 type Surface struct {
+	WindowID      int // 0 is the main window.
 	Generation    uint64
 	Width, Height int
 	// Origin is the surface top-left in physical screen pixels.
@@ -28,7 +30,7 @@ type Surface struct {
 }
 
 func (s Surface) Valid() bool {
-	return s.Generation != 0 && s.Width > 0 && s.Height > 0 &&
+	return s.WindowID >= 0 && s.Generation != 0 && s.Width > 0 && s.Height > 0 &&
 		s.Width <= 16384 && s.Height <= 16384 && s.Scale > 0 &&
 		!math.IsNaN(s.Scale) && !math.IsInf(s.Scale, 0) &&
 		!math.IsNaN(s.OriginX) && !math.IsInf(s.OriginX, 0) &&
@@ -68,6 +70,13 @@ const (
 	SurfaceMoved
 	CloseRequested
 	WindowStateChanged
+	DragEnter
+	DragMove
+	DragLeave
+	DragDrop
+	DragEnd
+	AccessibilityAction
+	WindowClosed // 30
 )
 
 type PointerAction uint8
@@ -80,21 +89,63 @@ const (
 	PointerLeave
 )
 
+// Modifiers is a bit set shared by keyboard, pointer and scroll input.
+type Modifiers uint8
+
+const (
+	ModShift Modifiers = 1 << iota
+	ModCtrl
+	ModAlt
+	ModSuper
+)
+
+type Configuration struct {
+	Language                                  string
+	Dark, Known                               bool
+	TextScale, WeightScale                    float64
+	FontScale                                 float64
+	AccessibilityEnabled, TouchExploreEnabled bool
+	// HighContrast is false when unavailable.
+	HighContrast, ReduceMotion bool
+}
+type Bounds struct{ X, Y, Width, Height int }
+type WindowBoundsProvider interface{ WindowBounds() (Bounds, error) }
+
 type Pointer struct {
-	Action PointerAction
-	ID     int32
-	X, Y   float64
-	Button uint8
-	Touch  bool
+	Action           PointerAction
+	ID               int32
+	X, Y             float64
+	ScreenX, ScreenY float64
+	Button           uint8
+	Touch            bool
 }
 type Key struct {
+	Name string
 	Code int32
 	Rune rune
 	Down bool
 }
 
 // Event owns its strings. The driver must copy borrowed native event fields.
+type Drag struct {
+	X, Y              float64
+	Text              string
+	URIs              []string
+	Operation, Result int
+}
+type AccessAction struct {
+	NodeID   int64
+	Action   int32
+	Argument string
+}
+
 type Event struct {
+	WindowID      int // 0 is the main window.
+	Drag          Drag
+	AccessAction  AccessAction
+	Modifiers     Modifiers
+	ClickCount    int
+	Configuration Configuration
 	Kind          EventKind
 	Surface       Surface
 	Time          time.Time

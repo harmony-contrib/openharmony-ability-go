@@ -5,6 +5,7 @@ package cgo
 /*
 #include <stdlib.h>
 #include "plugins.h"
+#include "bridge.h"
 */
 import "C"
 import (
@@ -18,6 +19,8 @@ import (
 )
 
 type pluginResult struct {
+	codes    []int32
+	number   float64
 	value    int
 	text     string
 	files    []string
@@ -113,6 +116,9 @@ func cstring(value string) (*C.char, error) {
 	return C.CString(value), nil
 }
 func (p *Platform) WindowOperation(request services.WindowRequest) error {
+	if request.WindowID < 0 || uint64(request.WindowID) > 1<<32-1 {
+		return fmt.Errorf("ability: invalid window ID")
+	}
 	text, err := cstring(request.Text)
 	if err != nil {
 		return err
@@ -123,19 +129,23 @@ func (p *Platform) WindowOperation(request services.WindowRequest) error {
 		on = 1
 	}
 	err = acceptedPlugin(func(token C.uint64_t) C.int {
-		return C.og_plugin_window(token, C.int(request.Action), on, C.int64_t(request.A), C.int64_t(request.B), C.int64_t(request.C), C.int64_t(request.D), text)
+		return C.og_plugin_window(token, C.uint32_t(request.WindowID), C.int(request.Action), on, C.int64_t(request.A), C.int64_t(request.B), C.int64_t(request.C), C.int64_t(request.D), text)
 	})
 	if err != nil {
 		return fmt.Errorf("ability window action %d: %w", request.Action, err)
 	}
 	return nil
 }
-func (p *Platform) WindowState(maximized bool) (bool, error) {
+func (p *Platform) WindowState(maximized bool) (bool, error) { return p.WindowStateFor(0, maximized) }
+func (p *Platform) WindowStateFor(windowID int, maximized bool) (bool, error) {
+	if windowID < 0 || uint64(windowID) > 1<<32-1 {
+		return false, fmt.Errorf("ability: invalid window ID")
+	}
 	m := C.int(0)
 	if maximized {
 		m = 1
 	}
-	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_window_state(t, m) })
+	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_window_state(t, C.uint32_t(windowID), m) })
 	return r.value != 0, err
 }
 func (p *Platform) SetCursorImage(img services.CursorImage) error {
@@ -350,3 +360,73 @@ func GoAbilityApplicationReady() C.int {
 	}
 	return 0
 }
+
+func (p *Platform) SetWindowIcon(rgba []byte, width, height int) error {
+	if err := validStatusIcon(rgba, width, height); err != nil {
+		return err
+	}
+	data := C.CBytes(rgba)
+	defer C.free(data)
+	return acceptedPlugin(func(t C.uint64_t) C.int {
+		return C.og_plugin_window_icon(t, (*C.uchar)(data), C.size_t(len(rgba)), C.uint32_t(width))
+	})
+}
+
+var _ services.WindowIcon = (*Platform)(nil)
+
+func (p *Platform) CreateSubWindow(cfg services.SubWindowConfig) (int, error) {
+	name, err := cstring(cfg.Name)
+	if err != nil {
+		return 0, err
+	}
+	defer C.free(unsafe.Pointer(name))
+	module, err := cstring(cfg.NativeModuleName)
+	if err != nil {
+		return 0, err
+	}
+	defer C.free(unsafe.Pointer(module))
+	options := C.OGSubWindow{name: name, native_module_name: module,
+		width: C.double(cfg.Width), height: C.double(cfg.Height), x: C.double(cfg.X), y: C.double(cfg.Y),
+		decorations: C.bool(cfg.Decorations), transparent: C.bool(cfg.Transparent),
+		has_background_color: C.bool(cfg.HasBackground), background_color: C.uint32_t(cfg.BackgroundARGB),
+		show: C.bool(cfg.Show), focus: C.bool(cfg.Focus), modal: C.bool(cfg.Modal), independent: C.bool(cfg.Independent)}
+	var id C.uint32_t
+	var message [256]C.char
+	if rc := C.og_create_sub_window(options, &id, &message[0], C.size_t(len(message))); rc != 0 {
+		return 0, pluginError(int(rc), C.GoString(&message[0]))
+	}
+	if id == 0 {
+		return 0, fmt.Errorf("ability: native sub-window returned main window ID")
+	}
+	return int(id), nil
+}
+
+// ConfigureWindow uses the same typed actions as the optional System service.
+func (p *Platform) ConfigureWindow(request services.WindowRequest) error {
+	return p.WindowOperation(request)
+}
+func (p *Platform) DestroySubWindow(windowID int) error {
+	if windowID <= 0 {
+		return fmt.Errorf("ability: invalid sub-window ID")
+	}
+	return p.ConfigureWindow(services.WindowRequest{WindowID: windowID, Action: services.WindowDestroy})
+}
+func (p *Platform) SubWindowSurface(windowID int) (host.Surface, bool) {
+	if windowID <= 0 || uint64(windowID) > 1<<32-1 || C.og_window_surface_ready(C.uint32_t(windowID)) == 0 {
+		return host.Surface{}, false
+	}
+	var width, height, x, y C.int
+	var scale C.double
+	if C.og_metrics_for(C.uint32_t(windowID), &width, &height, &x, &y, &scale) != 0 {
+		return host.Surface{}, false
+	}
+	surface := host.Surface{WindowID: windowID, Generation: 1, Width: int(width), Height: int(height), OriginX: float64(x), OriginY: float64(y), Scale: float64(scale)}
+	if s := current.Load(); s != nil && s.Platform() == p {
+		if known := s.SurfaceFor(windowID); known.Generation > 0 {
+			surface.Generation = known.Generation
+		}
+	}
+	return surface, surface.Valid()
+}
+
+var _ services.MultiWindow = (*Platform)(nil)

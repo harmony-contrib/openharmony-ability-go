@@ -13,15 +13,22 @@
 /* The bridge serializes native-window disposal with the entire current-context
  * lease. Every lease unbinds before releasing that lock, so the main thread
  * can synchronously destroy an EGL surface before disposing XComponent. */
-extern OHNativeWindow *og_lock_window(void);
 extern void og_unlock_window(void);
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLContext context = EGL_NO_CONTEXT;
-static EGLSurface surface = EGL_NO_SURFACE;
+static EGLSurface active_surface = EGL_NO_SURFACE;
+typedef struct {
+  uint32_t window_id;
+  EGLSurface surface;
+  OHNativeWindow *native_window;
+  uint64_t generation;
+  int width, height;
+  bool in_use;
+} WindowSurface;
+static WindowSurface windows[33];
 static EGLConfig config;
-static OHNativeWindow *native_window;
-static uint64_t surface_generation;
 static int current;
+static _Thread_local bool leased;
 static char gpu_description[512], gpu_error[1024];
 static atomic_uint_fast64_t gpu_presents, gpu_draws;
 
@@ -53,29 +60,49 @@ static int fail(const char *what) {
   return -3;
 }
 
+static void detach(WindowSurface *entry) {
+  if (entry->surface != EGL_NO_SURFACE)
+    eglDestroySurface(display, entry->surface);
+  if (entry->native_window)
+    OHAbility_ReleaseNativeWindow(entry->native_window);
+  *entry = (WindowSurface){.surface = EGL_NO_SURFACE};
+}
+void og_gl_detach_window_locked(uint32_t window_id) {
+  for (size_t i = 0; i < 33; i++)
+    if (windows[i].in_use && windows[i].window_id == window_id)
+      detach(&windows[i]);
+}
 void og_gl_detach_locked(void) {
-  if (surface != EGL_NO_SURFACE) {
-    eglDestroySurface(display, surface);
-    surface = EGL_NO_SURFACE;
+  for (size_t i = 0; i < 33; i++)
+    if (windows[i].in_use)
+      detach(&windows[i]);
+}
+static WindowSurface *surface_for(uint32_t window_id) {
+  WindowSurface *free_entry = NULL;
+  for (size_t i = 0; i < 33; i++) {
+    if (windows[i].in_use && windows[i].window_id == window_id)
+      return &windows[i];
+    if (!windows[i].in_use && !free_entry)
+      free_entry = &windows[i];
   }
-  if (native_window) {
-    OHAbility_ReleaseNativeWindow(native_window);
-    native_window = NULL;
-  }
-  surface_generation = 0;
+  return free_entry;
 }
 void og_gl_shutdown(void) {
   /* Called only once the native application thread has stopped rendering. */
-  if (display != EGL_NO_DISPLAY && context != EGL_NO_CONTEXT) {
+  if (display != EGL_NO_DISPLAY) {
     og_gl_detach_locked();
-    eglDestroyContext(display, context);
+    if (context != EGL_NO_CONTEXT)
+      eglDestroyContext(display, context);
     context = EGL_NO_CONTEXT;
     eglTerminate(display);
     display = EGL_NO_DISPLAY;
   }
 }
-int og_gl_begin(uint64_t generation, int w, int h, double pixel_scale) {
-  OHNativeWindow *window = og_lock_window();
+int og_gl_begin_window(uint32_t window_id, uint64_t generation, int w, int h,
+                       double pixel_scale) {
+  if (leased)
+    return -3;
+  OHNativeWindow *window = og_lock_window_for(window_id);
   if (!window)
     return -2;
   if (current) {
@@ -83,7 +110,17 @@ int og_gl_begin(uint64_t generation, int w, int h, double pixel_scale) {
     og_unlock_window();
     return -3;
   }
-  if (display == EGL_NO_DISPLAY) {
+  OHAbility_Rect rect = {0};
+  if (OHAbility_GetContentRectFor(window_id, &rect) || rect.width != w ||
+      rect.height != h) {
+    OHAbility_ReleaseNativeWindow(window);
+    og_unlock_window();
+    return -2;
+  }
+  WindowSurface *entry = surface_for(window_id);
+  if (!entry)
+    goto error;
+  if (context == EGL_NO_CONTEXT) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLint major, minor;
     if (display == EGL_NO_DISPLAY || !eglInitialize(display, &major, &minor))
@@ -115,10 +152,11 @@ int og_gl_begin(uint64_t generation, int w, int h, double pixel_scale) {
     if (context == EGL_NO_CONTEXT)
       goto error;
   }
-  if (surface != EGL_NO_SURFACE &&
-      (window != native_window || surface_generation != generation))
-    og_gl_detach_locked();
-  if (surface == EGL_NO_SURFACE) {
+  if (entry->in_use &&
+      (window != entry->native_window || entry->generation != generation ||
+       entry->width != w || entry->height != h))
+    detach(entry);
+  if (!entry->in_use) {
     EGLint format = 0;
     eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &format);
     if (OH_NativeWindow_NativeWindowHandleOpt(window, SET_BUFFER_GEOMETRY, w,
@@ -127,20 +165,27 @@ int og_gl_begin(uint64_t generation, int w, int h, double pixel_scale) {
     if (format > 0 &&
         OH_NativeWindow_NativeWindowHandleOpt(window, SET_FORMAT, format))
       goto error;
-    surface = eglCreateWindowSurface(display, config,
-                                     (EGLNativeWindowType)window, NULL);
+    EGLSurface surface = eglCreateWindowSurface(
+        display, config, (EGLNativeWindowType)window, NULL);
     if (surface == EGL_NO_SURFACE)
       goto error;
-    native_window = window;
+    *entry = (WindowSurface){.window_id = window_id,
+                             .surface = surface,
+                             .native_window = window,
+                             .generation = generation,
+                             .width = w,
+                             .height = h,
+                             .in_use = true};
     window = NULL;
-    surface_generation = generation;
   }
+  active_surface = entry->surface;
   if (window)
     OHAbility_ReleaseNativeWindow(window);
   window = NULL;
-  if (!eglMakeCurrent(display, surface, surface, context))
+  if (!eglMakeCurrent(display, entry->surface, entry->surface, context))
     goto error;
   current = 1;
+  leased = true;
   (void)pixel_scale;
   eglSwapInterval(display, 1);
   if (!gpu_description[0])
@@ -159,13 +204,24 @@ error:
   if (window)
     OHAbility_ReleaseNativeWindow(window);
   fail("begin GLES surface");
-  if (display != EGL_NO_DISPLAY)
+  if (display != EGL_NO_DISPLAY) {
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (entry && entry->in_use)
+      detach(entry);
+    if (context == EGL_NO_CONTEXT) {
+      eglTerminate(display);
+      display = EGL_NO_DISPLAY;
+    }
+  }
   current = 0;
+  leased = false;
+  active_surface = EGL_NO_SURFACE;
   og_unlock_window();
   return -3;
 }
 int og_gl_begin_resources(void) {
+  if (leased)
+    return -3;
   extern void og_lock_presentation(void);
   og_lock_presentation();
   if (current || display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT) {
@@ -176,15 +232,17 @@ int og_gl_begin_resources(void) {
     og_unlock_window();
     return fail("lease retained GLES context");
   }
+  active_surface = EGL_NO_SURFACE;
   current = 1;
+  leased = true;
   return 0;
 }
 int og_gl_end(int present) {
-  if (!current)
+  if (!leased || !current)
     return -3;
   int result = 0;
-  if (present && !result) {
-    if (!eglSwapBuffers(display, surface))
+  if (present && active_surface != EGL_NO_SURFACE) {
+    if (!eglSwapBuffers(display, active_surface))
       result = fail("eglSwapBuffers");
     else
       atomic_fetch_add(&gpu_presents, 1);
@@ -194,6 +252,8 @@ int og_gl_end(int present) {
       !result)
     result = fail("unbind EGL context");
   current = 0;
+  leased = false;
+  active_surface = EGL_NO_SURFACE;
   og_unlock_window();
   return result;
 }

@@ -1,5 +1,7 @@
 package services
 
+import "github.com/harmony-contrib/openharmony-ability-go/internal/host"
+
 type Bounds struct{ X, Y, Width, Height int }
 type Display struct {
 	ID            int64
@@ -49,9 +51,19 @@ const (
 	WindowCursorVisible
 	WindowAttention
 	WindowDecorations
+	WindowStartDrag
+	WindowBackgroundColor // A is an unpremultiplied ARGB color.
+	WindowResizable
+	WindowMinimizable
+	WindowMaximizable
+	WindowClosable
+	WindowHeaderVisible
+	WindowTitlebarButtonsVisible
+	WindowDestroy
 )
 
 type WindowRequest struct {
+	WindowID   int
 	Action     WindowAction
 	On         bool
 	A, B, C, D int
@@ -78,9 +90,29 @@ type System interface {
 	SetColorMode(int) error
 }
 
-type Configuration struct {
-	Language               string
-	Dark, Known            bool
-	TextScale, WeightScale float64
-}
+type Configuration = host.Configuration
 type Environment interface{ Configuration() Configuration }
+
+// WindowIcon accepts tightly packed straight RGBA pixels.
+// The pinned native plugin supports square icons only.
+type WindowIcon interface {
+	SetWindowIcon(rgba []byte, width, height int) error
+}
+
+// SubWindowConfig describes a native XComponent window. Dimensions are pixels.
+type SubWindowConfig struct {
+	Name                                    string
+	NativeModuleName                        string
+	Width, Height, X, Y                     float64
+	Decorations, Transparent, HasBackground bool
+	BackgroundARGB                          uint32
+	Show, Focus, Modal, Independent         bool
+}
+
+// MultiWindow is optional; window 0 is reserved for the main window.
+type MultiWindow interface {
+	CreateSubWindow(SubWindowConfig) (int, error)
+	DestroySubWindow(windowID int) error
+	WindowStateFor(windowID int, maximized bool) (bool, error)
+	SubWindowSurface(windowID int) (host.Surface, bool)
+}

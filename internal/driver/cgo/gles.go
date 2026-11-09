@@ -24,10 +24,16 @@ func glStatus(code C.int) error {
 	return fmt.Errorf("ability GLES: %s", C.GoString(C.og_gl_error()))
 }
 func (p *Platform) BeginGLES(s host.Surface) error {
-	if !s.Valid() {
+	if s.WindowID < 0 || uint64(s.WindowID) > 1<<32-1 || !s.Valid() {
 		return host.ErrSurfaceLost
 	}
-	return glStatus(C.og_gl_begin(C.uint64_t(s.Generation), C.int(s.Width), C.int(s.Height), C.double(s.Scale)))
+	// A retained descriptor must match the executor's latest geometry and attachment.
+	if session := current.Load(); session != nil && session.Platform() == p {
+		if known := session.SurfaceFor(s.WindowID); known.Generation > 0 && known != s {
+			return host.ErrSurfaceLost
+		}
+	}
+	return glStatus(C.og_gl_begin_window(C.uint32_t(s.WindowID), C.uint64_t(s.Generation), C.int(s.Width), C.int(s.Height), C.double(s.Scale)))
 }
 func (p *Platform) BeginGLESResources() error { return glStatus(C.og_gl_begin_resources()) }
 func (p *Platform) EndGLES(present bool) error {
