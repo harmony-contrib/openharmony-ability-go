@@ -63,6 +63,8 @@ type Platform struct {
 	ScriptResult          string
 	Cookies               []services.WebViewCookie
 	Cookie                services.WebViewCookie
+	Viewport              services.WebViewViewport
+	PDF                   services.WebViewPDFOptions
 	Zoom                  float64
 }
 
@@ -203,7 +205,8 @@ func (p *Platform) SetWebViewUserAgent(id, u string) error       { return p.call
 func (p *Platform) SetWebViewBackgroundColor(id, c string) error { return p.call("color", id, c) }
 func (p *Platform) WebViewOpenDevTools(id string) error          { return p.call("devtools", id, "") }
 func (p *Platform) WebViewPrint(id string) error                 { return p.call("print", id, "") }
-func (p *Platform) WebViewCreatePDF(id, path string) error {
+func (p *Platform) WebViewCreatePDF(id, path string, options services.WebViewPDFOptions) error {
+	p.PDF = options
 	if p.Err != nil {
 		return p.Err
 	}
@@ -328,4 +331,11 @@ func (p *Platform) WebViewCanGoBack(id string) (bool, error) {
 func (p *Platform) WebViewCanGoForward(id string) (bool, error) {
 	p.Calls = append(p.Calls, Call{Name: "can-forward", ID: id})
 	return p.Forward, p.Err
+}
+
+func (p *Platform) ClearWebViewCookies(id string) error { return p.call("clear-cookies", id, "") }
+
+func (p *Platform) SetWebViewViewport(id string, v services.WebViewViewport) error {
+	p.Viewport = v
+	return p.call("viewport", id, "")
 }

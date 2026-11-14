@@ -1,5 +1,5 @@
 packages:
-  - '../../../../ohos-rs/openharmony-activity/native_ability'
-  - '../../../../ohos-rs/openharmony-activity/plugins/*'
+  - 'ability/native_ability'
+  - 'ability/plugins/*'
   - 'entry'
   - 'entry/src/main/cpp/types/*'

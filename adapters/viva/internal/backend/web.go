@@ -4,14 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"math"
 	"net/url"
 	"strconv"
 
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 )
 
 type webView struct {
@@ -130,15 +129,23 @@ func (a *Adapter) syncWebViews() error {
 	for id, v := range a.webViews {
 		p, ok := placed[id]
 		visible := ok && p.Bounds.Width > 0 && p.Bounds.Height > 0
-		if len(p.Covers) > 0 {
-			return fmt.Errorf("%w: webview input covers", app.ErrUnsupported)
-		}
 		if visible {
-			b := p.Bounds
-			if err := v.native.SetWebViewBounds(v.id, services.Bounds{X: int(math.Floor(float64(b.X))), Y: int(math.Floor(float64(b.Y))), Width: int(math.Ceil(float64(b.Width))), Height: int(math.Ceil(float64(b.Height)))}); err != nil {
+			rect := func(r gfx.Rect) services.WebViewRect {
+				return services.WebViewRect{X: float64(r.X), Y: float64(r.Y), Width: float64(r.Width), Height: float64(r.Height)}
+			}
+			covers := make([]services.WebViewRect, len(p.Covers))
+			for i, c := range p.Covers {
+				covers[i] = rect(c)
+			}
+			viewport, err := services.ComposeWebView(rect(p.Bounds), rect(p.Bounds), covers)
+			if err == nil {
+				err = v.native.SetWebViewViewport(v.id, viewport)
+			}
+			if err != nil {
 				return vivaError(err)
 			}
 		}
+
 		if err := v.native.SetWebViewVisible(v.id, visible); err != nil {
 			return vivaError(err)
 		}
@@ -183,7 +190,7 @@ var _ app.BackendWebView = (*webView)(nil)
 func copyNativeViews(views []app.BackendNativeView) []app.BackendNativeView {
 	out := append([]app.BackendNativeView(nil), views...)
 	for i := range out {
-		out[i].Covers = append([]ui.Rect(nil), out[i].Covers...)
+		out[i].Covers = append([]gfx.Rect(nil), out[i].Covers...)
 	}
 	return out
 }

@@ -25,7 +25,7 @@ func (a *Adapter) rasterizeOffscreenLabel(l app.BackendTextLabel, scale float32,
 	} else {
 		channel := func(v float64) uint32 { return uint32(min(max(v, 0), 1)*255 + .5) }
 		color := channel(l.Color.Alpha)<<24 | channel(l.Color.Red)<<16 | channel(l.Color.Green)<<8 | channel(l.Color.Blue)
-		glyph, err = a.text.provider.Rasterize(l.Value, typography.Style{Family: a.text.family, Size: float64(l.FontSize), Weight: float64(l.Weight), TextColor: color, HasTextColor: true}, float64(scale))
+		glyph, err = a.text.provider.Rasterize(l.Value, typography.Style{Family: a.text.family, Size: float64(l.FontSize), Weight: float64(l.Weight), Italic: l.Italic, TextColor: color, HasTextColor: true}, float64(scale))
 	}
 	if err != nil {
 		return nil, err

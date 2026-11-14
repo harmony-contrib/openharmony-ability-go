@@ -10,6 +10,7 @@ import "C"
 import (
 	"fmt"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -42,6 +43,7 @@ func (p *Platform) ReadClipboard(formats []string) ([]services.Record, error) {
 	total := 0
 	for i := 0; i < int(C.og_clip_records(c)); i++ {
 		var record services.Record
+		seen := map[string]bool{}
 		n := int(C.og_clip_types(c, C.int(i)))
 		if n < 0 {
 			return nil, fmt.Errorf("ability clipboard: too many formats")
@@ -55,12 +57,17 @@ func (p *Platform) ReadClipboard(formats []string) ([]services.Record, error) {
 			if formats != nil && !slices.Contains(formats, mime) {
 				continue
 			}
-			var data *C.uchar
-			var size C.uint
-			if C.og_clip_read(c, C.int(i), native, &data, &size) != 0 {
+			if seen[mime] {
 				continue
 			}
+			var data *C.uchar
+			var size C.uint
+			if rc := C.og_clip_read(c, C.int(i), native, &data, &size); rc != 0 {
+				C.free(unsafe.Pointer(data))
+				return nil, clipboardError(rc)
+			}
 			if data == nil || uint64(size) > 64<<20 {
+				C.free(unsafe.Pointer(data))
 				return nil, fmt.Errorf("ability clipboard: invalid native data")
 			}
 			total += int(size)
@@ -70,7 +77,15 @@ func (p *Platform) ReadClipboard(formats []string) ([]services.Record, error) {
 			}
 			bytes := C.GoBytes(unsafe.Pointer(data), C.int(size))
 			C.free(unsafe.Pointer(data))
+			if mime == "text/uri-list" {
+				path, err := nativeFilePath(string(bytes))
+				if err != nil {
+					return nil, err
+				}
+				bytes = []byte((&url.URL{Scheme: "file", Path: path}).String())
+			}
 			record = append(record, services.Representation{Format: mime, Bytes: bytes})
+			seen[mime] = true
 		}
 		if len(record) > 0 {
 			out = append(out, record)
@@ -79,6 +94,11 @@ func (p *Platform) ReadClipboard(formats []string) ([]services.Record, error) {
 	return out, nil
 }
 func (p *Platform) WriteClipboard(records []services.Record) error {
+	var err error
+	records, err = services.ClipboardFileRecords(records)
+	if err != nil {
+		return err
+	}
 	if len(records) > 512 {
 		return fmt.Errorf("ability clipboard: too many records")
 	}
@@ -98,6 +118,13 @@ func (p *Platform) WriteClipboard(records []services.Record) error {
 		}
 		seen := map[string]bool{}
 		for _, v := range record {
+			if v.Format == "text/uri-list" {
+				uri, err := clipboardNativeFileURI(string(v.Bytes))
+				if err != nil {
+					return err
+				}
+				v.Bytes = []byte(uri)
+			}
 			native := services.NativeFormat(v.Format)
 			total += len(v.Bytes)
 			if native == "" || strings.ContainsRune(native, 0) || len(native) > 1024 || seen[native] || total > 64<<20 {

@@ -8,7 +8,7 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 )
 
 func (a *Adapter) fileDrop(e host.Event) (app.BackendFrame, error) {
@@ -96,7 +96,7 @@ func (a *Adapter) updateAccessibility(nodes []app.BackendAccessibilityNode) erro
 	if err := native.UpdateAccessibilityTree(rooted); err != nil {
 		return err
 	}
-	old := make(map[ui.ID]app.BackendAccessibilityNode, len(a.accessNodes))
+	old := make(map[gfx.ID]app.BackendAccessibilityNode, len(a.accessNodes))
 	for _, n := range a.accessNodes {
 		old[n.ID] = n
 	}
@@ -104,12 +104,12 @@ func (a *Adapter) updateAccessibility(nodes []app.BackendAccessibilityNode) erro
 	a.accessNodes = append([]app.BackendAccessibilityNode{}, nodes...)
 	for _, n := range nodes {
 		before, existed := old[n.ID]
-		if n.Live == ui.LiveOff || !existed || (n.Label == before.Label && n.Value == before.Value) {
+		if n.Live == gfx.LiveOff || !existed || (n.Label == before.Label && n.Value == before.Value) {
 			continue
 		}
 		text := strings.TrimSpace(strings.Join([]string{n.Label, n.Value}, " "))
 		if text != "" {
-			if err := native.AnnounceAccessibility(text, n.Live == ui.LiveAssertive); err != nil {
+			if err := native.AnnounceAccessibility(text, n.Live == gfx.LiveAssertive); err != nil {
 				return err
 			}
 		}
@@ -125,7 +125,7 @@ func (a *Adapter) accessibilityAction(action host.AccessAction) error {
 	if !ok {
 		return nil
 	}
-	req := app.BackendAccessibilityRequest{Node: ui.IDFromBits(id), Text: action.Argument}
+	req := app.BackendAccessibilityRequest{Node: gfx.IDFromBits(id), Text: action.Argument}
 	switch uint32(action.Action) {
 	case services.AccessClick:
 		req.Action = app.BackendAccessibilityPress

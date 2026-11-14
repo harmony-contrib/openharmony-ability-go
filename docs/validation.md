@@ -1,6 +1,6 @@
 # 验证记录与能力边界
 
-日期：2026-11-06。当前完成通用自定义后端扩展、两框架原生 GLES 多窗口路径及全量系统插件接入，剩余边界仅受限于底层 OpenHarmony NDK / 系统插件自身能力上限。
+以下 2026-11-06 及更早记录为历史构建证据，不代表最新 Viva/MyGo 主线的完整能力验收。最新对齐的修复、限制和验证范围见 [主线对齐](mainline-alignment.md)。
 每条证据对应独立构建快照；历史模拟器的工具链、源树摘要与 native / HAP SHA-256 见 [validation-artifacts.json](validation-artifacts.json)。
 真机的输入、结果及产物摘要见下列 `evidence/local/` 验证 JSON；原始日志和 JPEG 同存于该本地目录，不提交版本库。
 

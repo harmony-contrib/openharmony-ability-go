@@ -31,6 +31,9 @@ func NativeFormat(mime string) string {
 	return mime
 }
 func MIMEFormat(native string) string {
+	if native == "openharmony.pixel-map" || native == "pixelMap" {
+		return "image/png"
+	}
 	for m, n := range formats {
 		if n == native {
 			return m

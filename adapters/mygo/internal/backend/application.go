@@ -23,6 +23,17 @@ func (a *Adapter) watchDeepLinks() {
 			if u != "" {
 				_ = a.session.Post(func() {
 					if !a.closed && a.handler != nil {
+						if notifications, ok := a.session.Platform().(services.NotificationResponses); ok {
+							tag, matched, err := notifications.ParseNotificationResponse(u)
+							if err != nil {
+								a.serviceError = err
+								return
+							}
+							if matched {
+								a.handler.NotificationClicked(tag)
+								return
+							}
+						}
 						a.handler.OpenURLs([]string{u})
 					}
 				})
@@ -55,7 +66,7 @@ func (c appController) OpenAtLogin(_, _, _ string) bool {
 	c.a.serviceError = backend.ErrUnsupported
 	return false
 }
-func (a *Adapter) RegisterHotkey(id int, accelerator string) error {
+func (a *Adapter) RegisterHotkey(id int, accelerator, description string) error {
 	if a.closed {
 		return host.ErrClosed
 	}
@@ -142,7 +153,7 @@ type tray struct {
 	title, tip string
 }
 
-func (a *Adapter) NewTray(h backend.TrayHandler) (backend.Tray, error) {
+func (a *Adapter) NewTray(name string, h backend.TrayHandler) (backend.Tray, error) {
 	if a.closed {
 		return nil, host.ErrClosed
 	}
@@ -153,7 +164,7 @@ func (a *Adapter) NewTray(h backend.TrayHandler) (backend.Tray, error) {
 	a.nextView++
 	t := &tray{a: a, native: n, id: "mygo-tray-" + strconv.FormatUint(a.nextView, 10), handler: h}
 	// MyGo sets the real image after NewTray; start with a transparent square.
-	if err := n.AddStatusItem(services.StatusItemSpec{ID: t.id, IconRGBA: make([]byte, 4), Width: 1, Height: 1}); err != nil {
+	if err := n.AddStatusItem(services.StatusItemSpec{ID: t.id, IconRGBA: make([]byte, 4), Width: 1, Height: 1, Tooltip: name}); err != nil {
 		return nil, err
 	}
 	if a.trays == nil {

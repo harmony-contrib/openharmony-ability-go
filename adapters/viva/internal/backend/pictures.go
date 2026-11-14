@@ -25,9 +25,9 @@ type pictureKey struct {
 	bitmapID              uint64
 	version               uint32
 	width, height, stride int
-	grid                  bool
+	grid, italic          bool
 	monoFace              uint16
-	cellWidth             float32
+	cellWidth, baseline   float32
 	digest                [32]byte
 }
 type picture struct {
@@ -52,13 +52,14 @@ func (a *Adapter) setLabels(labels []app.BackendTextLabel, scale float64) error 
 			continue
 		}
 
-		key := pictureKey{text: l.Value, family: a.text.family, size: l.FontSize, weight: l.Weight, r: l.Color.Red, g: l.Color.Green, b: l.Color.Blue, a: l.Color.Alpha, scale: scale, generation: l.FontGeneration}
+		key := pictureKey{text: l.Value, family: a.text.family, size: l.FontSize, weight: l.Weight, italic: l.Italic, r: l.Color.Red, g: l.Color.Green, b: l.Color.Blue, a: l.Color.Alpha, scale: scale, generation: l.FontGeneration}
 
 		grid := l.Mono || len(l.Runs) > 0
 		if grid {
 			key.grid = true
 			key.monoFace = uint16(l.MonoFace)
 			key.cellWidth = l.CellWidth
+			key.baseline = l.Baseline
 			key.width, key.height = int(math.Ceil(float64(l.Width)*scale)), int(math.Ceil(float64(l.Height)*scale))
 			var data []byte
 			for _, run := range l.Runs {
@@ -102,7 +103,7 @@ func (a *Adapter) setLabels(labels []app.BackendTextLabel, scale float64) error 
 				if grid {
 					image, err = a.rasterGrid(l, scale)
 				} else {
-					image, err = a.text.provider.Rasterize(l.Value, typography.Style{Family: a.text.family, Size: float64(l.FontSize), Weight: float64(l.Weight), TextColor: color, HasTextColor: true}, scale)
+					image, err = a.text.provider.Rasterize(l.Value, typography.Style{Family: a.text.family, Size: float64(l.FontSize), Weight: float64(l.Weight), Italic: l.Italic, TextColor: color, HasTextColor: true}, scale)
 				}
 				if err != nil {
 					return err

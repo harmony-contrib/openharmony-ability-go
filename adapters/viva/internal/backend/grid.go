@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 	filter "golang.org/x/image/draw"
 	"image"
 	"image/color"
@@ -25,19 +25,22 @@ func (a *Adapter) rasterGrid(l app.BackendTextLabel, scale float64) (typography.
 	if !(l.CellWidth > 0) {
 		l.CellWidth = app.BackendTerminalPreeditCellWidth(l.FontSize)
 	}
-	family := ui.MonoFamilyName(l.MonoFace)
+	family := gfx.MonoFamilyName(l.MonoFace)
 	if family == "" {
 		family = "monospace"
 	}
-	if fallbacks := ui.MonoFallbacks(l.MonoFace); len(fallbacks) > 0 {
+	if fallbacks := gfx.MonoFallbacks(l.MonoFace); len(fallbacks) > 0 {
 		family += "," + strings.Join(fallbacks, ",")
 	}
 	runs := l.Runs
 	if len(runs) == 0 {
-		runs = app.BackendTerminalPreeditRuns(nil, l.Value, ui.Color{Red: float32(l.Color.Red), Green: float32(l.Color.Green), Blue: float32(l.Color.Blue), Alpha: float32(l.Color.Alpha)})
+		runs = app.BackendTerminalPreeditRuns(nil, l.Value, gfx.Color{Red: float32(l.Color.Red), Green: float32(l.Color.Green), Blue: float32(l.Color.Blue), Alpha: float32(l.Color.Alpha)})
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	baseline := float64(app.BackendLabelBaseline(h, float64(l.FontSize)*scale))
+	if l.Baseline > 0 {
+		baseline = float64(l.Baseline) * scale
+	}
 	pitch := float64(l.CellWidth) * scale
 	offset := 0
 	for _, run := range runs {
@@ -56,7 +59,7 @@ func (a *Adapter) rasterGrid(l app.BackendTextLabel, scale float64) (typography.
 			weight = l.Weight
 		}
 		if weight <= 0 {
-			weight = ui.WeightRegular
+			weight = gfx.WeightRegular
 		}
 		style := typography.Style{Family: family, Size: float64(l.FontSize), Weight: float64(weight), Italic: run.Italic, HasTextColor: true, TextColor: argb}
 		paint := func(value string, x, span float64, fit, center bool) error {

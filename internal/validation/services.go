@@ -124,7 +124,10 @@ func Services(s *host.Session) (string, error) {
 	if err := capabilityProbe(s); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("ability-c-plugins=4/4 displays=%d clipboard-formats=%d clipboard-watch=1 accessibility=%s autostart=%t deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 secrets=1 a11y-tree=1 drag=1 audio=1 permission=present process=present multi-window=1", len(displays), len(formats), accessibility, autostartEnabled), nil
+	if err := mainlineProbe(s); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("mainline-native=1 ability-c-plugins=4/4 displays=%d clipboard-formats=%d clipboard-watch=1 accessibility=%s autostart=%t deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 secrets=1 a11y-tree=1 drag=1 audio=1 permission=present process=present multi-window=1", len(displays), len(formats), accessibility, autostartEnabled), nil
 }
 
 func capabilityProbe(s *host.Session) error {

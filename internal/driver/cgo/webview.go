@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
@@ -107,13 +108,40 @@ func (p *Platform) RemoveWebView(id string) error {
 	return err
 }
 func (p *Platform) SetWebViewBounds(id string, bounds services.Bounds) error {
-	if bounds.Width <= 0 || bounds.Height <= 0 {
-		return fmt.Errorf("ability: invalid webview bounds")
+	frame := services.WebViewRect{X: float64(bounds.X), Y: float64(bounds.Y), Width: float64(bounds.Width), Height: float64(bounds.Height)}
+	viewport, err := services.ComposeWebView(frame, frame, nil)
+	if err != nil {
+		return err
 	}
-	return webAccepted(p.webRequest(id, func(a *cArena, r *C.OHAbility_WebviewControllerRequest) {
-		r.has_x, r.has_y, r.has_width, r.has_height = true, true, true, true
-		r.x, r.y, r.width, r.height = C.double(bounds.X), C.double(bounds.Y), C.double(bounds.Width), C.double(bounds.Height)
-	}, func(t C.uint64_t, r *C.OHAbility_WebviewControllerRequest) C.int { return C.og_Webview_SetBounds(t, r) }))
+	return p.SetWebViewViewport(id, viewport)
+}
+func (p *Platform) SetWebViewViewport(id string, viewport services.WebViewViewport) error {
+	if err := p.webview(id); err != nil {
+		return err
+	}
+	if len(viewport.InputRegions) > 256 {
+		return fmt.Errorf("ability: too many WebView input regions")
+	}
+	a := new(cArena)
+	defer a.free()
+	rect := func(r services.WebViewRect) C.OHAbility_WebviewRegion {
+		return C.OHAbility_WebviewRegion{x: C.double(r.X), y: C.double(r.Y), width: C.double(r.Width), height: C.double(r.Height)}
+	}
+	r := C.OHAbility_WebviewViewportRequest{id: a.str(id), frame: rect(viewport.Frame), clip: rect(viewport.Clip)}
+	if len(viewport.InputRegions) > 0 {
+		mem := a.alloc(len(viewport.InputRegions), unsafe.Sizeof(C.OHAbility_WebviewRegion{}))
+		if mem != nil {
+			regions := unsafe.Slice((*C.OHAbility_WebviewRegion)(mem), len(viewport.InputRegions))
+			for i, v := range viewport.InputRegions {
+				regions[i] = rect(v)
+			}
+			r.input_regions = C.OHAbility_WebviewRegionList{data: (*C.OHAbility_WebviewRegion)(mem), length: C.size_t(len(regions))}
+		}
+	}
+	if a.err != nil {
+		return a.err
+	}
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_SetViewport(t, &r) })
 }
 func (p *Platform) SetWebViewVisible(id string, visible bool) error {
 	return webAccepted(p.webRequest(id, func(a *cArena, r *C.OHAbility_WebviewControllerRequest) {
@@ -179,7 +207,7 @@ func (p *Platform) WebViewOpenDevTools(id string) error {
 		return C.og_Webview_SetWebDebuggingAccess(t, r)
 	}))
 }
-func (p *Platform) webPrint(id, path string, pdf bool) error {
+func (p *Platform) webPrint(id, path string, options *services.WebViewPDFOptions) error {
 	if err := p.webview(id); err != nil {
 		return err
 	}
@@ -190,18 +218,20 @@ func (p *Platform) webPrint(id, path string, pdf bool) error {
 		return a.err
 	}
 	return acceptedPlugin(func(t C.uint64_t) C.int {
-		if pdf {
+		if options != nil {
+			r.has_pdf_config = true
+			r.pdf_config = C.OHAbility_WebviewPdfConfig{has_width: true, width: C.double(options.Width), has_height: true, height: C.double(options.Height), has_margin_top: true, margin_top: C.double(options.MarginTop), has_margin_right: true, margin_right: C.double(options.MarginRight), has_margin_bottom: true, margin_bottom: C.double(options.MarginBottom), has_margin_left: true, margin_left: C.double(options.MarginLeft), has_should_print_background: true, should_print_background: C.bool(options.Background)}
 			return C.og_Webview_CreatePdf(t, &r)
 		}
 		return C.og_Webview_Print(t, &r)
 	})
 }
-func (p *Platform) WebViewPrint(id string) error { return p.webPrint(id, "", false) }
-func (p *Platform) WebViewCreatePDF(id, path string) error {
+func (p *Platform) WebViewPrint(id string) error { return p.webPrint(id, "", nil) }
+func (p *Platform) WebViewCreatePDF(id, path string, options services.WebViewPDFOptions) error {
 	if path == "" {
 		return fmt.Errorf("ability: empty PDF path")
 	}
-	return p.webPrint(id, path, true)
+	return p.webPrint(id, path, &options)
 }
 func (p *Platform) WebViewCaptureScreenshot(id string) ([]byte, error) {
 	r, err := p.webRequest(id, nil, func(t C.uint64_t, r *C.OHAbility_WebviewControllerRequest) C.int {
@@ -223,25 +253,53 @@ func (p *Platform) WebViewCaptureScreenshot(id string) ([]byte, error) {
 	}
 	return png, nil
 }
-func (p *Platform) WebViewCookies(id, url string) ([]services.WebViewCookie, error) {
-	r, err := p.webRequest(id, func(a *cArena, r *C.OHAbility_WebviewControllerRequest) { r.has_url, r.url = true, a.str(url) }, func(t C.uint64_t, r *C.OHAbility_WebviewControllerRequest) C.int {
-		return C.og_Webview_CookiesWithUrl(t, r)
+
+//export GoAbilityPluginCookies
+func GoAbilityPluginCookies(token C.uint64_t, status C.int, cookies *C.OHAbility_WebviewCookie, count C.size_t, errorText *C.char) {
+	result := pluginResult{err: pluginError(int(status), C.GoString(errorText))}
+	if uint64(count) > 100000 || count > 0 && cookies == nil {
+		result.err = fmt.Errorf("ability: invalid cookie list")
+	} else if cookies != nil {
+		for _, c := range unsafe.Slice(cookies, int(count)) {
+			v := services.WebViewCookie{Name: C.GoString(c.name), Value: C.GoString(c.value), Domain: C.GoString(c.domain), Path: C.GoString(c.path), Secure: bool(c.secure), HTTPOnly: bool(c.http_only), SameSite: C.GoString(c.same_site)}
+			if bool(c.has_expires) {
+				v.Expires = time.UnixMilli(int64(c.expires))
+			}
+			result.cookies = append(result.cookies, v)
+		}
+	}
+	finishPlugin(uint64(token), result)
+}
+func (p *Platform) WebViewCookies(id, target string) ([]services.WebViewCookie, error) {
+	r, err := p.webRequest(id, nil, func(t C.uint64_t, r *C.OHAbility_WebviewControllerRequest) C.int {
+		return C.og_Webview_CookiesDetails(t, r)
 	})
 	if err != nil {
 		return nil, err
 	}
-	req := http.Request{Header: http.Header{"Cookie": []string{r.text}}}
-	var cookies []services.WebViewCookie
-	for _, c := range req.Cookies() {
-		cookies = append(cookies, services.WebViewCookie{Name: c.Name, Value: c.Value})
-	}
-	return cookies, nil
+	return services.FilterWebViewCookies(r.cookies, target)
+}
+func (p *Platform) ClearWebViewCookies(id string) error {
+	return webAccepted(p.webRequest(id, nil, func(t C.uint64_t, r *C.OHAbility_WebviewControllerRequest) C.int {
+		return C.og_Webview_ClearCookies(t, r)
+	}))
 }
 func (p *Platform) SetWebViewCookie(id, url string, cookie services.WebViewCookie) error {
 	if err := p.webview(id); err != nil {
 		return err
 	}
 	c := http.Cookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HttpOnly: cookie.HTTPOnly, MaxAge: cookie.MaxAge}
+	switch strings.ToLower(cookie.SameSite) {
+	case "", "unspecified":
+	case "strict":
+		c.SameSite = http.SameSiteStrictMode
+	case "lax":
+		c.SameSite = http.SameSiteLaxMode
+	case "none":
+		c.SameSite = http.SameSiteNoneMode
+	default:
+		return fmt.Errorf("ability: invalid SameSite %q", cookie.SameSite)
+	}
 	if err := c.Valid(); err != nil {
 		return err
 	}

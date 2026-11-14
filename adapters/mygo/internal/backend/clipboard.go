@@ -50,7 +50,10 @@ func (c *clipboard) ReadData(formats []transfer.Format) (transfer.Data, error) {
 	}
 	return data, nil
 }
-func (c *clipboard) WriteData(data transfer.Data, released func()) error {
+func (c *clipboard) WriteData(data transfer.Data, concealed bool, released func()) error {
+	if concealed {
+		return backend.ErrUnsupported
+	}
 	owned, err := data.Snapshot().Materialize(nil)
 	if err != nil {
 		return err

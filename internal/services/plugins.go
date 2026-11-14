@@ -1,6 +1,9 @@
 package services
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Optional plugin contracts are separate from System so clients can opt in to
 // capabilities independently. Unless stated otherwise, methods and watchers
@@ -85,11 +88,12 @@ type WebViewSpec struct {
 	Visible, JavaScriptEnabled, DevTools, DOMStorage bool
 }
 
-// Cookie queries expose only Name/Value; the platform does not return attributes.
+// WebViewCookie contains the attributes exposed by the native cookie store.
 type WebViewCookie struct {
-	Name, Value, Domain, Path string
-	Secure, HTTPOnly          bool
-	MaxAge                    int // seconds; negative deletes the cookie
+	Name, Value, Domain, Path, SameSite string
+	Secure, HTTPOnly                    bool
+	Expires                             time.Time
+	MaxAge                              int // seconds; negative deletes the cookie
 }
 
 // Callbacks are notifications on the session executor. Navigation is allowed;
@@ -115,6 +119,7 @@ type WebView interface {
 	CreateWebView(WebViewSpec) error
 	RemoveWebView(id string) error
 	SetWebViewBounds(id string, bounds Bounds) error
+	SetWebViewViewport(id string, viewport WebViewViewport) error
 	SetWebViewVisible(id string, visible bool) error
 	WebViewLoadURL(id, url string) error
 	WebViewLoadHTML(id, html string) error
@@ -133,12 +138,13 @@ type WebView interface {
 	// WebViewOpenDevTools enables remote debugging; it does not open a local inspector.
 	WebViewOpenDevTools(id string) error
 	WebViewPrint(id string) error
-	WebViewCreatePDF(id, path string) error
+	WebViewCreatePDF(id, path string, options WebViewPDFOptions) error
 	WebViewCaptureScreenshot(id string) ([]byte, error) // PNG
 	WebViewCookies(id, url string) ([]WebViewCookie, error)
 	SetWebViewCookie(id, url string, cookie WebViewCookie) error
 	DeleteWebViewCookie(id, url string, cookie WebViewCookie) error
 	ClearWebViewBrowsingData(id string) error
+	ClearWebViewCookies(id string) error
 	// Schemes must be declared before engine initialization and bound before create.
 	// Native declarations have module lifetime; duplicate bindings are rejected.
 	DeclareWebViewScheme(scheme string, options uint32) error
@@ -197,3 +203,10 @@ type Permission interface {
 	RequestPermissions(permissions []string) ([]int32, error)
 }
 type Process interface{ RestartProcess() error }
+
+// WebViewPDFOptions uses inches, matching ArkWeb's PDF configuration.
+type WebViewPDFOptions struct {
+	Width, Height                                    float64
+	MarginTop, MarginRight, MarginBottom, MarginLeft float64
+	Background                                       bool
+}

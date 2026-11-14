@@ -11,6 +11,12 @@ type Display struct {
 	Primary       bool
 }
 type FileFilter struct{ Name, Pattern string }
+
+// SleepPrevention prevents idle system sleep without forcing the display on.
+// A lease also ends when the host is disposed or the OS requests forced sleep.
+type SleepPrevention interface {
+	PreventSleep(reason string) (release func() error, err error)
+}
 type FileDialog struct {
 	Kind                           string
 	Multiple                       bool
@@ -18,14 +24,18 @@ type FileDialog struct {
 	Filters                        []FileFilter
 }
 type Prompt struct {
+	WindowID        int
 	Message, Detail string
 	Level           uint32
 	Buttons         []string
 	CancelIndex     int
 }
 type Notification struct {
-	Tag, Title, Body string
-	Actions          []NotificationAction
+	Tag, Title, Body  string
+	Silent            bool
+	Group, SenderName string
+	Image             []byte
+	Actions           []NotificationAction
 }
 type NotificationAction struct{ ID, Label string }
 type WindowAction uint8
@@ -115,4 +125,23 @@ type MultiWindow interface {
 	DestroySubWindow(windowID int) error
 	WindowStateFor(windowID int, maximized bool) (bool, error)
 	SubWindowSurface(windowID int) (host.Surface, bool)
+}
+
+type PromptChoice struct {
+	Label   string
+	Checked bool
+}
+type PromptChoiceResult struct {
+	Index   int
+	Checked bool
+}
+type PromptChoices interface {
+	ShowPromptChoice(Prompt, PromptChoice) (PromptChoiceResult, error)
+}
+
+// NotificationResponses uses the notification plugin's configured URI scheme.
+// It recognizes cold-start and subsequent wants without consuming ordinary links.
+type NotificationResponses interface {
+	ParseNotificationResponse(uri string) (tag string, matched bool, err error)
+	DismissAllNotifications() error
 }

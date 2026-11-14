@@ -54,6 +54,7 @@ int og_Statusbar_UpdateMenuItems(
     uint64_t, const OHAbility_StatusBarUpdateMenuItemsRequest *);
 int og_Statusbar_Remove(uint64_t, const OHAbility_StatusBarRemoveRequest *);
 int og_Webview_Remove(uint64_t, const OHAbility_WebviewControllerRequest *);
+int og_Webview_SetViewport(uint64_t, const OHAbility_WebviewViewportRequest *);
 int og_Webview_SetBounds(uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_SetVisible(uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_LoadUrl(uint64_t, const OHAbility_WebviewControllerRequest *);
@@ -74,6 +75,8 @@ int og_Webview_Print(uint64_t, const OHAbility_WebviewPrintRequest *);
 int og_Webview_CreatePdf(uint64_t, const OHAbility_WebviewPrintRequest *);
 int og_Webview_CaptureWebview(uint64_t,
                               const OHAbility_WebviewControllerRequest *);
+int og_Webview_CookiesDetails(uint64_t, const OHAbility_WebviewControllerRequest *);
+int og_Webview_ClearCookies(uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_CookiesWithUrl(uint64_t,
                               const OHAbility_WebviewControllerRequest *);
 int og_Webview_SetCookie(uint64_t, const OHAbility_WebviewSetCookieRequest *);

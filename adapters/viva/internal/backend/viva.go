@@ -15,12 +15,13 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
-	"github.com/vivaui/viva/ui"
 	"unicode/utf16"
 )
 
 type Adapter struct {
+	shortcuts map[string]*shortcutBinding
 	// The root Adapter remains window 0. Each child owns the same window-local
 	// fields and shares only the session, renderer and text engine with its root.
 	parent        *Adapter
@@ -49,6 +50,7 @@ type Adapter struct {
 	nativeViews     []app.BackendNativeView
 
 	serviceError error
+	proxyRelease func()
 	fullscreen   bool
 	maximized    bool
 	minimized    bool
@@ -67,13 +69,13 @@ type Adapter struct {
 	dragging     bool
 	dragAnchor   int
 	inputScroll  float32
-	modifiers    ui.Modifiers
+	modifiers    gfx.Modifiers
 	redraw       atomic.Bool
 	closed       bool
 	visible      bool
 	frameMu      sync.RWMutex
 	frameReady   bool
-	bounds       ui.Rect
+	bounds       gfx.Rect
 	Detail       func() string
 }
 type label struct {
@@ -98,8 +100,8 @@ func New(s *host.Session) (*Adapter, error) {
 	}
 	return &Adapter{device: newRenderer(native), text: newTextEngine(provider), session: s, visible: true}, nil
 }
-func (a *Adapter) ExternallyDriven() bool    { return true }
-func (a *Adapter) TextEngine() ui.TextEngine { return a.text }
+func (a *Adapter) ExternallyDriven() bool     { return true }
+func (a *Adapter) TextEngine() gfx.TextEngine { return a.text }
 func (a *Adapter) Services() app.BackendServices {
 	families := func(mono bool) []string {
 		registry, ok := a.session.Platform().(typography.Registry)
@@ -137,7 +139,7 @@ func (a *Adapter) Services() app.BackendServices {
 		}
 		result.OnClipboardChange = native.WatchClipboard
 	}
-	return a.systemServices(result)
+	return a.extendedServices(a.systemServices(result))
 }
 func (a *Adapter) Run(config app.BackendConfig) error                     { _, err := a.OpenWindow(config); return err }
 func (a *Adapter) RunApplication(start app.BackendApplicationStart) error { return start(a) }
@@ -211,7 +213,7 @@ func (a *Adapter) openWindow(config app.BackendConfig) (app.BackendWindow, error
 	}
 	a.frameMu.Lock()
 	a.frameReady = true
-	a.bounds = ui.Rect{Width: float32(config.Width), Height: float32(config.Height)}
+	a.bounds = gfx.Rect{Width: float32(config.Width), Height: float32(config.Height)}
 	a.frameMu.Unlock()
 	_ = a.session.RequestFrame()
 	return window{a}, nil
@@ -254,12 +256,12 @@ func (a *Adapter) Show() {
 	_ = a.queueWindow(services.WindowRequest{Action: services.WindowShow})
 	_ = a.session.Post(func() { a.visible = true; _ = a.session.RequestFrame() })
 }
-func (a *Adapter) FrameBounds() (ui.Rect, bool) {
+func (a *Adapter) FrameBounds() (gfx.Rect, bool) {
 	a.frameMu.RLock()
 	defer a.frameMu.RUnlock()
 	return a.bounds, a.frameReady && !a.session.Closed()
 }
-func (w window) Frame() (ui.Rect, bool) { return w.FrameBounds() }
+func (w window) Frame() (gfx.Rect, bool) { return w.FrameBounds() }
 
 func (a *Adapter) apply(f app.BackendFrame, err error) (bool, error) {
 	if err != nil {
@@ -381,7 +383,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		a.updateDropEnabled()
 		w, h := e.Surface.LogicalSize()
 		a.frameMu.Lock()
-		a.bounds = ui.Rect{X: float32(e.Surface.OriginX / e.Surface.Scale), Y: float32(e.Surface.OriginY / e.Surface.Scale), Width: float32(w), Height: float32(h)}
+		a.bounds = gfx.Rect{X: float32(e.Surface.OriginX / e.Surface.Scale), Y: float32(e.Surface.OriginY / e.Surface.Scale), Width: float32(w), Height: float32(h)}
 		a.frameMu.Unlock()
 		if c.OnResize != nil {
 			f, err = c.OnResize(app.BackendSize{Width: float32(w), Height: float32(h), Scale: float32(e.Surface.Scale)})
@@ -435,7 +437,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			goto applied
 		}
 		if c.OnPointer != nil {
-			f, err = c.OnPointer(app.BackendPointerEvent{Kind: k, X: float32(p.X), Y: float32(p.Y), Button: ui.PointerButton(p.Button), ClickCount: 1, Modifiers: a.modifiers})
+			f, err = c.OnPointer(app.BackendPointerEvent{Kind: k, X: float32(p.X), Y: float32(p.Y), Button: gfx.PointerButton(p.Button), ClickCount: 1, Modifiers: a.modifiers})
 		}
 	case host.ScrollInput:
 		if c.OnScroll != nil {
@@ -462,11 +464,11 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			}
 			if !handled {
 				switch key {
-				case ui.KeyBackspace:
+				case gfx.KeyBackspace:
 					command, handled = app.BackendTextDeleteBackward, true
-				case ui.KeyDelete:
+				case gfx.KeyDelete:
 					command, handled = app.BackendTextDeleteForward, true
-				case ui.KeyEnter:
+				case gfx.KeyEnter:
 					if a.input.Multiline {
 						command, handled = app.BackendTextInsertNewline, true
 					}
@@ -521,9 +523,9 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 	case host.MoveCaret:
 		switch e.Command {
 		case 1, 2:
-			key := ui.KeyUp
+			key := gfx.KeyUp
 			if e.Command == 2 {
-				key = ui.KeyDown
+				key = gfx.KeyDown
 			}
 			if c.OnKey != nil {
 				f, err = c.OnKey(app.BackendKeyEvent{Key: key, Modifiers: a.modifiers})
@@ -690,6 +692,17 @@ func (a *Adapter) Close(*host.Session) {
 		return
 	}
 	a.closed = true
+	if a.proxyRelease != nil {
+		a.proxyRelease()
+		a.proxyRelease = nil
+	}
+	if native, ok := a.session.Platform().(services.GlobalShortcut); ok && a.parent == nil {
+		native.WatchShortcuts(nil)
+		for key := range a.shortcuts {
+			_ = native.UnregisterShortcut(key)
+		}
+		clear(a.shortcuts)
+	}
 	a.settingsMu.Lock()
 	clear(a.settingsObservers)
 	a.settingsMu.Unlock()
@@ -729,8 +742,8 @@ func (a *Adapter) Diagnostics() string {
 	return s
 }
 
-func vivaKey(k host.Key) (ui.Key, string) {
-	keys := map[int32]ui.Key{2012: ui.KeyUp, 2013: ui.KeyDown, 2014: ui.KeyLeft, 2015: ui.KeyRight, 2045: ui.KeyAltLeft, 2046: ui.KeyAltRight, 2047: ui.KeyShiftLeft, 2048: ui.KeyShiftRight, 2049: ui.KeyTab, 2054: ui.KeyEnter, 2055: ui.KeyBackspace, 2068: ui.KeyPageUp, 2069: ui.KeyPageDown, 2070: ui.KeyEscape, 2071: ui.KeyDelete, 2072: ui.KeyControlLeft, 2073: ui.KeyControlRight, 2076: ui.KeyMetaLeft, 2077: ui.KeyMetaRight, 2081: ui.KeyHome, 2082: ui.KeyEnd}
+func vivaKey(k host.Key) (gfx.Key, string) {
+	keys := map[int32]gfx.Key{2012: gfx.KeyUp, 2013: gfx.KeyDown, 2014: gfx.KeyLeft, 2015: gfx.KeyRight, 2045: gfx.KeyAltLeft, 2046: gfx.KeyAltRight, 2047: gfx.KeyShiftLeft, 2048: gfx.KeyShiftRight, 2049: gfx.KeyTab, 2054: gfx.KeyEnter, 2055: gfx.KeyBackspace, 2068: gfx.KeyPageUp, 2069: gfx.KeyPageDown, 2070: gfx.KeyEscape, 2071: gfx.KeyDelete, 2072: gfx.KeyControlLeft, 2073: gfx.KeyControlRight, 2076: gfx.KeyMetaLeft, 2077: gfx.KeyMetaRight, 2081: gfx.KeyHome, 2082: gfx.KeyEnd}
 	if key, ok := keys[k.Code]; ok {
 		return key, ""
 	}
@@ -746,9 +759,9 @@ func vivaKey(k host.Key) (ui.Key, string) {
 		}
 	}
 	if r != 0 {
-		return ui.KeyUnknown, string(r)
+		return gfx.KeyUnknown, string(r)
 	}
-	return ui.KeyUnknown, ""
+	return gfx.KeyUnknown, ""
 }
 
 func (a *Adapter) render(f host.Frame) error {
@@ -830,16 +843,16 @@ func (a *Adapter) render(f host.Frame) error {
 	return nil
 }
 
-func vivaModifier(code int32) ui.Modifiers {
+func vivaModifier(code int32) gfx.Modifiers {
 	switch code {
 	case 2047, 2048:
-		return ui.ModifierShift
+		return gfx.ModifierShift
 	case 2072, 2073:
-		return ui.ModifierControl
+		return gfx.ModifierControl
 	case 2045, 2046:
-		return ui.ModifierAlt
+		return gfx.ModifierAlt
 	case 2076, 2077:
-		return ui.ModifierMeta
+		return gfx.ModifierMeta
 	}
 	return 0
 }

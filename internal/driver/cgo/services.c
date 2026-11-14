@@ -637,3 +637,18 @@ int og_drag(uint64_t token, int op, int value, const OHAbility_DragData *data) {
  if (rc) free(call);
  return rc;
 }
+
+extern void GoAbilityPluginCookies(uint64_t, int, OHAbility_WebviewCookie *, size_t, char *);
+static void cookies_details_done(int status, const OHAbility_WebviewCookiesResponse *r, const char *error, void *u) {
+ GoAbilityPluginCookies((uintptr_t)u,status,r?(OHAbility_WebviewCookie *)r->cookies.data:NULL,r?r->cookies.length:0,(char *)error);
+}
+int og_Webview_CookiesDetails(uint64_t token, const OHAbility_WebviewControllerRequest *r) {
+ return OHAbility_Webview_CookiesDetails(r,NULL,cookies_details_done,(void *)(uintptr_t)token);
+}
+int og_Webview_ClearCookies(uint64_t token, const OHAbility_WebviewControllerRequest *r) {
+ return OHAbility_Webview_ClearCookies(r,NULL,og_Webview_SetUserAgent_done,(void *)(uintptr_t)token);
+}
+
+int og_Webview_SetViewport(uint64_t token, const OHAbility_WebviewViewportRequest *r) {
+ return OHAbility_Webview_SetViewport(r,NULL,og_Webview_SetUserAgent_done,(void *)(uintptr_t)token);
+}

@@ -73,7 +73,7 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 	if o.BackgroundColor != nil {
 		color = webColor(*o.BackgroundColor)
 	}
-	if err := n.CreateWebView(services.WebViewSpec{InitializationScripts: scripts, ID: v.id, Bounds: services.Bounds{Width: max(1, o.Width), Height: max(1, o.Height)}, UserAgent: v.userAgent, BackgroundColor: color, JavaScriptEnabled: true, DOMStorage: true, DevTools: o.DevTools}); err != nil {
+	if err := n.CreateWebView(services.WebViewSpec{InitializationScripts: scripts, ID: v.id, WindowID: w.id, Bounds: services.Bounds{Width: max(1, o.Width), Height: max(1, o.Height)}, UserAgent: v.userAgent, BackgroundColor: color, JavaScriptEnabled: true, DOMStorage: true, DevTools: o.DevTools}); err != nil {
 		return nil, err
 	}
 	if w.webViews == nil {
@@ -112,22 +112,24 @@ func (w *window) PlaceWebViews(items []backend.WebViewPlacement) {
 			w.a.serviceError = backend.ErrUnsupported
 			continue
 		}
-		if len(p.Covers) > 0 {
-			w.a.serviceError = fmt.Errorf("%w: webview input covers", backend.ErrUnsupported)
-			continue
-		}
-		// The native plugin cannot clip the page independently from its viewport.
-		// Refuse a partial clip rather than leak interactive content over sibling UI.
-		if p.Clip.W > 0 && p.Clip.H > 0 && (p.Clip.X > p.Frame.X || p.Clip.Y > p.Frame.Y || p.Clip.X+p.Clip.W < p.Frame.X+p.Frame.W || p.Clip.Y+p.Clip.H < p.Frame.Y+p.Frame.H) {
-			w.a.serviceError = fmt.Errorf("%w: webview clipping", backend.ErrUnsupported)
-			continue
-		}
 		visible := p.Frame.W > 0 && p.Frame.H > 0 && p.Clip.W > 0 && p.Clip.H > 0
 		if visible {
-			if err := v.native.SetWebViewBounds(v.id, services.Bounds{X: int(math.Floor(p.Frame.X)), Y: int(math.Floor(p.Frame.Y)), Width: int(math.Ceil(p.Frame.W)), Height: int(math.Ceil(p.Frame.H))}); err != nil {
+			rect := func(r backend.RectF) services.WebViewRect {
+				return services.WebViewRect{X: r.X, Y: r.Y, Width: r.W, Height: r.H}
+			}
+			covers := make([]services.WebViewRect, len(p.Covers))
+			for i, c := range p.Covers {
+				covers[i] = rect(c)
+			}
+			viewport, err := services.ComposeWebView(rect(p.Frame), rect(p.Clip), covers)
+			if err == nil {
+				err = v.native.SetWebViewViewport(v.id, viewport)
+			}
+			if err != nil {
 				w.a.serviceError = err
 				continue
 			}
+
 		}
 		seen[v.id] = true
 		w.a.serviceError = v.native.SetWebViewVisible(v.id, visible)
@@ -256,7 +258,18 @@ func (v *webView) PrintToPDF(o backend.PDFOptions, done func([]byte, error)) {
 	path := f.Name()
 	_ = f.Close()
 	defer os.Remove(path)
-	if err = v.native.WebViewCreatePDF(v.id, path); err != nil {
+	width, height := o.PageWidth, o.PageHeight
+	if width <= 0 {
+		width = 8.5
+	}
+	if height <= 0 {
+		height = 11
+	}
+	if o.Landscape {
+		width, height = height, width
+	}
+	options := services.WebViewPDFOptions{Width: width, Height: height, MarginTop: o.MarginTop, MarginRight: o.MarginRight, MarginBottom: o.MarginBottom, MarginLeft: o.MarginLeft, Background: o.Background}
+	if err = v.native.WebViewCreatePDF(v.id, path, options); err != nil {
 		done(nil, err)
 		return
 	}
@@ -366,7 +379,14 @@ func (c appController) ClearBrowsingData(store backend.DataStore, kinds backend.
 	}
 	n, id, err := c.webStore(store)
 	if err == nil {
-		err = n.ClearWebViewBrowsingData(id)
+		switch {
+		case kinds.All():
+			err = n.ClearWebViewBrowsingData(id)
+		case kinds == backend.SiteDataCookies:
+			err = n.ClearWebViewCookies(id)
+		default:
+			err = fmt.Errorf("%w: ArkWeb does not expose selective storage/cache deletion", backend.ErrUnsupported)
+		}
 	}
 	if done != nil {
 		done(err)
@@ -382,7 +402,7 @@ func (c appController) ListCookies(store backend.DataStore, u string, done func(
 		var values []services.WebViewCookie
 		values, err = n.WebViewCookies(id, u)
 		for _, v := range values {
-			result = append(result, backend.Cookie{Name: v.Name, Value: v.Value, Domain: v.Domain, Path: v.Path, Secure: v.Secure, HTTPOnly: v.HTTPOnly})
+			result = append(result, backend.Cookie{Name: v.Name, Value: v.Value, Domain: v.Domain, Path: v.Path, Secure: v.Secure, HTTPOnly: v.HTTPOnly, SameSite: v.SameSite, Expires: v.Expires})
 		}
 	}
 	done(result, err)
@@ -405,7 +425,7 @@ func (c appController) SetCookie(store backend.DataStore, cookie backend.Cookie,
 				age = -1
 			}
 		}
-		err = n.SetWebViewCookie(id, cookieURL(cookie.Domain, cookie.Path, cookie.Secure), services.WebViewCookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HTTPOnly: cookie.HTTPOnly, MaxAge: age})
+		err = n.SetWebViewCookie(id, cookieURL(cookie.Domain, cookie.Path, cookie.Secure), services.WebViewCookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HTTPOnly: cookie.HTTPOnly, SameSite: cookie.SameSite, MaxAge: age})
 	}
 	if done != nil {
 		done(err)

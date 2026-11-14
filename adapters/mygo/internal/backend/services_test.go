@@ -23,10 +23,14 @@ import (
 
 type appEvents struct {
 	backend.AppHandler
-	urls          []string
-	menu, hotkeys []int
+	urls               []string
+	notificationClicks []string
+	menu, hotkeys      []int
 }
 
+func (h *appEvents) NotificationClicked(id string) {
+	h.notificationClicks = append(h.notificationClicks, id)
+}
 func (h *appEvents) Ready()                 {}
 func (h *appEvents) Dispatch()              {}
 func (h *appEvents) OpenURLs(urls []string) { h.urls = append(h.urls, urls...) }
@@ -91,7 +95,7 @@ func TestDeepLinksAutostartAndPreferences(t *testing.T) {
 	if !app.OpenAtLogin("id", "name", "arg") {
 		t.Fatal("autostart false")
 	}
-	p.Config = host.Configuration{AccessibilityEnabled: true, ReduceMotion: true, TextScale: 1.5}
+	p.Config = host.Configuration{AccessibilityEnabled: true, HighContrast: true, ReduceMotion: true, TextScale: 1.5}
 	prefs := a.Theme().Preferences()
 	if !prefs.HighContrast || !prefs.ReduceMotion || prefs.TextScale != 1.5 {
 		t.Fatal(prefs)
@@ -188,7 +192,7 @@ func pngIcon(t *testing.T) []byte {
 func TestTrayAndHotkeyLifecycle(t *testing.T) {
 	a, p, h := adapterServices()
 	th := &trayEvents{}
-	value, err := a.NewTray(th)
+	value, err := a.NewTray("", th)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +212,7 @@ func TestTrayAndHotkeyLifecycle(t *testing.T) {
 	if th.clicks != 1 || !reflect.DeepEqual(th.menu, []int{12}) {
 		t.Fatal(th)
 	}
-	if err = a.RegisterHotkey(7, "Shift+CmdOrCtrl+k"); err != nil {
+	if err = a.RegisterHotkey(7, "Shift+CmdOrCtrl+k", ""); err != nil {
 		t.Fatal(err)
 	}
 	if !p.Shortcuts["Control+Shift+K"] {
@@ -219,10 +223,10 @@ func TestTrayAndHotkeyLifecycle(t *testing.T) {
 	if !reflect.DeepEqual(h.hotkeys, []int{7}) {
 		t.Fatal(h.hotkeys)
 	}
-	if err = a.RegisterHotkey(8, "Ctrl+Shift+K"); err == nil {
+	if err = a.RegisterHotkey(8, "Ctrl+Shift+K", ""); err == nil {
 		t.Fatal("duplicate shortcut")
 	}
-	if err = a.RegisterHotkey(7, "Alt+X"); err == nil {
+	if err = a.RegisterHotkey(7, "Alt+X", ""); err == nil {
 		t.Fatal("duplicate ID")
 	}
 	p.Shortcut("Control+Shift+K")
@@ -374,7 +378,7 @@ func TestWebViewPlacementNavigationCookiesAndCleanup(t *testing.T) {
 	}
 	v := child.(*webView)
 	w.PlaceWebViews([]backend.WebViewPlacement{{WebView: v, Frame: backend.RectF{X: 2, Y: 3, W: 90, H: 50}, Clip: backend.RectF{X: 2, Y: 3, W: 90, H: 50}}})
-	if spec := p.Web[v.id]; !spec.Visible || spec.Bounds.Width != 90 || spec.Bounds.X != 2 {
+	if spec := p.Web[v.id]; !spec.Visible || p.Viewport.Frame.Width != 90 || p.Viewport.Frame.X != 2 {
 		t.Fatal(spec)
 	}
 	callbacks := p.WebCallbacks[v.id]
@@ -498,10 +502,10 @@ func TestWebWindowAndSchemeResponse(t *testing.T) {
 func TestOptionalServiceFailures(t *testing.T) {
 	a, _, _ := adapterServices()
 	a.session = host.New(&testsupport.Base{})
-	if _, err := a.NewTray(nil); !errors.Is(err, backend.ErrUnsupported) {
+	if _, err := a.NewTray("", nil); !errors.Is(err, backend.ErrUnsupported) {
 		t.Fatal(err)
 	}
-	if err := a.RegisterHotkey(1, "Ctrl+K"); !errors.Is(err, backend.ErrUnsupported) {
+	if err := a.RegisterHotkey(1, "Ctrl+K", ""); !errors.Is(err, backend.ErrUnsupported) {
 		t.Fatal(err)
 	}
 	if a.WebViewAvailable() {
@@ -556,7 +560,7 @@ func TestWebFailuresAndCallbacksComplete(t *testing.T) {
 	}
 	p.Err = nil
 	w.PlaceWebViews([]backend.WebViewPlacement{{WebView: v, Frame: backend.RectF{W: 100, H: 100}, Clip: backend.RectF{W: 50, H: 50}}})
-	if !strings.Contains(a.serviceError.Error(), "clipping") {
+	if a.serviceError != nil || p.Viewport.Clip.Width != 50 || p.Viewport.Frame.Width != 100 {
 		t.Fatal(a.serviceError)
 	}
 }
@@ -599,11 +603,11 @@ func TestAdapterCloseUnregistersOptionalWatchers(t *testing.T) {
 	a, p, h := adapterServices()
 	a.watchDeepLinks()
 	a.SetApplicationMenu(menu(1, "One"))
-	if err := a.RegisterHotkey(2, "Control+K"); err != nil {
+	if err := a.RegisterHotkey(2, "Control+K", ""); err != nil {
 		t.Fatal(err)
 	}
 	th := &trayEvents{}
-	tr, err := a.NewTray(th)
+	tr, err := a.NewTray("", th)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -915,11 +919,24 @@ func TestWebNativeHistoryAndFailure(t *testing.T) {
 
 type optionPlatform struct {
 	*testsupport.Platform
+	sleepReasons                  []string
+	sleepReleased                 int
 	prompts                       []services.Prompt
+	choice                        services.PromptChoice
 	notifications                 []services.Notification
 	menuIDs, visibleIDs, popupIDs []int
 }
 
+func (p *optionPlatform) PreventSleep(reason string) (func() error, error) {
+	p.sleepReasons = append(p.sleepReasons, reason)
+	return func() error { p.sleepReleased++; return nil }, p.Err
+}
+
+func (p *optionPlatform) ShowPromptChoice(v services.Prompt, c services.PromptChoice) (services.PromptChoiceResult, error) {
+	p.prompts = append(p.prompts, v)
+	p.choice = c
+	return services.PromptChoiceResult{Index: 0, Checked: !c.Checked}, p.Err
+}
 func (p *optionPlatform) ShowPrompt(v services.Prompt) (int, error) {
 	p.prompts = append(p.prompts, v)
 	return 0, p.Err
@@ -952,6 +969,9 @@ func TestServiceOptionFallbacks(t *testing.T) {
 	})
 	a.Dialogs().ShowMessageBox(nil, &backend.MessageBoxOptions{Message: "Message", Detail: "Detail", CheckboxLabel: "Remember"}, func(r backend.MessageBoxResult, err error) {
 		calls++
+		if !r.CheckboxChecked {
+			t.Fatal("checkbox result lost")
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -959,12 +979,15 @@ func TestServiceOptionFallbacks(t *testing.T) {
 	first := a.Power().KeepAwake(false, "work")
 	second := a.Power().KeepAwake(true, "display")
 	drain(t, a)
-	if calls != 2 || len(p.notifications) != 1 || p.notifications[0].Body != "Sub\nBody" || len(p.prompts) != 1 || p.prompts[0].Detail != "Detail\nRemember" || len(p.Requests) != 1 || !p.Requests[0].On || a.serviceError != nil {
+	if calls != 2 || len(p.notifications) != 1 || p.notifications[0].Body != "Sub\nBody" || !p.notifications[0].Silent || p.notifications[0].SenderName != "Sender" || !bytes.Equal(p.notifications[0].Image, []byte{1}) || len(p.prompts) != 1 || p.prompts[0].Detail != "Detail" || p.choice.Label != "Remember" || len(p.Requests) != 1 || !p.Requests[0].On || a.serviceError != nil {
 		t.Fatal(calls, p.notifications, p.prompts, p.Requests, a.serviceError)
 	}
 	first()
 	first()
 	drain(t, a)
+	if len(p.sleepReasons) != 1 || p.sleepReasons[0] != "work" || p.sleepReleased != 1 {
+		t.Fatal(p.sleepReasons, p.sleepReleased)
+	}
 	if a.awake != 1 || len(p.Requests) != 1 {
 		t.Fatal(a.awake, p.Requests)
 	}
@@ -974,7 +997,7 @@ func TestServiceOptionFallbacks(t *testing.T) {
 	if a.awake != 0 || len(p.Requests) != 2 || p.Requests[1].On {
 		t.Fatal(a.awake, p.Requests)
 	}
-	value, err := a.NewTray(nil)
+	value, err := a.NewTray("", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1036,12 +1059,12 @@ func TestWebOptionsAndSubWindowStore(t *testing.T) {
 			t.Fatal(string(b), err)
 		}
 	})
-	if calls != 4 || p.Cookie.Name != "n" {
+	if calls != 4 || p.Cookie.Name != "n" || p.Cookie.SameSite != "Strict" || p.Web[v.id].WindowID != 7 || p.PDF.Width != 11 || p.PDF.Height != 8 || p.PDF.MarginTop != 1 || !p.PDF.Background {
 		t.Fatal(calls, p.Cookie)
 	}
 	found := false
 	for _, c := range p.Calls {
-		if c.Name == "clear-data" {
+		if c.Name == "clear-cookies" {
 			found = c.ID == v.id
 		}
 	}
@@ -1099,5 +1122,41 @@ func TestCustomDataDragBetweenWindows(t *testing.T) {
 				t.Fatal("empty drag accepted")
 			}
 		})
+	}
+}
+
+type notificationPlatform struct {
+	*testsupport.Platform
+	clears int
+}
+
+func (p *notificationPlatform) ParseNotificationResponse(uri string) (string, bool, error) {
+	if uri == "notification://click" {
+		return "old-run", true, nil
+	}
+	return "", false, nil
+}
+func (p *notificationPlatform) DismissAllNotifications() error { p.clears++; return p.Err }
+func TestNotificationColdStartAndDismissAcrossRuns(t *testing.T) {
+	p := &notificationPlatform{Platform: testsupport.New()}
+	p.Initial = "notification://click"
+	h := &appEvents{}
+	a := &Adapter{session: host.New(p), handler: h}
+	a.watchDeepLinks()
+	p.URLWatch("demo://normal")
+	drain(t, a)
+	if !reflect.DeepEqual(h.notificationClicks, []string{"old-run"}) || !reflect.DeepEqual(h.urls, []string{"demo://normal"}) {
+		t.Fatal(h)
+	}
+	a.RemoveAllNotifications()
+	drain(t, a)
+	if p.clears != 1 {
+		t.Fatal(p.clears)
+	}
+	a.closed = true
+	p.URLWatch("notification://click")
+	drain(t, a)
+	if len(h.notificationClicks) != 1 {
+		t.Fatal("late click after shutdown")
 	}
 }

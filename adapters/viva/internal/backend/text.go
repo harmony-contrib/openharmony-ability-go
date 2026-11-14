@@ -6,8 +6,8 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
-	"github.com/vivaui/viva/ui"
 	"math"
 	"slices"
 	"unicode/utf16"
@@ -17,6 +17,7 @@ import (
 type measureKey struct {
 	text         string
 	size, weight float32
+	italic       bool
 }
 type textLine struct {
 	carets []float32
@@ -37,7 +38,10 @@ func newTextEngine(p typography.Provider) *textEngine {
 	return &textEngine{provider: p, shaper: shaper, cache: map[measureKey]textLine{}}
 }
 func (e *textEngine) line(v string, s, w float32) textLine {
-	k := measureKey{v, s, w}
+	return e.lineStyle(v, s, w, false)
+}
+func (e *textEngine) lineStyle(v string, s, w float32, italic bool) textLine {
+	k := measureKey{v, s, w, italic}
 	if line, ok := e.cache[k]; ok {
 		return line
 	}
@@ -47,7 +51,7 @@ func (e *textEngine) line(v string, s, w float32) textLine {
 			e.err = fmt.Errorf("viva: native shaping unavailable")
 			return line
 		}
-		result, err := e.shaper.Shape(typography.ShapeRequest{Text: v, Style: typography.Style{Family: e.family, Size: float64(s), Weight: float64(w)}})
+		result, err := e.shaper.Shape(typography.ShapeRequest{Text: v, Style: typography.Style{Family: e.family, Size: float64(s), Weight: float64(w), Italic: italic}})
 		if err != nil {
 			e.err = err
 			return line
@@ -75,7 +79,10 @@ func (e *textEngine) line(v string, s, w float32) textLine {
 }
 func (e *textEngine) Width(v string, s, w float32) float32 { return e.line(v, s, w).width }
 func (e *textEngine) Caret(v string, s, w float32, offset int) float32 {
-	line := e.line(v, s, w)
+	return e.CaretStyle(v, s, w, false, offset)
+}
+func (e *textEngine) CaretStyle(v string, s, w float32, italic bool, offset int) float32 {
+	line := e.lineStyle(v, s, w, italic)
 	i, found := slices.BinarySearch(line.bytes, min(max(offset, 0), len(v)))
 	if !found && i > 0 {
 		i--
@@ -86,7 +93,10 @@ func (e *textEngine) Caret(v string, s, w float32, offset int) float32 {
 	return line.carets[i]
 }
 func (e *textEngine) OffsetAt(v string, s, w, x float32) int {
-	line := e.line(v, s, w)
+	return e.OffsetAtStyle(v, s, w, false, x)
+}
+func (e *textEngine) OffsetAtStyle(v string, s, w float32, italic bool, x float32) int {
+	line := e.lineStyle(v, s, w, italic)
 	best := 0
 	distance := float32(math.MaxFloat32)
 	for i, p := range line.carets {
@@ -96,22 +106,25 @@ func (e *textEngine) OffsetAt(v string, s, w, x float32) int {
 	}
 	return line.bytes[best]
 }
-func (e *textEngine) Selection(dst []ui.TextSpan, v string, s, w float32, start, end int) []ui.TextSpan {
+func (e *textEngine) Selection(dst []gfx.TextSpan, v string, s, w float32, start, end int) []gfx.TextSpan {
+	return e.SelectionStyle(dst, v, s, w, false, start, end)
+}
+func (e *textEngine) SelectionStyle(dst []gfx.TextSpan, v string, s, w float32, italic bool, start, end int) []gfx.TextSpan {
 	if start > end {
 		start, end = end, start
 	}
-	line := e.line(v, s, w)
-	var spans []ui.TextSpan
+	line := e.lineStyle(v, s, w, italic)
+	var spans []gfx.TextSpan
 	for i := 0; i+1 < len(line.bytes); i++ {
 		if line.bytes[i+1] <= start || line.bytes[i] >= end {
 			continue
 		}
 		a, b := line.carets[i], line.carets[i+1]
 		if a != b {
-			spans = append(spans, ui.TextSpan{X: min(a, b), Width: float32(math.Abs(float64(a - b)))})
+			spans = append(spans, gfx.TextSpan{X: min(a, b), Width: float32(math.Abs(float64(a - b)))})
 		}
 	}
-	slices.SortFunc(spans, func(a, b ui.TextSpan) int {
+	slices.SortFunc(spans, func(a, b gfx.TextSpan) int {
 		if a.X < b.X {
 			return -1
 		}
@@ -188,8 +201,8 @@ func (a *Adapter) renderEditor(f host.Frame) error {
 	if input.State.Composing {
 		caretIndex = input.State.Composition.End
 	}
-	caret := a.text.Caret(shown, input.FontSize, ui.WeightRegular, byteAtRune(shown, caretIndex))
-	width := a.text.Width(shown, input.FontSize, ui.WeightRegular)
+	caret := a.text.Caret(shown, input.FontSize, gfx.WeightRegular, byteAtRune(shown, caretIndex))
+	width := a.text.Width(shown, input.FontSize, gfx.WeightRegular)
 	scroll := float32(0)
 	if !input.Placed {
 		scroll = max(0, caret-input.Width+2)
@@ -206,21 +219,21 @@ func (a *Adapter) renderEditor(f host.Frame) error {
 		a.rectangles = append(a.rectangles, r)
 	}
 	if !input.HideNativeOverlays && !input.Terminal {
-		selected := a.text.Selection(nil, shown, input.FontSize, ui.WeightRegular, byteAtRune(shown, input.State.Selection.Start), byteAtRune(shown, input.State.Selection.End))
+		selected := a.text.Selection(nil, shown, input.FontSize, gfx.WeightRegular, byteAtRune(shown, input.State.Selection.Start), byteAtRune(shown, input.State.Selection.End))
 		for _, sp := range selected {
 			appendRect(x+sp.X, y+2, sp.Width, max(1, input.Height-4), gpu.Color{R: .22, G: .48, B: 1, A: .34})
 		}
 		appendRect(x+caret, y+2, float32(1/f.Surface.Scale), max(1, input.Height-4), gpu.Color{R: float32(input.Color.Red), G: float32(input.Color.Green), B: float32(input.Color.Blue), A: float32(input.Color.Alpha)})
 	}
 	if input.State.Composing {
-		from := a.text.Caret(shown, input.FontSize, ui.WeightRegular, byteAtRune(shown, input.State.Composition.Start))
-		to := a.text.Caret(shown, input.FontSize, ui.WeightRegular, byteAtRune(shown, input.State.Composition.End))
+		from := a.text.Caret(shown, input.FontSize, gfx.WeightRegular, byteAtRune(shown, input.State.Composition.Start))
+		to := a.text.Caret(shown, input.FontSize, gfx.WeightRegular, byteAtRune(shown, input.State.Composition.End))
 		appendRect(x+min(from, to), y+input.Height-2, float32(math.Abs(float64(to-from))), float32(1/f.Surface.Scale), gpu.Color{R: float32(input.Color.Red), G: float32(input.Color.Green), B: float32(input.Color.Blue), A: float32(input.Color.Alpha)})
 	}
 	if shown != "" {
 		base := a.labels
 		a.labels = nil
-		err := a.setLabels([]app.BackendTextLabel{{Value: shown, X: x, Y: y, Width: max(width, input.Width), Height: input.Height, FontSize: input.FontSize, Weight: ui.WeightRegular, Color: input.Color, Layer: input.Layer, Mono: input.Terminal, MonoFace: input.MonoFace, Clipped: true, Clip: ui.Rect{X: clip.X, Y: clip.Y, Width: clip.Width, Height: clip.Height}}}, f.Surface.Scale)
+		err := a.setLabels([]app.BackendTextLabel{{Value: shown, X: x, Y: y, Width: max(width, input.Width), Height: input.Height, FontSize: input.FontSize, Weight: gfx.WeightRegular, Color: input.Color, Layer: input.Layer, Mono: input.Terminal, MonoFace: input.MonoFace, Clipped: true, Clip: gfx.Rect{X: clip.X, Y: clip.Y, Width: clip.Width, Height: clip.Height}}}, f.Surface.Scale)
 		extra := a.labels
 		a.labels = append(base, extra...)
 		if err != nil {
@@ -230,7 +243,7 @@ func (a *Adapter) renderEditor(f host.Frame) error {
 	return a.render(f)
 }
 
-var _ ui.TextEngine = (*textEngine)(nil)
+var _ gfx.TextEngine = (*textEngine)(nil)
 
 func (e *textEngine) SetFontFamily(family string) {
 	if e.family != family {
@@ -241,7 +254,7 @@ func (e *textEngine) SetFontFamily(family string) {
 }
 func (e *textEngine) FontGeneration() uint32 { return e.generation }
 
-var _ ui.FontFamilyAware = (*textEngine)(nil)
+var _ gfx.FontFamilyAware = (*textEngine)(nil)
 
 // Pointer selection is a native editor responsibility. The field/editor from
 // Viva still owns its value, undo and composition; the backend supplies shaped
@@ -273,7 +286,7 @@ func (a *Adapter) pointerEditor(p host.Pointer) (bool, error) {
 			value += "•"
 		}
 	}
-	offset := a.text.OffsetAt(value, i.FontSize, ui.WeightRegular, float32(p.X)-i.X+a.inputScroll)
+	offset := a.text.OffsetAt(value, i.FontSize, gfx.WeightRegular, float32(p.X)-i.X+a.inputScroll)
 	index := utf8.RuneCountInString(value[:offset])
 	if p.Action == host.PointerDown {
 		a.dragAnchor = index
@@ -309,3 +322,46 @@ func (a *Adapter) deleteNativeText(forward bool, count int) error {
 	}
 	return a.edit(app.BackendTextEvent{Kind: app.BackendTextInsert, Text: "", HasReplacement: true, Replacement: text.Range{Start: start, End: end}})
 }
+
+func (e *textEngine) WidthStyle(v string, size, weight float32, italic bool) float32 {
+	return e.lineStyle(v, size, weight, italic).width
+}
+func (e *textEngine) MonoCell(size float32, face gfx.MonoFace) gfx.MonoCellMetrics {
+	family := gfx.MonoFamilyName(face)
+	if family == "" {
+		family = "monospace"
+	}
+	if e.provider == nil {
+		return gfx.MonoCellMetrics{}
+	}
+	m, err := e.provider.Measure("M", typography.Style{Family: family, Size: float64(size), Weight: float64(gfx.WeightRegular)})
+	if err != nil {
+		e.err = err
+		return gfx.MonoCellMetrics{}
+	}
+	return gfx.MonoCellMetrics{Advance: float32(m.Width), Ascent: float32(m.Ascent), Descent: float32(m.Descent)}
+}
+
+var _ gfx.StyledTextEngine = (*textEngine)(nil)
+var _ gfx.MonoCellEngine = (*textEngine)(nil)
+
+func (e *textEngine) RasterizeText(value string, style gfx.TextStyle, scale float32, width, height int) (gfx.Bitmap, error) {
+	if e.provider == nil {
+		return gfx.Bitmap{}, gfx.ErrTextRasterizerUnavailable
+	}
+	if width <= 0 || height <= 0 || width > 16384 || height > 16384 || width*height > 16<<20 || scale <= 0 || math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) || style.Size <= 0 || math.IsNaN(float64(style.Size)) || math.IsInf(float64(style.Size), 0) {
+		return gfx.Bitmap{}, fmt.Errorf("viva: invalid text bitmap dimensions")
+	}
+	if value == "" {
+		return gfx.Bitmap{Pix: make([]byte, width*height*4), Width: width, Height: height, Stride: width * 4}, nil
+	}
+	a := Adapter{text: e}
+	label := app.BackendTextLabel{Value: value, Width: float32(width) / scale, Height: float32(height) / scale, FontSize: style.Size, Weight: style.Weight, Italic: style.Italic, Color: app.BackendColor{Red: float64(style.Color.Red), Green: float64(style.Color.Green), Blue: float64(style.Color.Blue), Alpha: float64(style.Color.Alpha)}}
+	pixels, err := a.rasterizeOffscreenLabel(label, scale, width, height)
+	if err != nil {
+		return gfx.Bitmap{}, err
+	}
+	return gfx.Bitmap{Pix: pixels, Width: width, Height: height, Stride: width * 4}, nil
+}
+
+var _ gfx.TextRasterizer = (*textEngine)(nil)

@@ -3,7 +3,7 @@ package viva
 import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 	"testing"
 )
 
@@ -22,7 +22,7 @@ func TestShortcutConsumesPressButPreservesRelease(t *testing.T) {
 				return app.BackendFrame{}, false, nil
 			}
 			shortcuts++
-			if e.Modifiers&ui.ModifierControl == 0 {
+			if e.Modifiers&gfx.ModifierControl == 0 {
 				t.Fatal("shortcut lost control modifier")
 			}
 			return app.BackendFrame{}, true, nil
@@ -43,7 +43,7 @@ func TestShortcutConsumesPressButPreservesRelease(t *testing.T) {
 }
 func TestNativeVerticalCaretUsesFrameworkLayout(t *testing.T) {
 	s := host.New(inputPlatform{})
-	var keys []ui.Key
+	var keys []gfx.Key
 	var commands []app.BackendTextCommand
 	a := &Adapter{session: s, config: &app.BackendConfig{OnKey: func(e app.BackendKeyEvent) (app.BackendFrame, error) {
 		keys = append(keys, e.Key)
@@ -57,7 +57,7 @@ func TestNativeVerticalCaretUsesFrameworkLayout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(keys) != 2 || keys[0] != ui.KeyUp || keys[1] != ui.KeyDown {
+	if len(keys) != 2 || keys[0] != gfx.KeyUp || keys[1] != gfx.KeyDown {
 		t.Fatalf("vertical movement=%+v", keys)
 	}
 	if len(commands) != 2 || commands[0] != app.BackendTextMoveLeft || commands[1] != app.BackendTextMoveRight {

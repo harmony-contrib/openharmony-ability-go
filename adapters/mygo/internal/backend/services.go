@@ -140,19 +140,12 @@ func (d dialogs) ShowSaveDialog(_ backend.Window, o *backend.SaveDialogOptions, 
 		done(value, e)
 	})
 }
-func (d dialogs) ShowMessageBox(_ backend.Window, o *backend.MessageBoxOptions, done func(backend.MessageBoxResult, error)) {
+func (d dialogs) ShowMessageBox(parent backend.Window, o *backend.MessageBoxOptions, done func(backend.MessageBoxResult, error)) {
 	_ = d.a.session.Post(func() {
 		s, e := d.a.system()
 		if e != nil {
 			done(backend.MessageBoxResult{}, e)
 			return
-		}
-		detail := o.Detail
-		if o.CheckboxLabel != "" {
-			if detail != "" {
-				detail += "\n"
-			}
-			detail += o.CheckboxLabel
 		}
 		level := uint32(0)
 		if o.Type == "warning" {
@@ -164,7 +157,21 @@ func (d dialogs) ShowMessageBox(_ backend.Window, o *backend.MessageBoxOptions, 
 		if len(buttons) == 0 {
 			buttons = []string{"OK"}
 		}
-		index, e := s.ShowPrompt(services.Prompt{Message: o.Message, Detail: detail, Level: level, Buttons: buttons, CancelIndex: o.CancelID})
+		prompt := services.Prompt{Message: o.Message, Detail: o.Detail, Level: level, Buttons: buttons, CancelIndex: o.CancelID}
+		if w, ok := parent.(*window); ok {
+			prompt.WindowID = w.id
+		}
+		if o.CheckboxLabel != "" {
+			native, ok := d.a.session.Platform().(services.PromptChoices)
+			if !ok {
+				done(backend.MessageBoxResult{}, backend.ErrUnsupported)
+				return
+			}
+			result, err := native.ShowPromptChoice(prompt, services.PromptChoice{Label: o.CheckboxLabel, Checked: o.CheckboxChecked})
+			done(backend.MessageBoxResult{Response: result.Index, CheckboxChecked: result.Checked}, err)
+			return
+		}
+		index, e := s.ShowPrompt(prompt)
 		done(backend.MessageBoxResult{Response: index}, e)
 	})
 }
@@ -257,7 +264,7 @@ func (t theme) FontRendering() backend.FontRendering { return backend.FontRender
 func (t theme) Preferences() backend.Preferences {
 	if e, ok := t.a.session.Platform().(services.Environment); ok {
 		c := e.Configuration()
-		return backend.Preferences{TextScale: c.TextScale, HighContrast: c.HighContrast || c.AccessibilityEnabled, ReduceMotion: c.ReduceMotion}
+		return backend.Preferences{TextScale: c.TextScale, HighContrast: c.HighContrast, ReduceMotion: c.ReduceMotion}
 	}
 	return backend.Preferences{}
 }
@@ -326,6 +333,28 @@ type power struct {
 
 func (a *Adapter) Power() backend.Power { return power{Power: a.Base.Power(), a: a} }
 func (p power) KeepAwake(display bool, reason string) func() {
+	if !display {
+		native, ok := p.a.session.Platform().(services.SleepPrevention)
+		if !ok {
+			p.a.serviceError = backend.ErrUnsupported
+			return func() {}
+		}
+		release, err := native.PreventSleep(reason)
+		if err != nil {
+			p.a.serviceError = err
+			return func() {}
+		}
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				_ = p.a.session.Post(func() {
+					if err := release(); err != nil {
+						p.a.serviceError = err
+					}
+				})
+			})
+		}
+	}
 	p.a.awake++
 	if p.a.awake == 1 {
 		p.a.queueWindow(services.WindowRequest{Action: services.WindowKeepAwake, On: true}, nil)
@@ -354,7 +383,15 @@ func (a *Adapter) ShowNotification(n *backend.Notification, done func(error)) {
 		if n.Subtitle != "" {
 			body = n.Subtitle + "\n" + body
 		}
-		done(s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body}))
+		sender := ""
+		if n.Sender != nil {
+			sender = n.Sender.Name
+		}
+		err := s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body, Silent: n.Silent, Group: n.Group, Image: append([]byte(nil), n.Image...), SenderName: sender})
+		done(err)
+		if err != nil {
+			return
+		}
 		if a.notifications == nil {
 			a.notifications = map[string]bool{}
 		}
@@ -372,6 +409,15 @@ func (a *Adapter) RemoveNotification(id string) {
 	})
 }
 func (a *Adapter) RemoveAllNotifications() {
+	if n, ok := a.session.Platform().(services.NotificationResponses); ok {
+		_ = a.session.Post(func() {
+			a.serviceError = n.DismissAllNotifications()
+			if a.serviceError == nil {
+				clear(a.notifications)
+			}
+		})
+		return
+	}
 	for id := range a.notifications {
 		a.RemoveNotification(id)
 	}
@@ -424,7 +470,7 @@ func (w *window) SetMovable(on bool) {
 }
 func (w *window) IsMovable() bool { return w.opts.Movable }
 func (w *window) SetIgnoreMouseEvents(on bool) {
-	w.queueWindow(services.WindowRequest{Action: services.WindowTouchable, On: !on}, nil)
+	w.queueWindow(services.WindowRequest{Action: services.WindowTouchable, On: !on}, func() { w.ignoresMouse = on })
 }
 func (w *window) SetBounds(bounds backend.Rect) {
 	s := w.currentSurface().Scale
@@ -529,3 +575,5 @@ func (s shell) Beep() {
 		s.a.serviceError = backend.ErrUnsupported
 	}
 }
+
+func (w *window) IgnoresMouseEvents() bool { return w.ignoresMouse }

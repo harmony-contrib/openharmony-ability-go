@@ -14,7 +14,7 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/testsupport"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 )
 
 func serviceAdapter() (*Adapter, *testsupport.Platform) {
@@ -29,7 +29,7 @@ func pump(t *testing.T, a *Adapter) {
 }
 func TestServiceDiscoveryAndPreferences(t *testing.T) {
 	a, p := serviceAdapter()
-	p.Config = host.Configuration{Known: true, Dark: true, Language: "zh-CN", AccessibilityEnabled: true, ReduceMotion: true}
+	p.Config = host.Configuration{Known: true, Dark: true, Language: "zh-CN", AccessibilityEnabled: true, HighContrast: true, ReduceMotion: true}
 	s := a.Services()
 	if s.OpenURL == nil || s.Appearance() == app.AppearanceUnknown || !s.HighContrast() || !s.ReduceMotion() || !reflect.DeepEqual(s.PreferredLanguages(), []string{"zh-CN"}) {
 		t.Fatal("system services were not exposed")
@@ -163,7 +163,7 @@ func TestInitialWindowOptionalSettings(t *testing.T) {
 func TestInitialWindowOptionsAndDrag(t *testing.T) {
 	a, p := serviceAdapter()
 	a.text = newTextEngine(offscreenFont{})
-	c := app.BackendConfig{Title: "hello", MinWidth: 120, MinHeight: 80, HasOrigin: true, Origin: ui.Point{X: 12, Y: 30}, WindowMode: app.BackendWindowCustomTitlebar, Icon: app.BackendWindowIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}}, PressAt: func(float32, float32) app.BackendPressKind { return app.BackendPressMove }}
+	c := app.BackendConfig{Title: "hello", MinWidth: 120, MinHeight: 80, HasOrigin: true, Origin: gfx.Point{X: 12, Y: 30}, WindowMode: app.BackendWindowCustomTitlebar, Icon: app.BackendWindowIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}}, PressAt: func(float32, float32) app.BackendPressKind { return app.BackendPressMove }}
 	if _, err := a.OpenWindow(c); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestOffscreenPremultipliedBGRAAndPlacement(t *testing.T) {
 	l.CellWidth = 1
 	l.Width = 3
 	l.Height = 3
-	l.Runs = []ui.TextRun{{Bytes: 1, Cells: 1, Color: ui.Color{Alpha: 1}}}
+	l.Runs = []gfx.TextRun{{Bytes: 1, Cells: 1, Color: gfx.Color{Alpha: 1}}}
 	if b, err = a.rasterizeOffscreenLabel(l, 1, 3, 3); err != nil || len(b) != 36 {
 		t.Fatal(len(b), err)
 	}
@@ -253,12 +253,12 @@ func TestWebHostPlacementCallbacksAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := v.(*webView).id
-	_, err = a.apply(app.BackendFrame{NativeViews: []app.BackendNativeView{{ID: 7, Bounds: ui.Rect{X: 2, Y: 4, Width: 80, Height: 40}}}}, nil)
+	_, err = a.apply(app.BackendFrame{NativeViews: []app.BackendNativeView{{ID: 7, Bounds: gfx.Rect{X: 2, Y: 4, Width: 80, Height: 40}}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := p.Web[id]; !s.Visible || s.Bounds.Width != 80 || s.Bounds.X != 2 {
-		t.Fatal(s)
+	if s := p.Web[id]; !s.Visible || p.Viewport.Frame.Width != 80 || p.Viewport.Frame.X != 2 {
+		t.Fatal(s, p.Viewport)
 	}
 	p.WebCallbacks[id].PageBegin("a")
 	p.WebCallbacks[id].PageEnd("a")
@@ -336,7 +336,7 @@ func (d *holeDevice) DrawGLES(p []gpu.Primitive) error {
 func (d *holeDevice) ClearRegionGLES(r gpu.Rect) error { d.order = append(d.order, "hole"); return nil }
 func TestNativeViewsRespectCompositingLayers(t *testing.T) {
 	d := &holeDevice{}
-	a := &Adapter{device: d, rectangles: []app.BackendRectangle{{Layer: 3}, {Layer: 1}}, nativeViews: []app.BackendNativeView{{ID: 1, Layer: 2, Bounds: ui.Rect{Width: 20, Height: 10}}}, webViews: map[uint32]*webView{1: {}}}
+	a := &Adapter{device: d, rectangles: []app.BackendRectangle{{Layer: 3}, {Layer: 1}}, nativeViews: []app.BackendNativeView{{ID: 1, Layer: 2, Bounds: gfx.Rect{Width: 20, Height: 10}}}, webViews: map[uint32]*webView{1: {}}}
 	if err := a.render(host.Frame{}); err != nil {
 		t.Fatal(err)
 	}
@@ -453,10 +453,10 @@ func TestSecretsSoundClipboardAndWatchers(t *testing.T) {
 
 func TestFileDropAndAccessibilityLifecycle(t *testing.T) {
 	a, p := serviceAdapter()
-	first, second := ui.IDFromBits(1<<63|13), ui.IDFromBits(1<<62|14)
+	first, second := gfx.IDFromBits(1<<63|13), gfx.IDFromBits(1<<62|14)
 	nodes := []app.BackendAccessibilityNode{
 		{ID: first, Role: app.BackendA11yRoleButton, Label: "Run", Width: 100, Height: 40, Focusable: true},
-		{ID: second, Role: app.BackendA11yRoleText, Label: "Ready", X: 10, Y: 45, Width: 50, Height: 20, Live: ui.LiveAssertive},
+		{ID: second, Role: app.BackendA11yRoleText, Label: "Ready", X: 10, Y: 45, Width: 50, Height: 20, Live: gfx.LiveAssertive},
 	}
 	var drops []app.BackendFileDropEvent
 	var actions []app.BackendAccessibilityRequest

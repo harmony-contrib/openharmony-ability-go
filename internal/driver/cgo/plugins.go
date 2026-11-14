@@ -19,6 +19,8 @@ import (
 )
 
 type pluginResult struct {
+	checked  bool
+	cookies  []services.WebViewCookie
 	codes    []int32
 	number   float64
 	value    int
@@ -275,7 +277,17 @@ func (p *Platform) ChooseFiles(options services.FileDialog) ([]string, error) {
 	}
 	native := C.OHAbility_FileDialogOptions{dialog_type: kind, allow_many: C.bool(options.Multiple), has_default_location: C.bool(options.DefaultLocation != ""), default_location: location, has_suggested_name: C.bool(options.SuggestedName != ""), suggested_name: suggested, filters: C.OHAbility_FileDialogFilterList{data: (*C.OHAbility_FileDialogFilter)(memory), length: C.size_t(len(filters))}}
 	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_files(t, &native) })
-	return r.files, err
+	if err != nil {
+		return nil, err
+	}
+	for i, uri := range r.files {
+		path, err := nativeFilePath(uri)
+		if err != nil {
+			return nil, err
+		}
+		r.files[i] = path
+	}
+	return r.files, nil
 }
 func (p *Platform) ShowPrompt(options services.Prompt) (int, error) {
 	message, e := cstring(options.Message)
@@ -296,50 +308,42 @@ func (p *Platform) ShowPrompt(options services.Prompt) (int, error) {
 	if options.CancelIndex >= len(options.Buttons) {
 		return -1, fmt.Errorf("ability plugin: invalid cancel index")
 	}
-	native := C.OHAbility_WindowPromptRequest{message: message, has_detail: C.bool(options.Detail != ""), detail: detail, level: C.uint32_t(options.Level), buttons: buttons, has_cancel_index: C.bool(options.CancelIndex >= 0), cancel_index: C.uint32_t(max(0, options.CancelIndex))}
+	native := C.OHAbility_WindowPromptRequest{window_id: C.int64_t(options.WindowID), message: message, has_detail: C.bool(options.Detail != ""), detail: detail, buttons: buttons, has_cancel_index: C.bool(options.CancelIndex >= 0), cancel_index: C.uint32_t(max(0, options.CancelIndex))}
 	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_prompt(t, &native) })
 	return r.value, err
 }
 func (p *Platform) ShowNotification(options services.Notification) error {
-	tag, e := cstring(options.Tag)
-	if e != nil {
-		return e
+	if len(options.Actions) > 3 || len(options.Image) > 16<<20 {
+		return fmt.Errorf("ability: notification limits exceeded")
 	}
-	defer C.free(unsafe.Pointer(tag))
-	title, e := cstring(options.Title)
-	if e != nil {
-		return e
+	a := &cArena{}
+	defer a.free()
+	memory := a.alloc(len(options.Actions), unsafe.Sizeof(C.OHAbility_NotificationAction{}))
+	if a.err != nil {
+		return a.err
 	}
-	defer C.free(unsafe.Pointer(title))
-	body, e := cstring(options.Body)
-	if e != nil {
-		return e
-	}
-	defer C.free(unsafe.Pointer(body))
-	if len(options.Actions) > 32 {
-		return fmt.Errorf("ability plugin: too many notification actions")
-	}
-	memory := C.calloc(C.size_t(max(1, len(options.Actions))), C.size_t(unsafe.Sizeof(C.OHAbility_NotificationAction{})))
-	if memory == nil {
-		return fmt.Errorf("ability plugin: allocation failed")
-	}
-	defer C.free(memory)
 	actions := unsafe.Slice((*C.OHAbility_NotificationAction)(memory), len(options.Actions))
-	for i, a := range options.Actions {
-		id, e := cstring(a.ID)
-		if e != nil {
-			return e
-		}
-		defer C.free(unsafe.Pointer(id))
-		label, e := cstring(a.Label)
-		if e != nil {
-			return e
-		}
-		defer C.free(unsafe.Pointer(label))
-		actions[i] = C.OHAbility_NotificationAction{id: id, label: label}
+	for i, item := range options.Actions {
+		actions[i] = C.OHAbility_NotificationAction{id: a.str(item.ID), label: a.str(item.Label)}
 	}
-	native := C.OHAbility_ShowNotificationRequest{tag: tag, title: title, body: body, actions: C.OHAbility_NotificationActionList{data: (*C.OHAbility_NotificationAction)(memory), length: C.size_t(len(actions))}}
+	native := C.OHAbility_ShowNotificationOptionsRequest{tag: a.str(options.Tag), title: a.str(options.Title), body: a.str(options.Body), actions: C.OHAbility_NotificationActionList{data: (*C.OHAbility_NotificationAction)(memory), length: C.size_t(len(actions))}, silent: C.bool(options.Silent), group: a.str(options.Group), image: a.bytes(options.Image), sender_name: a.str(options.SenderName)}
+	if a.err != nil {
+		return a.err
+	}
 	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification(t, &native, nil) })
+}
+func (p *Platform) ParseNotificationResponse(uri string) (string, bool, error) {
+	a := &cArena{}
+	defer a.free()
+	request := C.OHAbility_NotificationResponseRequest{uri: a.str(uri)}
+	if a.err != nil {
+		return "", false, a.err
+	}
+	result, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification_response(t, &request) })
+	return result.text, result.value != 0, err
+}
+func (p *Platform) DismissAllNotifications() error {
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification_clear(t) })
 }
 func (p *Platform) DismissNotification(value string) error {
 	tag, e := cstring(value)
@@ -430,3 +434,26 @@ func (p *Platform) SubWindowSurface(windowID int) (host.Surface, bool) {
 }
 
 var _ services.MultiWindow = (*Platform)(nil)
+
+//export GoAbilityPluginPromptChoice
+func GoAbilityPluginPromptChoice(token C.uint64_t, status, index C.int, checked C.bool, errorText *C.char) {
+	finishPlugin(uint64(token), pluginResult{value: int(index), checked: bool(checked), err: pluginError(int(status), C.GoString(errorText))})
+}
+func (p *Platform) ShowPromptChoice(options services.Prompt, choice services.PromptChoice) (services.PromptChoiceResult, error) {
+	if choice.Label == "" || options.CancelIndex >= len(options.Buttons) || options.WindowID < 0 {
+		return services.PromptChoiceResult{}, fmt.Errorf("ability: invalid prompt choice")
+	}
+	a := new(cArena)
+	defer a.free()
+	buttons, free, err := cstrings(options.Buttons)
+	if err != nil {
+		return services.PromptChoiceResult{}, err
+	}
+	defer free()
+	request := C.OHAbility_WindowPromptChoiceRequest{window_id: C.int64_t(options.WindowID), message: a.str(options.Message), has_detail: C.bool(options.Detail != ""), detail: a.str(options.Detail), buttons: buttons, has_cancel_index: C.bool(options.CancelIndex >= 0), cancel_index: C.uint32_t(max(0, options.CancelIndex)), checkbox_label: a.str(choice.Label), checkbox_checked: C.bool(choice.Checked)}
+	if a.err != nil {
+		return services.PromptChoiceResult{}, a.err
+	}
+	result, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_prompt_choice(t, &request) })
+	return services.PromptChoiceResult{Index: result.value, Checked: result.checked}, err
+}

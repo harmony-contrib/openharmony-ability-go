@@ -2,6 +2,10 @@
   "module": {
     "name": "entry",
     "type": "entry",
+    "requestPermissions": [
+      { "name": "ohos.permission.RUNNING_LOCK" },
+      { "name": "ohos.permission.GET_NETWORK_INFO" }
+    ],
     "description": "$string:module_desc",
     "mainElement": "EntryAbility",
     "deviceTypes": [

@@ -43,6 +43,7 @@ type Adapter struct {
 	fonts         *fontProvider
 	handler       backend.AppHandler
 	stopped       func()
+	proxyRelease  func()
 	windows       []*window
 	nextWindow    int
 	mainAllocated bool
@@ -472,6 +473,10 @@ func (a *Adapter) Close(s *host.Session) {
 		return
 	}
 	a.closed = true
+	if a.proxyRelease != nil {
+		a.proxyRelease()
+		a.proxyRelease = nil
+	}
 	if n, ok := a.session.Platform().(services.DeepLink); ok {
 		n.WatchOpenURL(nil)
 	}
@@ -517,6 +522,7 @@ func (a *Adapter) Diagnostics() string {
 }
 
 type window struct {
+	ignoresMouse        bool
 	mods                backend.Modifiers
 	handle              uintptr
 	id                  int

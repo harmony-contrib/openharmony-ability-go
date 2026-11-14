@@ -4,7 +4,7 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 	"image"
 	"image/color"
 	"testing"
@@ -30,7 +30,7 @@ func TestGridPlacesAndCachesStyledRuns(t *testing.T) {
 	p := new(gridProvider)
 	d := new(pictureDevice)
 	a := &Adapter{device: d, text: newTextEngine(p)}
-	l := app.BackendTextLabel{Value: "AB中", Width: 40, Height: 20, FontSize: 10, Weight: 400, Mono: true, CellWidth: 10, Runs: []ui.TextRun{{Bytes: 2, Cells: 2, Color: ui.RGB(255, 0, 0)}, {Column: 2, Bytes: 3, Cells: 2, Color: ui.RGB(0, 255, 0), Weight: 700, Italic: true, Underline: true}}}
+	l := app.BackendTextLabel{Value: "AB中", Width: 40, Height: 20, FontSize: 10, Weight: 400, Mono: true, CellWidth: 10, Runs: []gfx.TextRun{{Bytes: 2, Cells: 2, Color: gfx.RGB(255, 0, 0)}, {Column: 2, Bytes: 3, Cells: 2, Color: gfx.RGB(0, 255, 0), Weight: 700, Italic: true, Underline: true}}}
 	if err := a.setLabels([]app.BackendTextLabel{l}, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestGridPlacesAndCachesStyledRuns(t *testing.T) {
 	if len(p.styles) != 3 || d.uploads != 1 || d.bounds.X != 100 || d.bounds.Width != 40 {
 		t.Fatal("grid movement rebuilt glyphs", len(p.styles), d)
 	}
-	l.Runs[1].Color = ui.RGB(0, 0, 255)
+	l.Runs[1].Color = gfx.RGB(0, 0, 255)
 	if err := a.setLabels([]app.BackendTextLabel{l}, 1); err != nil {
 		t.Fatal(err)
 	}

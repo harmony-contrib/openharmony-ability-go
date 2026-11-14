@@ -184,3 +184,6 @@ func (s *statusItem) Remove() {
 	}
 	_ = s.a.session.Post(func() { s.a.serviceError = s.native.RemoveStatusItem(s.id); delete(s.a.statusItems, s.id) })
 }
+
+// The platform has no taskbar progress API; keep the failure visible in diagnostics.
+func (a *Adapter) SetProgress(fraction float32) {} // No platform taskbar progress surface.

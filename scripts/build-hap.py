@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -14,7 +15,37 @@ def run(args,env=None):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--target');args=parser.parse_args()
     studio=Path(os.environ.get('DEVECO_STUDIO_HOME',str(Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents')))
+    ability=Path(os.environ.get('ABILITY_ARKTS_ROOT',str(ROOT.parent/'openharmony-ability'))).resolve()
+    if not (ability/'native_ability/oh-package.json5').is_file():raise SystemExit('ABILITY_ARKTS_ROOT must point to the Ability ArkTS repository')
+    # Hvigor rejects a module reached through a symlink. Stage a source snapshot;
+    # generated BuildProfile/build files then cannot modify the source checkout.
+    stage=ROOT/'examples/hap/ability'
+    marker=stage/'.ability-go-staging'
+    if stage.is_symlink():stage.unlink()
+    if stage.exists():
+        if not marker.is_file():raise SystemExit('Refusing to replace unmanaged examples/hap/ability')
+    stage.mkdir(exist_ok=True);marker.write_text(str(ability)+'\n')
+    ignore=shutil.ignore_patterns('build','oh_modules','node_modules','.hvigor','.git','BuildProfile.ets','oh-package-lock.json5')
+    inventory=stage/'.ability-go-source-files.json'
+    previous=set(json.loads(inventory.read_text())) if inventory.is_file() else set()
+    copied=set()
+    def copy_source(src,dst):
+        target=Path(dst);copied.add(str(target.relative_to(stage)))
+        if not target.is_file() or Path(src).read_bytes()!=target.read_bytes():shutil.copy2(src,dst)
+        return dst
+    for name in ('native_ability','plugins'):
+        shutil.copytree(ability/name,stage/name,ignore=ignore,dirs_exist_ok=True,copy_function=copy_source)
+    for name in previous-copied:
+        path=stage/name
+        if path.is_file():path.unlink()
+    inventory.write_text(json.dumps(sorted(copied))+'\n')
+    source=hashlib.sha256()
+    for name in sorted(copied):
+        source.update(name.encode()+b'\0'+(stage/name).read_bytes()+b'\0')
     env=os.environ.copy();env.update(JAVA_HOME=str(studio/'jbr/Contents/Home'),DEVECO_SDK_HOME=str(studio/'sdk'))
+    # Ability packages use workspace: dependencies, resolved by ohpm-rs.
+    p=run([os.environ.get('OHPM_RS','ohpm-rs'),'install','--all'],env)
+    if p.returncode:print(p.stdout[-12000:]);raise SystemExit(p.returncode)
     p=run([studio/'tools/hvigor/bin/hvigorw','assembleHap','--mode','module','-p','product=default','-p','module=entry@default','-p','buildMode=debug','--no-daemon'],env)
     log=ROOT/'build/logs/hap.log';log.parent.mkdir(parents=True,exist_ok=True);log.write_text(p.stdout)
     if p.returncode:print(p.stdout[-12000:]);raise SystemExit(p.returncode)
@@ -24,7 +55,8 @@ def main():
     for path in (ROOT/'build').glob('*/*/build.json'):
         record=json.loads(path.read_text())
         if record.get('librarySha256') in native.values():builds.append(record)
-    record={'hap':str(hap),'hapSha256':hashlib.sha256(hap.read_bytes()).hexdigest(),'nativeLibraries':native,'nativeBuilds':builds,'target':args.target,'sdk':str(studio)}
+    record={'hap':str(hap),'hapSha256':hashlib.sha256(hap.read_bytes()).hexdigest(),'nativeLibraries':native,'nativeBuilds':builds,'target':args.target,'sdk':str(studio),'abilityArkTS':{'path':str(ability),'commit':subprocess.check_output(['git','-C',str(ability),'rev-parse','HEAD'],text=True).strip(),'dirty':bool(subprocess.check_output(['git','-C',str(ability),'status','--porcelain'],text=True).strip())}}
+    record['abilityArkTS']['sourceSha256']=source.hexdigest()
     manifest=ROOT/'build/last-hap.json';manifest.write_text(json.dumps(record,indent=2)+'\n')
     print('HAP build passed: '+str(hap));print('sha256='+record['hapSha256']);print('Build log: '+str(log))
     if args.target:

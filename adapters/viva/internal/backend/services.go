@@ -6,7 +6,7 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 	filter "golang.org/x/image/draw"
 	"image"
 	"image/draw"
@@ -90,7 +90,7 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 	result.HighContrast = func() bool {
 		if n, ok := a.session.Platform().(services.Environment); ok {
 			c := n.Configuration()
-			return c.HighContrast || c.AccessibilityEnabled
+			return c.HighContrast
 		}
 		return false
 	}
@@ -140,6 +140,7 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 		return out
 	}
 	result.OpenURL = system.OpenURL
+	result.RevealPath = system.RevealFile
 	result.SchemeHandlerAvailable = system.CheckURLScheme
 	result.OpenFiles = func(o app.OpenFileOptions) ([]string, error) {
 		paths, err := system.ChooseFiles(services.FileDialog{Kind: "open-file", Multiple: o.AllowMultiple, Filters: filters(o.Filters)})
@@ -197,7 +198,7 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 		})
 	}
 
-	result.SetCursorImage = func(v *ui.CursorImage) error {
+	result.SetCursorImage = func(v *gfx.CursorImage) error {
 		if v == nil {
 			return fmt.Errorf("viva: nil cursor image")
 		}

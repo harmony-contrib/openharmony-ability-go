@@ -52,6 +52,7 @@ func Register(name string, entry func() error, opts ...Option) {
 		if err = core.UseBackend(registeredBackend{b}); err != nil {
 			return nil, err
 		}
+		b.InstallSystemProxy()
 		if err = entry(); err != nil {
 			b.Close(s)
 			return nil, err

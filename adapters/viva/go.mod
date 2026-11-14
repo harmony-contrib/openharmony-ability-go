@@ -10,7 +10,7 @@ require (
 
 require (
 	github.com/ebitengine/purego v0.11.1 // indirect
-	golang.org/x/text v0.42.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )
 
 replace github.com/harmony-contrib/openharmony-ability-go => ../..

@@ -40,67 +40,67 @@
     },
     {
       "name": "native_ability",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/native_ability"
+      "srcPath": "./ability/native_ability"
     },
     {
       "name": "plugin_window",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/window"
+      "srcPath": "./ability/plugins/window"
     },
     {
       "name": "plugin_files",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/files"
+      "srcPath": "./ability/plugins/files"
     },
     {
       "name": "plugin_url",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/url"
+      "srcPath": "./ability/plugins/url"
     },
     {
       "name": "plugin_notification",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/notification"
+      "srcPath": "./ability/plugins/notification"
     },
     {
       "name": "plugin_system_state",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/system-state"
+      "srcPath": "./ability/plugins/system-state"
     },
     {
       "name": "plugin_app_control",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/app-control"
+      "srcPath": "./ability/plugins/app-control"
     },
     {
       "name": "plugin_accessibility",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/accessibility"
+      "srcPath": "./ability/plugins/accessibility"
     },
     {
       "name": "plugin_autostart",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/autostart"
+      "srcPath": "./ability/plugins/autostart"
     },
     {
       "name": "plugin_deep_link",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/deep-link"
+      "srcPath": "./ability/plugins/deep-link"
     },
     {
       "name": "plugin_global_shortcut",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/global-shortcut"
+      "srcPath": "./ability/plugins/global-shortcut"
     },
     {
       "name": "plugin_menu",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/menu"
+      "srcPath": "./ability/plugins/menu"
     },
     {
       "name": "plugin_statusbar",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/statusbar"
+      "srcPath": "./ability/plugins/statusbar"
     },
     {
       "name": "plugin_webview",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/webview"
+      "srcPath": "./ability/plugins/webview"
     },
     {
       "name": "plugin_permission",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/permission"
+      "srcPath": "./ability/plugins/permission"
     },
     {
       "name": "plugin_process",
-      "srcPath": "../../../../ohos-rs/openharmony-activity/plugins/process"
+      "srcPath": "./ability/plugins/process"
     }
   ]
 }

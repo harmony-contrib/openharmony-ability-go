@@ -57,6 +57,20 @@ static void window_done(int s, const OHAbility_WindowAcknowledgement *r,
                         const char *e, void *u) {
   result((uintptr_t)u, s, r && r->accepted, NULL, e);
 }
+static void sleep_acquired(int s, const OHAbility_PreventSleepResponse *r, const char *e, void *u) {
+  result((uintptr_t)u, s, r && r->id && r->id[0], r ? r->id : NULL, e);
+}
+static void sleep_released(int s, const OHAbility_ReleaseSleepResponse *r, const char *e, void *u) {
+  result((uintptr_t)u, s, r && r->accepted, NULL, e);
+}
+int og_plugin_prevent_sleep(uint64_t token, const char *reason) {
+  OHAbility_PreventSleepRequest request = {.reason = reason};
+  return OHAbility_SystemState_PreventSleep(&request, NULL, sleep_acquired, (void *)(uintptr_t)token);
+}
+int og_plugin_release_sleep(uint64_t token, const char *id) {
+  OHAbility_ReleaseSleepRequest request = {.id = id};
+  return OHAbility_SystemState_ReleaseSleep(&request, NULL, sleep_released, (void *)(uintptr_t)token);
+}
 static void window_state(int s, const OHAbility_WindowStateResponse *r,
                          const char *e, void *u) {
   result((uintptr_t)u, s, r && r->value, NULL, e);
@@ -320,10 +334,10 @@ int og_plugin_prompt(uint64_t token, const OHAbility_WindowPromptRequest *r) {
                                      (void *)(uintptr_t)token);
 }
 int og_plugin_notification(uint64_t token,
-                           const OHAbility_ShowNotificationRequest *r,
+                           const OHAbility_ShowNotificationOptionsRequest *r,
                            const char *tag) {
   if (r)
-    return OHAbility_Notification_Show(r, NULL, notification_done,
+    return OHAbility_Notification_ShowWithOptions(r, NULL, notification_done,
                                        (void *)(uintptr_t)token);
   OHAbility_DismissNotificationRequest d = {.tag = tag};
   return OHAbility_Notification_Dismiss(&d, NULL, notification_done,
@@ -352,4 +366,23 @@ int og_plugin_window_icon(uint64_t token, const unsigned char *rgba, size_t len,
       .window_id = 0, .rgba = {rgba, len}, .size = size};
   return OHAbility_Window_SetWindowIcon(&r, NULL, window_done,
                                         (void *)(uintptr_t)token);
+}
+
+extern void GoAbilityPluginPromptChoice(uint64_t, int, int, bool, char *);
+static void prompt_choice_done(int status, const OHAbility_WindowPromptChoiceResponse *r, const char *error, void *u) {
+ GoAbilityPluginPromptChoice((uintptr_t)u,status,r?(int)r->index:-1,r&&r->checked,(char *)error);
+}
+int og_plugin_prompt_choice(uint64_t token, const OHAbility_WindowPromptChoiceRequest *r) {
+ return OHAbility_Window_ShowPromptChoice(r,NULL,prompt_choice_done,(void *)(uintptr_t)token);
+}
+
+static void notification_response_done(int status, const OHAbility_NotificationResponse *r, const char *error, void *context) {
+  result((uintptr_t)context, status, r && r->matched, r ? r->tag : NULL, error);
+}
+int og_plugin_notification_response(uint64_t token, const OHAbility_NotificationResponseRequest *request) {
+  return OHAbility_Notification_ParseResponse(request, NULL, notification_response_done, (void *)(uintptr_t)token);
+}
+int og_plugin_notification_clear(uint64_t token) {
+  OHAbility_NotificationEmptyRequest request = {0};
+  return OHAbility_Notification_DismissAll(&request, NULL, notification_done, (void *)(uintptr_t)token);
 }

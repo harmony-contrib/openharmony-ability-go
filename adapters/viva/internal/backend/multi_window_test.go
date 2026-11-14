@@ -10,7 +10,7 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/testsupport"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/gfx"
 )
 
 type multiPlatform struct {
@@ -105,7 +105,7 @@ func TestSubWindowCreationImmediateAndDeferred(t *testing.T) {
 			actions := new(app.BackendWindowActions)
 			ready := 0
 			web := &app.BackendWebHost{Ready: func() { ready++ }}
-			sub := addWindow(t, a, app.BackendConfig{Title: "Sub", Width: 240, Height: 160, MinWidth: 80, HasOrigin: true, Origin: ui.Point{X: 20, Y: 30}, Actions: actions, Web: web})
+			sub := addWindow(t, a, app.BackendConfig{Title: "Sub", Width: 240, Height: 160, MinWidth: 80, HasOrigin: true, Origin: gfx.Point{X: 20, Y: 30}, Actions: actions, Web: web})
 			if deferred {
 				if sub.id >= 0 || len(p.configs) != 0 {
 					t.Fatal("created before main surface")
@@ -193,7 +193,7 @@ func TestMultiWindowEventRouting(t *testing.T) {
 			OnKey:         func(app.BackendKeyEvent) (app.BackendFrame, error) { events["key"]++; return app.BackendFrame{}, nil },
 			OnFocusLost:   func() (app.BackendFrame, error) { events["blur"]++; return app.BackendFrame{}, nil },
 			OnResize:      func(app.BackendSize) (app.BackendFrame, error) { events["resize"]++; return app.BackendFrame{}, nil },
-			OnFrameChange: func(ui.Rect) { events["move"]++ },
+			OnFrameChange: func(gfx.Rect) { events["move"]++ },
 			OnFileDrop: func(app.BackendFileDropEvent) (app.BackendFrame, bool, error) {
 				events["drag"]++
 				return app.BackendFrame{}, true, nil
@@ -202,7 +202,7 @@ func TestMultiWindowEventRouting(t *testing.T) {
 				events["text"]++
 				return app.BackendTextState{Value: "abc"}, nil
 			}},
-			Accessibility: []app.BackendAccessibilityNode{{ID: ui.IDFromBits(1), Role: app.BackendA11yRoleButton}},
+			Accessibility: []app.BackendAccessibilityNode{{ID: gfx.IDFromBits(1), Role: app.BackendA11yRoleButton}},
 			OnAccessibility: func(app.BackendAccessibilityRequest, func(app.BackendFrame) error) (bool, error) {
 				events["access"]++
 				return true, nil
