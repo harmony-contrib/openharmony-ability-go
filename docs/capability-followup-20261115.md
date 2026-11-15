@@ -119,3 +119,38 @@ HDR 保真输出、解码纹理直接采样、完整焦点边界及上文列出�
 本阶段没有启动新的 HAP 打包／安装轮次，之前代表包的签名阻塞保持单独记录。
 直接纹理视图已具备，但 MyGo 渲染器尚未使用 external sampler；应用仍走 SDR GPU 转换路径。
 因此**解码纹理直接渲染与 HDR 保真输出仍未完成**。MyGo／Viva 框架仓库未改动。
+
+## 追加补齐：MyGo 解码纹理直接渲染
+
+本阶段记录见 [直接渲染验证](validation-direct-video-20261115.json)，日志和原生库保留在
+`build/direct-video-20261115/`。上节“渲染器尚未使用 external sampler”的源码状态由本节更新。
+
+- MyGo custom GLES 增加可选 `UseVideoSampler`，普通视频绘制直接读取解码纹理，不创建
+  中间 RGBA 纹理。方向、裁剪、范围、PQ／HLG 到 SDR、透明度处理都在采样路径内完成。
+- 渲染器先转换并预乘每个像素，再插值，避免半透明边缘偏色。模糊和自定义着色器的
+  sampler2D 输入按需转换；同一轮渲染重复使用同一帧不会重复导入。正常和错误返回前
+  都释放 owned lease，等待 GPU 读取完成。关闭播放器后，已导入帧仍可完成绘制／转换。
+- Ability Go 注册 importer，并将 RGB 采样帧标记为非 NV12，修复误跳过视频模糊。
+- Ability C 修复 GLES 3 的 sampler 状态查询、SDR limited-range 归一化及 external sampler
+  精度。宿主 GLES 执行发现了这些问题及透明边缘差异，首次失败和修复后的结果均保留。
+
+验证：MyGo macOS／Linux／Windows build+vet、production／wasm vet、custom backend／GPU／
+scene／audio 测试通过；适配器 race 测试通过。ANGLE 场景对照覆盖 12 种方向、透明度、
+裁剪、像素化、模糊、普通图片／自定义 shader 混合、canvas、局部重绘、绘制错误释放及
+PQ／HLG／limited-range，共 52 次导入／释放和 24 次按需转换。ANGLE 使用 sampler2D
+替身，**不证明 OHOS EGLImage／解码器 allocator 或 external sampler 的设备行为**。
+
+默认应用体积保持不变：macOS counter-native 9,970,226、hello 9,765,058 bytes；Linux
+counter-native 10,137,863、hello 9,789,703 bytes。Linux native 的 dumpdep 变化来自原上传
+函数拆分及方法名称元数据，未引入 external sampler 实现；其他三项依赖边均无变化。
+
+C ASAN／UBSAN、三架构 SDK 语法检查通过；arm64 integration 原生编译／链接通过，
+原生库 SHA-256 为 `564d04d8979718137afa5a754d8b6cb2a2ceee57252de9c1967dda86dd5f3da0`。
+没有另起 HAP 打包轮次；之前签名失败的代表包仍不是运行通过证据。
+**直接渲染源码已接通；真机验收、HDR 保真输出和其他未完成项目继续保留。**
+
+高对比度的边界另作澄清：系统本身有该设置，但官方
+[`accessibility.config.highContrastText.get`](https://github.com/openharmony/docs/blob/master/en/application-dev/reference/apis-accessibility-kit/js-apis-accessibility-config-sys.md)
+属于系统 API，非系统应用调用会返回 202。API 26 公开 Drawing 接口支持设置／跟随系统
+的文字高对比度渲染模式，不能据此直接读取系统偏好。目前普通应用适配器的高对比度
+偏好仍未读出，不能把默认 false 当作已查询的系统状态，也不能说系统没有该能力。

@@ -3,6 +3,7 @@
 package mygo
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,7 +41,8 @@ func (a *Adapter) InstallVideo() {
 		a.videos = &videoGroup{native: native, players: map[*videoEngine]bool{}}
 		releaseFactory := media.UseFactory(a.videos.open)
 		releaseUpload := gles.UseVideoUpload(a.videos.upload)
-		a.videoRelease = func() { releaseFactory(); releaseUpload() }
+		releaseSampler := gles.UseVideoSampler(a.videos.sample)
+		a.videoRelease = func() { releaseFactory(); releaseUpload(); releaseSampler() }
 	}
 }
 func (g *videoGroup) open(source media.Source) (media.Engine, error) {
@@ -99,7 +101,9 @@ func (v *videoEngine) Frame(time.Time) (media.Picture, bool, bool) {
 		}
 		v.group.frames[v.frameToken] = f.Native
 		v.group.mu.Unlock()
-		picture.Surface = &scene.Surface{Native: v.frameToken, NativeID: uint64(v.frameToken)}
+		// The importer samples RGB, not separate NV12 planes. Mark the
+		// surface accordingly so the scene builder also permits image blur.
+		picture.Surface = &scene.Surface{Format: scene.SurfaceBGRA, Native: v.frameToken, NativeID: uint64(v.frameToken)}
 		picture.RGBA = f.Native.CopyRGBA
 	} else {
 		picture.RGBA = func(dst []byte) []byte {
@@ -127,6 +131,46 @@ func (g *videoGroup) upload(token uintptr, texture uint32) bool {
 	}
 	defer frame.Release()
 	return frame.UploadGL(texture)
+}
+
+func (g *videoGroup) sample(token uintptr) *gles.VideoTexture {
+	g.mu.Lock()
+	frame := g.frames[token]
+	if frame != nil {
+		frame = frame.Retain()
+	}
+	g.mu.Unlock()
+	if frame == nil {
+		return nil
+	}
+	importer, ok := frame.(services.VideoGLImporter)
+	if !ok {
+		frame.Release()
+		return nil
+	}
+	view, err := importer.ImportGL()
+	if err != nil {
+		frame.Release()
+		return nil
+	}
+	info := view.Info()
+	if info.Target != 0x8D65 {
+		_ = view.Release()
+		frame.Release()
+		return nil
+	}
+	return &gles.VideoTexture{Texture: info.Texture, Width: info.Width, Height: info.Height,
+		Rotation: info.Rotation, Flip: info.Flip, Transfer: info.Transfer, Gamut: info.Gamut,
+		CropX: info.CropX, CropY: info.CropY, RangeOffset: info.RangeOffset, RangeScale: info.RangeScale,
+		Copy2D: frame.UploadGL,
+		Release: func() error {
+			err := view.Release()
+			if !errors.Is(err, host.ErrSurfaceLost) {
+				frame.Release()
+			}
+			return err
+		},
+	}
 }
 
 func (v *videoEngine) releaseFrame() {

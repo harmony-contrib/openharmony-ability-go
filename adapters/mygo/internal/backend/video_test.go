@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/backend/media"
+	"github.com/egoist/mygo/backend/scene"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 )
@@ -130,6 +131,70 @@ type leasedVideo struct {
 	native *videoLease
 }
 
+type importVideoLease struct {
+	*videoLease
+	fail  error
+	views *atomic.Int32
+}
+
+func (v *importVideoLease) Retain() services.VideoNativeFrame {
+	return &importVideoLease{videoLease: v.videoLease.Retain().(*videoLease), fail: v.fail, views: v.views}
+}
+func (v *importVideoLease) ImportGL() (services.VideoGLFrame, error) {
+	if v.fail != nil {
+		return nil, v.fail
+	}
+	v.views.Add(1)
+	return &importedVideoView{views: v.views}, nil
+}
+
+type importedVideoView struct {
+	views    *atomic.Int32
+	released bool
+}
+
+func (*importedVideoView) Info() services.VideoGLFrameInfo {
+	return services.VideoGLFrameInfo{Texture: 13, Target: 0x8D65, Width: 2, Height: 1, CropX: 1, CropY: 1, RangeScale: 1, Transfer: 1, Gamut: 1}
+}
+func (v *importedVideoView) Release() error {
+	if v.released {
+		panic("double view release")
+	}
+	v.released = true
+	v.views.Add(-1)
+	return nil
+}
+
+func TestVideoSamplerRetainsFrameAcrossEngineRetirement(t *testing.T) {
+	refs, uploads, copies, views := new(atomic.Int32), new(atomic.Int32), new(atomic.Int32), new(atomic.Int32)
+	refs.Store(1)
+	source := &importVideoLease{videoLease: &videoLease{refs: refs, uploads: uploads, copies: copies}, views: views}
+	g := &videoGroup{frames: map[uintptr]services.VideoNativeFrame{42: source}}
+	view := g.sample(42)
+	if view == nil || view.Texture != 13 || view.Transfer != 1 || view.Gamut != 1 || refs.Load() != 2 || views.Load() != 1 || copies.Load() != 0 {
+		t.Fatal(view, refs.Load(), views.Load())
+	}
+	delete(g.frames, 42)
+	source.Release()
+	if g.sample(42) != nil || !view.Copy2D(7) || refs.Load() != 1 || uploads.Load() != 1 {
+		t.Fatal("owned view lost when engine retired")
+	}
+	if err := view.Release(); err != nil || refs.Load() != 0 || views.Load() != 0 {
+		t.Fatal(err, refs.Load(), views.Load())
+	}
+}
+
+func TestVideoSamplerImportFailureRetiresTemporaryLease(t *testing.T) {
+	refs := new(atomic.Int32)
+	refs.Store(1)
+	source := &importVideoLease{videoLease: &videoLease{refs: refs}, views: new(atomic.Int32), fail: errors.New("no external texture")}
+	g := &videoGroup{frames: map[uintptr]services.VideoNativeFrame{42: source}}
+	if g.sample(42) != nil || refs.Load() != 1 {
+		t.Fatal("failed import leaked a native frame")
+	}
+	source.Release()
+}
+
 func (v *leasedVideo) Frame() (services.VideoFrame, bool) {
 	f := v.frame
 	f.Native = v.native.Retain()
@@ -147,7 +212,7 @@ func TestVideoNativeLeaseLifetimeAndLazyCPUCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	picture, changed, ok := e.Frame(time.Time{})
-	if !ok || !changed || picture.Surface == nil || !g.upload(picture.Surface.Native, 7) || copies.Load() != 0 || refs.Load() != 2 {
+	if !ok || !changed || picture.Surface == nil || picture.Surface.Format != scene.SurfaceBGRA || !g.upload(picture.Surface.Native, 7) || copies.Load() != 0 || refs.Load() != 2 {
 		t.Fatal(ok, changed, copies.Load(), refs.Load())
 	}
 	if _, changed, _ := e.Frame(time.Time{}); changed || refs.Load() != 2 {
