@@ -17,6 +17,12 @@ func videoProbe(s *host.Session) error {
 	if !ok {
 		return fmt.Errorf("video service missing")
 	}
+	gpu, ok := s.Platform().(interface {
+		ValidateVideoFrame(services.VideoFrame) ([]byte, error)
+	})
+	if !ok {
+		return fmt.Errorf("video GPU validator missing")
+	}
 	play := func(source services.VideoSource) error {
 		p, err := native.OpenVideo(source)
 		if err != nil {
@@ -33,23 +39,35 @@ func videoProbe(s *host.Session) error {
 		wait := func(test func(services.VideoFrame) bool) error {
 			deadline := time.NewTimer(15 * time.Second)
 			defer deadline.Stop()
+			var lastSequence uint64
+			var lastPixel []byte
 			for {
 				if state, err := p.State(); err != nil || state == services.VideoFailed {
 					return fmt.Errorf("video state=%d: %v", state, err)
 				}
 				if frame, ok := p.Frame(); ok {
+					var gpuErr error
 					if frame.Native != nil {
-						frame.RGBA = frame.Native.CopyRGBA(nil)
+						frame.RGBA, gpuErr = gpu.ValidateVideoFrame(frame)
+					}
+					matched := test(frame)
+					lastSequence = frame.Sequence
+					at := (frame.Height/2*frame.Width + frame.Width/2) * 4
+					if at+4 <= len(frame.RGBA) {
+						lastPixel = append(lastPixel[:0], frame.RGBA[at:at+4]...)
+					}
+					if frame.Native != nil {
 						frame.Native.Release()
 					}
-					if test(frame) {
-						return nil
+					if matched || gpuErr != nil {
+						return gpuErr
 					}
 				}
 				select {
 				case <-changed:
 				case <-deadline.C:
-					return fmt.Errorf("video frame timeout")
+					state, stateErr := p.State()
+					return fmt.Errorf("video frame timeout: state=%d error=%v position=%s sequence=%d pixel=%v", state, stateErr, p.Position(), lastSequence, lastPixel)
 				}
 			}
 		}
@@ -96,7 +114,10 @@ func videoProbe(s *host.Session) error {
 			return err
 		}
 		if held && retained.Native != nil {
-			retained.RGBA = retained.Native.CopyRGBA(nil)
+			retained.RGBA, err = gpu.ValidateVideoFrame(retained)
+			if err != nil {
+				return fmt.Errorf("retained video GPU frame after close: %w", err)
+			}
 			if len(retained.RGBA) != retained.Width*retained.Height*4 {
 				return fmt.Errorf("retained video frame invalid after close")
 			}

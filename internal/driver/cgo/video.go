@@ -168,6 +168,15 @@ func (v *nativeVideo) run(source services.VideoSource) {
 			c := v.controls
 			v.controls.flags = 0
 			v.mu.Unlock()
+			// A coalesced Pause+Seek must stop playback before requesting the
+			// paused frame. Pausing after Seek can discard its newly decoded
+			// picture. Resuming still follows Seek, so it starts at the target.
+			if c.flags&videoPlay != 0 && !c.playing {
+				c.flags &^= videoPlay
+				if code := C.OHAbility_VideoPlay(native, false); code != 0 {
+					v.fail(fmt.Errorf("ability: video pause (%d)", int(code)))
+				}
+			}
 			checks := []struct {
 				flag uint
 				call func() C.int

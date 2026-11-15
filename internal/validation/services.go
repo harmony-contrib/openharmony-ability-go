@@ -29,7 +29,7 @@ func Services(s *host.Session) (string, error) {
 	if err := errors.Join(wrap("basic", basic), wrap("capabilities", capabilities), wrap("mainline", mainline), wrap("video", video)); err != nil {
 		return "", err
 	}
-	return "mainline-native=1 video-native=1 " + detail, nil
+	return "mainline-native=1 video-native=1 video-gpu=1 " + detail, nil
 }
 
 func basicServices(s *host.Session) (string, error) {
