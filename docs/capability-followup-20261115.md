@@ -332,3 +332,35 @@ lint／CompileArkTS、prek 和 arm64 集成原生链接通过。首次 ArkTS 编
 源码构建身份及日志哈希保存在机器记录；没有新 HAP 打包或真机／模拟器运行。已选手机
 在线，但签名配置仍为空。Ability 原有 14 个 BuildProfile.ets 全部保持原字节，改动
 追加到 PR #128；Ability C／Go 提交到 main。其余能力缺口继续保留。
+
+## 追加补齐：原生键盘路径与模拟器运行修复（2026-11-16）
+
+本阶段见 [运行修复记录](validation-runtime-repair-20261116.json)。使用本机 DevEco
+`127.0.0.1:16110`（arm64、2in1、OpenHarmony 7.0.0.105），新 HAP 已安装启动；
+**初始化探针通过，但 MyGo 视频画面仍黑屏，完整代表包运行门槛尚未通过。**
+
+- Ability 新增 `create-with-native-keyboard`，供没有 MainPage 合成按键分发器的自定义
+  宿主保留原生浏览器键盘事件；旧 create 的合成行为不变。C facade 由契约生成，
+  Go 已改走新路径。32 项实际插件／helper 宿主检查通过，真实键盘交互仍待验收。
+- DefaultXComponent 的插件根 FrameNode 跟随容器尺寸，解决组件几何返回零。
+  示例声明并通过 permission 插件申请剪贴板读取权限，PNG 读写探针随后通过。
+- Go 的 Set-Cookie 转换补上传递 Expires；覆盖持久化、时区、MaxAge／删除和会话
+  Cookie 回归。新 HAP 的属性、到期时间及路径边界检查通过。
+- C 视频在首帧时补读异步准备后的轨道颜色信息，每帧持有独立快照，关闭播放器后
+  仍可读取。原生缓冲区颜色元数据不可用时使用已识别的源属性；未知格式继续拒绝。
+  模拟器成功映射 RGBA 却返回零平面描述时，使用原生字节步长；YUV 不猜测布局。
+
+最终本阶段代表包 `build/runtime-repair-20261116/representative-5/integration-arm64.hap`，
+SHA-256 `6cbcdf07152afc00efd8476bbb03b2ef8887714914de76106025da1df810db59`；
+原生库 `ecae3f296496fc1d697e3d52370b52b590985d2697897d0383f132c5bb018bb7`。
+各次源树、包哈希、失败日志和截图均保留，不覆盖前次证据。
+
+初始化实际报告 `mainline-native=1 video-native=1`，包括内存／文件视频、暂停跳转、
+循环、关闭后保留帧等 CPU 像素检查。MyGo 点击计数增加，缩小／恢复组件生成代次
+正常变化；同一 integration HAP 切到 Viva 后初始化成功。这不代表所有独立示例
+HAP 已验收，当前 integration HAP 未链接 Ability 模式。
+
+**新发现的未通过项：** MyGo 可见视频区域保持黑色，暂停跳转至 1500 ms 后仍为黑色，
+尽管 ready、尺寸、进度和 CPU 解码探针正常。GLES 导入／采样／呈现链路需继续定位，
+不能依据 `video-native=1` 宣称视频显示或 HDR 通过。未展开其他包矩阵；所选手机
+仍在线，但有效调试签名未配置。Ability 改动进入 PR #128，未合并；C／Go 发往 main。

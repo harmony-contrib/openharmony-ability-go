@@ -2,9 +2,31 @@ package services
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 )
+
+// WebViewCookieHeader preserves persistent-cookie attributes when handing a
+// cookie to the native browser's Set-Cookie parser.
+func WebViewCookieHeader(cookie WebViewCookie) (string, error) {
+	c := http.Cookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HttpOnly: cookie.HTTPOnly, MaxAge: cookie.MaxAge, Expires: cookie.Expires}
+	switch strings.ToLower(cookie.SameSite) {
+	case "", "unspecified":
+	case "strict":
+		c.SameSite = http.SameSiteStrictMode
+	case "lax":
+		c.SameSite = http.SameSiteLaxMode
+	case "none":
+		c.SameSite = http.SameSiteNoneMode
+	default:
+		return "", fmt.Errorf("ability: invalid SameSite %q", cookie.SameSite)
+	}
+	if err := c.Valid(); err != nil {
+		return "", err
+	}
+	return c.String(), nil
+}
 
 // FilterWebViewCookies follows cookie domain, path and secure URL matching.
 // An empty target requests the complete native cookie store.

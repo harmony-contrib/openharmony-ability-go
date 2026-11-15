@@ -18,6 +18,17 @@ import (
 // The clipboard snapshot is restored before returning, including on failure.
 func mainlineProbe(s *host.Session) (err error) {
 	p := s.Platform()
+	permissions, ok := p.(services.Permission)
+	if !ok {
+		return fmt.Errorf("mainline clipboard permission interface missing")
+	}
+	codes, err := permissions.RequestPermissions([]string{"ohos.permission.READ_PASTEBOARD"})
+	if err != nil {
+		return fmt.Errorf("mainline clipboard permission: %w", err)
+	}
+	if len(codes) != 1 || codes[0] != 0 {
+		return fmt.Errorf("mainline clipboard permission denied: %v", codes)
+	}
 	clipboard := p.(services.Clipboard)
 	previous, err := clipboard.ReadClipboard(nil)
 	if err != nil {

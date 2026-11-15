@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math"
-	"net/http"
 	"strings"
 	"time"
 	"unsafe"
@@ -55,7 +54,9 @@ func (p *Platform) CreateWebView(spec services.WebViewSpec) error {
 	if a.err != nil {
 		return a.err
 	}
-	out, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_Webview_Create(t, &r) })
+	// Custom hosts do not run MainPage's pre-IME synthesizer. Preserve native
+	// ArkWeb key events instead of injecting its paired suppression shim.
+	out, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_Webview_CreateWithNativeKeyboard(t, &r) })
 	if err == nil && out.text != spec.ID {
 		err = fmt.Errorf("ability: unexpected webview ID %q", out.text)
 	}
@@ -290,31 +291,20 @@ func (p *Platform) SetWebViewCookie(id, url string, cookie services.WebViewCooki
 			return err
 		}
 	}
-	c := http.Cookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HttpOnly: cookie.HTTPOnly, MaxAge: cookie.MaxAge}
-	switch strings.ToLower(cookie.SameSite) {
-	case "", "unspecified":
-	case "strict":
-		c.SameSite = http.SameSiteStrictMode
-	case "lax":
-		c.SameSite = http.SameSiteLaxMode
-	case "none":
-		c.SameSite = http.SameSiteNoneMode
-	default:
-		return fmt.Errorf("ability: invalid SameSite %q", cookie.SameSite)
-	}
-	if err := c.Valid(); err != nil {
+	header, err := services.WebViewCookieHeader(cookie)
+	if err != nil {
 		return err
 	}
 	a := new(cArena)
 	defer a.free()
 	if id == "" {
-		request := C.OHAbility_WebviewDefaultSetCookieRequest{url: a.str(url), value: a.str(c.String())}
+		request := C.OHAbility_WebviewDefaultSetCookieRequest{url: a.str(url), value: a.str(header)}
 		if a.err != nil {
 			return a.err
 		}
 		return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_DefaultSetCookie(t, &request) })
 	}
-	r := C.OHAbility_WebviewSetCookieRequest{id: a.str(id), url: a.str(url), value: a.str(c.String())}
+	r := C.OHAbility_WebviewSetCookieRequest{id: a.str(id), url: a.str(url), value: a.str(header)}
 	if a.err != nil {
 		return a.err
 	}

@@ -67,7 +67,8 @@ int og_Webview_SetWebDebuggingAccess(
     uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_ClearAllBrowsingData(uint64_t,
                                     const OHAbility_WebviewControllerRequest *);
-int og_Webview_Create(uint64_t, const OHAbility_WebviewCreateRequest *);
+int og_Webview_CreateWithNativeKeyboard(uint64_t,
+                                       const OHAbility_WebviewCreateRequest *);
 int og_Webview_EvaluateScript(uint64_t, const OHAbility_WebviewScriptRequest *);
 int og_Webview_SetUserAgent(uint64_t,
                             const OHAbility_WebviewUserAgentRequest *);

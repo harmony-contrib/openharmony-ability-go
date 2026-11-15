@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "clipboard_reason",
+      "value": "Read clipboard content to verify copying and pasting text and images."
+    },
+    {
       "name": "module_desc",
       "value": "module description"
     },

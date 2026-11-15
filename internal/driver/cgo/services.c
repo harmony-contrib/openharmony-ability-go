@@ -312,15 +312,15 @@ int og_Webview_ClearAllBrowsingData(
   return OHAbility_Webview_ClearAllBrowsingData(
       r, NULL, og_Webview_ClearAllBrowsingData_done, (void *)(uintptr_t)t);
 }
-static void og_Webview_Create_done(int s,
-                                   const OHAbility_WebviewCreateResponse *r,
-                                   const char *e, void *u) {
+static void og_Webview_CreateWithNativeKeyboard_done(
+    int s, const OHAbility_WebviewCreateResponse *r, const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r != NULL, (char *)(r ? r->id : NULL),
                         (char *)e);
 }
-int og_Webview_Create(uint64_t t, const OHAbility_WebviewCreateRequest *r) {
-  return OHAbility_Webview_Create(r, NULL, og_Webview_Create_done,
-                                  (void *)(uintptr_t)t);
+int og_Webview_CreateWithNativeKeyboard(
+    uint64_t t, const OHAbility_WebviewCreateRequest *r) {
+  return OHAbility_Webview_CreateWithNativeKeyboard(
+      r, NULL, og_Webview_CreateWithNativeKeyboard_done, (void *)(uintptr_t)t);
 }
 static void
 og_Webview_EvaluateScript_done(int s, const OHAbility_WebviewScriptResponse *r,
