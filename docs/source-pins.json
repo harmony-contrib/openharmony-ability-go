@@ -17,7 +17,7 @@
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "fada3d06d60fd8e8f1311ebdbf3e9fcf4c7bc148",
+    "revision": "7967dd421529159e0c9cd9d71062849faa5b8a73",
     "baselineRevision": "093d60fd34b0542449b625ca6399953c2133ad34"
   },
   "arktsHost": {
@@ -31,5 +31,5 @@
   "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
   "runtime": "Pending on selected USB device 2LQ0223A26006180 (ALN-AL00, API 26): remaining-capabilities representative-1 HAP f6009e3d027fa97219714ecb7231100784917302f288a07f1e0bbd3c4ce715e0 rejected with 9568320 (no signature file). No runtime pass is claimed.",
   "exactSources": "These revisions pin published source dependencies, including the explicitly identified open Ability PR. Each runtime artifact retains the actual build-time HEAD and working-tree digest in validation-followup-20261115.json; later documentation commits do not change its identity.",
-  "sourceOnlyValidation": "validation-direct-video-20261115.json: owned direct decoder sampling, lazy 2D conversion, GLES and range fixes; arm64 native library built, no new HAP/runtime pass"
+  "sourceOnlyValidation": "validation-hdr-color-20261116.json: display color query and HDR-preserving float video upload; arm64 native build passed, no new HAP/runtime pass. Direct MyGo sampling remains documented in validation-direct-video-20261115.json; HDR presentation is not yet wired."
 }

@@ -27,6 +27,26 @@ type VideoNativeFrame interface {
 	UploadGL(texture uint32) bool
 }
 
+// VideoColorMetadata reads decoder color metadata without importing a texture
+// or mapping pixels. It can be used before choosing a presentation surface.
+type VideoColorMetadata interface {
+	ColorInfo() (VideoColorInfo, error)
+}
+type VideoColorInfo struct {
+	Transfer, Gamut int // Same values as VideoGLFrameInfo.
+}
+
+// VideoExtendedUploader preserves HDR luminance and wide colors in an existing
+// RGBA16F/RGBA32F texture. Output is premultiplied extended sRGB (signed sRGB
+// encoding); RGB 1 represents referenceWhiteNits (1..10000). HLG uses
+// hlgPeakNits (400..10000) as its reference display peak, with zero reference
+// black. Needs a current GLES3 context and preserves its state.
+// It never silently tone maps or falls back to an 8-bit destination. This does
+// not negotiate a display's color space or enable HDR presentation by itself.
+type VideoExtendedUploader interface {
+	UploadExtendedGL(texture uint32, referenceWhiteNits, hlgPeakNits float32) error
+}
+
 // VideoGLImporter optionally imports a decoder buffer as an external OES
 // texture without a pixel copy or conversion pass. Hold the creating GL context
 // current until the returned view is released, including on failed renders.

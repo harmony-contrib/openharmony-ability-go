@@ -405,6 +405,30 @@ func (f *nativeVideoFrame) UploadGL(texture uint32) bool {
 	return f.frame != nil && C.OHAbility_VideoNativeFrameUploadGL(f.frame, C.uint32_t(texture)) == 0
 }
 
+func (f *nativeVideoFrame) ColorInfo() (services.VideoColorInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frame == nil {
+		return services.VideoColorInfo{}, host.ErrClosed
+	}
+	var info C.OHAbility_VideoColorInfo
+	if rc := C.OHAbility_VideoNativeFrameGetColorInfo(f.frame, &info); rc != 0 {
+		return services.VideoColorInfo{}, pluginError(int(rc), "video color metadata")
+	}
+	return services.VideoColorInfo{Transfer: int(info.transfer), Gamut: int(info.gamut)}, nil
+}
+
+func (f *nativeVideoFrame) UploadExtendedGL(texture uint32, referenceWhiteNits, hlgPeakNits float32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frame == nil {
+		return host.ErrClosed
+	}
+	options := C.OHAbility_VideoGLUploadOptions{output: C.OH_ABILITY_VIDEO_GL_EXTENDED_SRGB,
+		reference_white_nits: C.float(referenceWhiteNits), hlg_peak_nits: C.float(hlgPeakNits)}
+	return pluginError(int(C.OHAbility_VideoNativeFrameUploadGLWithOptions(f.frame, C.uint32_t(texture), &options)), "extended video upload")
+}
+
 func (f *nativeVideoFrame) ImportGL() (services.VideoGLFrame, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -457,3 +481,5 @@ func (f *nativeVideoGLFrame) Release() error {
 }
 
 var _ services.VideoGLImporter = (*nativeVideoFrame)(nil)
+var _ services.VideoColorMetadata = (*nativeVideoFrame)(nil)
+var _ services.VideoExtendedUploader = (*nativeVideoFrame)(nil)

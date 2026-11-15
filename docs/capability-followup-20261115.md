@@ -154,3 +154,36 @@ C ASAN／UBSAN、三架构 SDK 语法检查通过；arm64 integration 原生编�
 属于系统 API，非系统应用调用会返回 202。API 26 公开 Drawing 接口支持设置／跟随系统
 的文字高对比度渲染模式，不能据此直接读取系统偏好。目前普通应用适配器的高对比度
 偏好仍未读出，不能把默认 false 当作已查询的系统状态，也不能说系统没有该能力。
+
+## 追加补齐：HDR 浮点视频转换与显示器色彩查询（2026-11-16）
+
+本阶段证据见 [HDR 底层验证](validation-hdr-color-20261116.json)，产物与日志保存在
+`build/hdr-color-20261116/`。这是 HDR 呈现链路的底层补齐，**窗口 HDR 输出仍未完成**。
+
+- Ability C 新增 `VideoNativeFrameUploadGLWithOptions`，可将解码帧转换为预乘扩展
+  sRGB 的 RGBA16F／RGBA32F 纹理。保留 HDR 高光和宽色域转换产生的负值／超出 1
+  的分量；8-bit／整数目标明确拒绝。参考白、HLG 参考峰值均有范围检查。旧 SDR
+  上传接口继续使用 203 nit／1000 nit 默认值。
+- HLG 采用 BT.2100-3 表 5／注 5f 的亮度 OOTF；超过 2000 nit 使用扩展 gamma
+  公式。工作空间参考黑位为零，实际显示器黑位与最终呈现仍由后续输出链路处理。
+- 新增无需 GL 上下文／像素映射的视频色彩元数据查询。Go 用可选
+  `VideoColorMetadata`／`VideoExtendedUploader` 接通，不改变原有帧接口。
+- Ability C／Go 新增指定显示器的色彩能力快照，复制并释放原生数组，区分缺失
+  元数据与明确空列表；断开的显示器、错误 ID、畸形数组均报错。核对官方源码确认
+  原生 `DM_ColorSpace` 的编号不同于 ArkTS 和 NativeBuffer：BT2020_PQ 为 3、
+  DISPLAY_P3 为 9、SRGB 为 10，不能直接混用。该查询不表示 EGL 窗口已支持 HDR。
+
+验证：C ASAN／UBSAN、三个 OHOS 架构 SDK 语法检查、Go 根模块 race／vet 均通过。
+ANGLE GLES 使用真实浮点帧缓冲验证 90 组颜色组合，覆盖 PQ／HLG、宽色域、透明度、
+有符号范围、参考白及 HLG 峰值边界；同时执行真实 C 上传代码，检查非默认 sampler、
+活动纹理单元、读写帧缓冲、viewport、颜色掩码及开关状态恢复，以及错误路径释放。
+导入和 external sampler 使用仅测试的 2D 替身，不能替代 OHOS allocator／设备验收。
+
+arm64 integration 原生编译／链接通过，原生库 SHA-256：
+`b3c6f7b09c72d230e651de1646ab024f738efbb497b267d4f4ba46d59e3a922a`。
+构建时 HEAD 与工作树摘要单独保留。未另起 HAP 打包／安装轮次；此前签名阻塞不变。
+MyGo／Viva 框架本阶段未修改，Ability 原有 14 个 BuildProfile.ets 的哈希保持不变。
+
+接下来仍须完成窗口缓冲格式与颜色元数据协商、MyGo 浮点中间纹理／效果链路、
+直接采样的 HDR 输出、最终显示转换、SDR 回退和新包真机／模拟器验收。
+此前列出的其他能力缺口继续保留，不能以新增底层接口替代完整适配结果。
