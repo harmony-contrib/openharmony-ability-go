@@ -12,7 +12,7 @@
   },
   "mygo": {
     "repository": "https://github.com/richerfu/mygo",
-    "revision": "e30d0697d4bac2704eb076fea75f4c390707f775",
+    "revision": "344a1380304f1a68e4ea1b9a3798ae668324e704",
     "baselineRevision": "3737de09d8a7481580f528f5dd774ca462478aa2"
   },
   "abilityC": {
@@ -31,5 +31,5 @@
   "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
   "runtime": "Pending on selected USB device 2LQ0223A26006180 (ALN-AL00, API 26): remaining-capabilities representative-1 HAP f6009e3d027fa97219714ecb7231100784917302f288a07f1e0bbd3c4ce715e0 rejected with 9568320 (no signature file). No runtime pass is claimed.",
   "exactSources": "These revisions pin published source dependencies, including the explicitly identified open Ability PR. Each runtime artifact retains the actual build-time HEAD and working-tree digest in validation-followup-20261115.json; later documentation commits do not change its identity.",
-  "sourceOnlyValidation": "validation-hdr-color-20261116.json: display color query and HDR-preserving float video upload; arm64 native build passed, no new HAP/runtime pass. Direct MyGo sampling remains documented in validation-direct-video-20261115.json; HDR presentation is not yet wired."
+  "sourceOnlyValidation": "validation-mygo-wide-20261116.json: MyGo opt-in float GLES renderer and P3/PQ shader presentation; arm64 native build passed. OHOS window color negotiation and adapter output selection are still pending; no new HAP/runtime pass."
 }

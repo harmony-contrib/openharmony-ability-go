@@ -187,3 +187,39 @@ MyGo／Viva 框架本阶段未修改，Ability 原有 14 个 BuildProfile.ets �
 接下来仍须完成窗口缓冲格式与颜色元数据协商、MyGo 浮点中间纹理／效果链路、
 直接采样的 HDR 输出、最终显示转换、SDR 回退和新包真机／模拟器验收。
 此前列出的其他能力缺口继续保留，不能以新增底层接口替代完整适配结果。
+
+## 追加补齐：MyGo 浮点场景与 P3／PQ 呈现（2026-11-16）
+
+本阶段实现已提交到 MyGo main `344a1380`，证据见
+[本阶段验证](validation-mygo-wide-20261116.json)。这是可供宿主使用的渲染器；
+**鸿蒙窗口格式／色彩协商及适配器选择仍待接通，不能算设备 HDR 已完成。**
+
+- 新增可选 `gles.NewColor`，以扩展 sRGB／RGBA16F 保存主画布、嵌套画布、图片模糊、
+  背景采样与效果。Oklab 渐变保留负分量和超过 1 的分量，GLSL 效果获得宽色域标志，
+  glass 使用宽色域 tint；最终呈现阶段才转换至 Display P3 或 BT.2020 PQ。
+- 直接解码纹理采样保留 HDR；模糊和 shader 的 sampler2D 输入按需生成浮点纹理。
+  转换先预乘再插值，避免透明边缘偏色。参考白及 HLG 峰值有范围检查。
+- 原生导入失败时，宽色域模式要求 `SetExtendedVideoUpload` 填充浮点纹理；失败会
+  返回错误并使场景／画布缓存失效，不能静默使用 SDR 恢复像素。宿主可明确切回 SDR。
+- 输出要求与实际帧缓冲匹配：扩展 sRGB 使用浮点目标，PQ 至少 10-bit RGB；拒绝
+  8-bit HDR 或会重复编码的 sRGB attachment。显示器支持与窗口元数据必须由宿主确认。
+
+真实 ANGLE GLES 检查通过：135 组视频颜色／路径组合、12 种方向、159 次 owned
+导入／释放；原有 SDR 的 52 次导入／释放和 24 次按需转换也通过。另覆盖 CPU 对照的
+P3／PQ 转换、真正的 10-bit 目标、透明度、Oklab、缓存失效、尺寸变化、帧缓冲恢复及
+失败重试。external sampler／解码器导入采用测试专用 2D 替身，不证明鸿蒙驱动行为。
+
+MyGo 三平台 build／vet、production／wasm vet，以及 custom backend／GPU／scene／
+audio 检查以及带 custom backend tag 的适配器 race／vet 通过。默认应用体积不变：macOS counter-native 9,970,226、hello 9,765,058；
+Linux counter-native 10,137,863、hello 9,789,703 bytes。Linux native 的依赖边变化来自
+辅助函数内联和方法元数据，未引入自定义颜色渲染器；其余三个依赖图无变化。
+
+完整框架测试未全部通过：更新器测试原有 transport 强制断言已用虚拟时钟／管道测试
+修正（`e610a422`），根模块与 netproxy 重测通过；locale 导致的 CLI 校验失败在 C locale
+下重测通过。Xcode 资源编译、Cargo target-dir 行为及 CLI 整套 3 分钟超时仍保留失败
+记录，不作全套通过声明。最后一次颜色检查包含失败上传不能被嵌套画布缓存遮蔽的回归。
+
+arm64 integration 原生编译／链接通过，库 SHA-256：
+`429b1e5dcfea2ab0425ff9769e3c6a9b9f1a556a2945290c616d57c2150f2fe7`。
+构建时 HEAD 和源文件摘要保存在机器记录；未另起 HAP 打包／安装，签名及设备回归
+阻塞保持独立记录。Ability 原有 14 个 BuildProfile.ets 的哈希不变。
