@@ -219,7 +219,16 @@ func (a *Adapter) openWindow(config app.BackendConfig) (app.BackendWindow, error
 	return window{a}, nil
 }
 func (a *Adapter) SetDockBadge(string) {}
-func (a *Adapter) Quit()               { _ = a.session.Post(func() { _ = a.session.Exit() }) }
+func (a *Adapter) Post(fn func()) {
+	if fn != nil {
+		_ = a.session.Post(func() {
+			if !a.closed {
+				fn()
+			}
+		})
+	}
+}
+func (a *Adapter) Quit() { _ = a.session.Post(func() { _ = a.session.Exit() }) }
 func (a *Adapter) CloseWindow() {
 	_ = a.session.Post(func() {
 		if a.config == nil {

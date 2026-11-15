@@ -14,6 +14,25 @@ import (
 )
 
 func Services(s *host.Session) (string, error) {
+	// Independent probes all run before reporting failures, so one unavailable
+	// desktop service cannot hide a video or WebView regression in the same HAP.
+	detail, basic := basicServices(s)
+	capabilities := capabilityProbe(s)
+	mainline := mainlineProbe(s)
+	video := videoProbe(s)
+	wrap := func(name string, err error) error {
+		if err == nil {
+			return nil
+		}
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if err := errors.Join(wrap("basic", basic), wrap("capabilities", capabilities), wrap("mainline", mainline), wrap("video", video)); err != nil {
+		return "", err
+	}
+	return "mainline-native=1 video-native=1 " + detail, nil
+}
+
+func basicServices(s *host.Session) (string, error) {
 	native, ok := s.Platform().(services.System)
 	if !ok {
 		return "", host.ErrUnsupported
@@ -121,13 +140,7 @@ func Services(s *host.Session) (string, error) {
 		return "", fmt.Errorf("plugin probe webview: %w", host.ErrUnsupported)
 	}
 	webview.WatchWebView("probe", services.WebViewCallbacks{})
-	if err := capabilityProbe(s); err != nil {
-		return "", err
-	}
-	if err := mainlineProbe(s); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("mainline-native=1 ability-c-plugins=4/4 displays=%d clipboard-formats=%d clipboard-watch=1 accessibility=%s autostart=%t deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 secrets=1 a11y-tree=1 drag=1 audio=1 permission=present process=present multi-window=1", len(displays), len(formats), accessibility, autostartEnabled), nil
+	return fmt.Sprintf("ability-c-plugins=4/4 displays=%d clipboard-formats=%d clipboard-watch=1 accessibility=%s autostart=%t deeplink=1 menu=1 shortcut=1 statusbar=1 webview=1 secrets=1 a11y-tree=1 drag=1 audio=1 permission=present process=present multi-window=1", len(displays), len(formats), accessibility, autostartEnabled), nil
 }
 
 func capabilityProbe(s *host.Session) error {

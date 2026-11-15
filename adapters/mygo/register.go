@@ -53,6 +53,7 @@ func Register(name string, entry func() error, opts ...Option) {
 			return nil, err
 		}
 		b.InstallSystemProxy()
+		b.InstallVideo()
 		if err = entry(); err != nil {
 			b.Close(s)
 			return nil, err

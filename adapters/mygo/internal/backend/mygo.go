@@ -44,6 +44,8 @@ type Adapter struct {
 	handler       backend.AppHandler
 	stopped       func()
 	proxyRelease  func()
+	videoRelease  func()
+	videos        *videoGroup
 	windows       []*window
 	nextWindow    int
 	mainAllocated bool
@@ -473,6 +475,13 @@ func (a *Adapter) Close(s *host.Session) {
 		return
 	}
 	a.closed = true
+	if a.videoRelease != nil {
+		a.videoRelease()
+		a.videoRelease = nil
+	}
+	if a.videos != nil {
+		a.videos.close()
+	}
 	if a.proxyRelease != nil {
 		a.proxyRelease()
 		a.proxyRelease = nil

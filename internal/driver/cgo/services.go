@@ -21,6 +21,9 @@ import (
 )
 
 type serviceState struct {
+	videoMu                 sync.Mutex
+	videos                  map[*nativeVideo]bool
+	videosClosed            bool
 	reduceMotion            bool
 	initialURL, latestURL   string
 	pendingURLs             []string

@@ -129,14 +129,17 @@ func activate(name string) error {
 	h, err := factory(s)
 	if err != nil {
 		s.Close()
+		p.closeVideos()
 		return err
 	}
 	if err = s.Attach(h); err != nil {
 		s.Close()
+		p.closeVideos()
 		return err
 	}
 	if old := current.Swap(s); old != nil {
 		old.Close()
+		old.Platform().(*Platform).closeVideos()
 		old.Platform().(*Platform).closeProtocols()
 	}
 	p.startServices(s)
@@ -241,6 +244,7 @@ func GoAbilityQuit() {
 	if s := current.Swap(nil); s != nil {
 		s.Platform().(*Platform).closeProtocols()
 		s.Close()
+		s.Platform().(*Platform).closeVideos()
 	}
 }
 

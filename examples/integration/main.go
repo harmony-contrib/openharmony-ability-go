@@ -16,25 +16,33 @@ import (
 func init() {
 	myClicks := 0
 	myValue := ""
+	myVideo := new(videoDemo)
 	mygo.Register("mygo", func() error {
 
 		clicks := &myClicks
 		value := &myValue
 		content := myui.View(func(c *myui.Context) {
-			myui.Column(c).Fill().Center().Gap(16).Children(func() {
-				myui.Text(c, "MyGo · 原生 Go 控件").FontSize(24)
-				if myui.PrimaryButton(c.Key("counter"), "Click +1").Width(220).Height(72).Clicked() {
-					(*clicks)++
+			myui.Box(c).Fill().Children(func() {
+				if myVideo.view(c) {
+					return
 				}
-				myui.Textf(c, "Clicks: %d", *clicks).FontSize(24)
-				myui.TextInput(c.Key("name"), value).Width(300).Placeholder("文本输入 / Name")
+				myui.Column(c).Fill().Center().Gap(16).Children(func() {
+					myui.Text(c, "MyGo · 原生 Go 控件").FontSize(24)
+					if myui.PrimaryButton(c.Key("counter"), "Click +1").Width(220).Height(72).Clicked() {
+						(*clicks)++
+					}
+					myui.Textf(c, "Clicks: %d", *clicks).FontSize(24)
+					myui.TextInput(c.Key("name"), value).Width(300).Placeholder("文本输入 / Name")
+				})
 			})
 		})
 		myapp.App.WhenReady(func() {
 			myapp.NewWindow(myapp.WindowOptions{Title: "MyGo on OpenHarmony", Width: 640, Height: 480, Content: content})
 		})
 		return myapp.App.Run()
-	}, mygo.WithDiagnostics(func() string { return fmt.Sprintf("MyGo model clicks=%d input=%q", myClicks, myValue) }))
+	}, mygo.WithDiagnostics(func() string {
+		return fmt.Sprintf("MyGo model clicks=%d input=%q %s", myClicks, myValue, myVideo.detail())
+	}))
 	vivaClicks := 0
 	vivaClipboardChanges := 0
 	var name string

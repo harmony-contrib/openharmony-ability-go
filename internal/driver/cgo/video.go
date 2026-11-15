@@ -1,0 +1,324 @@
+//go:build openharmony && cgo
+
+package cgo
+
+/*
+#include <stdlib.h>
+#include "video_bridge.h"
+*/
+import "C"
+
+import (
+	"fmt"
+	"math"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+)
+
+var videoIDs atomic.Uint64
+var videoWakes sync.Map // uint64 -> *nativeVideo; no Go pointers retained by C
+
+type videoControls struct {
+	flags                uint
+	playing, loop, muted bool
+	rate, volume         float64
+	seek                 time.Duration
+}
+
+const (
+	videoPlay uint = 1 << iota
+	videoLoop
+	videoRate
+	videoVolume
+	videoSeek
+)
+
+type nativeVideo struct {
+	mu                 sync.Mutex
+	p                  *Platform
+	id                 uint64
+	closed             bool
+	wake               func()
+	signal             chan struct{}
+	done               chan struct{}
+	controls           videoControls
+	frame              services.VideoFrame
+	state              services.VideoState
+	err                error
+	width, height      int
+	position, duration time.Duration
+}
+
+func (p *Platform) OpenVideo(source services.VideoSource) (services.VideoPlayer, error) {
+	if len(source.Data) > 512<<20 || strings.ContainsRune(source.URL+source.Path, 0) {
+		return nil, fmt.Errorf("ability: invalid video source")
+	}
+	if len(source.Data) == 0 && source.Path == "" {
+		u, err := url.Parse(source.URL)
+		if err != nil || u == nil || u.Scheme != "file" && u.Scheme != "https" && u.Scheme != "http" {
+			return nil, fmt.Errorf("ability: unsupported video URL")
+		}
+		if u.Scheme == "file" {
+			path, err := nativeFilePath(source.URL)
+			if err != nil {
+				return nil, err
+			}
+			source.Path = path
+		}
+	}
+	v := &nativeVideo{p: p, id: videoIDs.Add(1), signal: make(chan struct{}, 1), done: make(chan struct{}), controls: videoControls{rate: 1, volume: 1}}
+	// Copy before returning: callers may free/modify their input after Open.
+	source.Data = append([]byte(nil), source.Data...)
+	p.videoMu.Lock()
+	if p.videosClosed {
+		p.videoMu.Unlock()
+		return nil, host.ErrClosed
+	}
+	if p.videos == nil {
+		p.videos = make(map[*nativeVideo]bool)
+	}
+	p.videos[v] = true
+	p.videoMu.Unlock()
+	videoWakes.Store(v.id, v)
+	go v.run(source)
+	return v, nil
+}
+
+//export GoAbilityVideoWake
+func GoAbilityVideoWake(id C.uintptr_t) {
+	if value, ok := videoWakes.Load(uint64(id)); ok {
+		value.(*nativeVideo).notify()
+	}
+}
+func (v *nativeVideo) notify() {
+	select {
+	case v.signal <- struct{}{}:
+	default:
+	}
+}
+func (v *nativeVideo) fail(err error) {
+	v.mu.Lock()
+	v.err = err
+	v.state = services.VideoFailed
+	wake := v.wake
+	closed := v.closed
+	v.mu.Unlock()
+	if !closed && wake != nil {
+		wake()
+	}
+}
+func (v *nativeVideo) run(source services.VideoSource) {
+	defer close(v.done)
+	defer videoWakes.Delete(v.id)
+	defer func() { v.p.videoMu.Lock(); delete(v.p.videos, v); v.p.videoMu.Unlock() }()
+	a := new(cArena)
+	s := C.OHAbility_VideoSource{url: a.str(source.URL), path: a.str(source.Path), length: C.size_t(len(source.Data))}
+	if len(source.Data) > 0 {
+		s.data = a.bytes(source.Data).data
+	}
+	if a.err != nil {
+		a.free()
+		v.fail(a.err)
+		return
+	}
+	var native *C.OHAbility_Video
+	rc := C.og_video_open(&s, C.uintptr_t(v.id), &native)
+	a.free()
+	source.Data = nil
+	if rc != 0 {
+		v.fail(fmt.Errorf("ability: video open (%d)", int(rc)))
+		return
+	}
+	defer C.OHAbility_VideoClose(native)
+	v.notify()
+	for range v.signal {
+		v.mu.Lock()
+		closed := v.closed
+		v.mu.Unlock()
+		if closed {
+			return
+		}
+		var state C.OHAbility_VideoStatus
+		if rc = C.OHAbility_VideoGetStatus(native, &state); rc != 0 {
+			v.fail(fmt.Errorf("ability: video status (%d)", int(rc)))
+			continue
+		}
+		if state.state == 4 {
+			v.fail(fmt.Errorf("ability: video playback (%d)", int(state.error)))
+			continue
+		}
+		if state.state != 0 {
+			v.mu.Lock()
+			c := v.controls
+			v.controls.flags = 0
+			v.mu.Unlock()
+			checks := []struct {
+				flag uint
+				call func() C.int
+			}{
+				{videoLoop, func() C.int { return C.OHAbility_VideoSetLoop(native, C.bool(c.loop)) }},
+				{videoRate, func() C.int { return C.OHAbility_VideoSetRate(native, C.double(c.rate)) }},
+				{videoVolume, func() C.int {
+					vol := c.volume
+					if c.muted {
+						vol = 0
+					}
+					return C.OHAbility_VideoSetVolume(native, C.double(vol))
+				}},
+				{videoSeek, func() C.int { return C.OHAbility_VideoSeek(native, C.int32_t(c.seek/time.Millisecond)) }},
+				{videoPlay, func() C.int { return C.OHAbility_VideoPlay(native, C.bool(c.playing)) }},
+			}
+			for _, check := range checks {
+				if c.flags&check.flag != 0 {
+					if code := check.call(); code != 0 {
+						v.fail(fmt.Errorf("ability: video command %d (%d)", check.flag, int(code)))
+					}
+				}
+			}
+		}
+		var latest services.VideoFrame
+		for count := 0; count < 8; count++ {
+			var frame C.OHAbility_VideoFrame
+			code := C.OHAbility_VideoReadFrame(native, &frame)
+			if code == 1 {
+				break
+			}
+			if code != 0 {
+				v.fail(fmt.Errorf("ability: video frame (%d)", int(code)))
+				break
+			}
+			w, h := int(frame.width), int(frame.height)
+			valid := w > 0 && h > 0 && w <= 4096 && h <= 4096 && uint64(frame.length) == uint64(w)*uint64(h)*4 && frame.rgba != nil
+			if valid {
+				latest = services.VideoFrame{Width: w, Height: h, RGBA: C.GoBytes(unsafe.Pointer(frame.rgba), C.int(frame.length))}
+			}
+			C.free(unsafe.Pointer(frame.rgba))
+			if !valid {
+				v.fail(fmt.Errorf("ability: invalid native video frame"))
+				break
+			}
+			if count == 7 {
+				v.notify()
+			}
+		}
+		v.mu.Lock()
+		if v.closed {
+			v.mu.Unlock()
+			return
+		}
+		changed := v.state != services.VideoState(state.state)
+		if v.err == nil {
+			v.state = services.VideoState(state.state)
+		}
+		v.width, v.height = int(state.width), int(state.height)
+		v.duration = time.Duration(max(0, int64(state.duration_ms))) * time.Millisecond
+		v.position = time.Duration(max(0, int64(state.position_ms))) * time.Millisecond
+		if latest.RGBA != nil {
+			latest.Sequence = v.frame.Sequence + 1
+			v.frame = latest
+			v.width, v.height = latest.Width, latest.Height
+			changed = true
+		}
+		wake := v.wake
+		closed = v.closed
+		v.mu.Unlock()
+		if changed && !closed && wake != nil {
+			wake()
+		}
+	}
+}
+func (v *nativeVideo) SetWake(wake func()) {
+	v.mu.Lock()
+	if !v.closed {
+		v.wake = wake
+	} else {
+		wake = nil
+	}
+	v.mu.Unlock()
+	if wake != nil {
+		wake()
+	}
+}
+func (v *nativeVideo) Frame() (services.VideoFrame, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.frame, !v.closed && v.frame.RGBA != nil
+}
+func (v *nativeVideo) State() (services.VideoState, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.closed {
+		return services.VideoEnded, v.err
+	}
+	return v.state, v.err
+}
+func (v *nativeVideo) Size() (int, int)        { v.mu.Lock(); defer v.mu.Unlock(); return v.width, v.height }
+func (v *nativeVideo) Duration() time.Duration { v.mu.Lock(); defer v.mu.Unlock(); return v.duration }
+func (v *nativeVideo) Position() time.Duration { v.mu.Lock(); defer v.mu.Unlock(); return v.position }
+func (v *nativeVideo) change(flag uint, fn func(*videoControls)) {
+	v.mu.Lock()
+	if !v.closed {
+		fn(&v.controls)
+		v.controls.flags |= flag
+	}
+	v.mu.Unlock()
+	v.notify()
+}
+func (v *nativeVideo) Play()  { v.change(videoPlay, func(c *videoControls) { c.playing = true }) }
+func (v *nativeVideo) Pause() { v.change(videoPlay, func(c *videoControls) { c.playing = false }) }
+func (v *nativeVideo) Seek(d time.Duration) {
+	if d < 0 || d/time.Millisecond > math.MaxInt32 {
+		v.fail(fmt.Errorf("ability: invalid video seek"))
+		return
+	}
+	v.change(videoSeek, func(c *videoControls) { c.seek = d })
+}
+func (v *nativeVideo) SetLoop(loop bool) {
+	v.change(videoLoop, func(c *videoControls) { c.loop = loop })
+}
+func (v *nativeVideo) SetRate(rate float64) {
+	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < .125 || rate > 4 {
+		v.fail(fmt.Errorf("ability: video rate must be 0.125..4"))
+		return
+	}
+	v.change(videoRate, func(c *videoControls) { c.rate = rate })
+}
+func (v *nativeVideo) SetVolume(volume float64) {
+	if math.IsNaN(volume) || math.IsInf(volume, 0) || volume < 0 || volume > 1 {
+		v.fail(fmt.Errorf("ability: invalid video volume"))
+		return
+	}
+	v.change(videoVolume, func(c *videoControls) { c.volume = volume })
+}
+func (v *nativeVideo) SetMuted(muted bool) {
+	v.change(videoVolume, func(c *videoControls) { c.muted = muted })
+}
+func (v *nativeVideo) Close() error {
+	v.mu.Lock()
+	v.closed = true
+	v.wake = nil
+	v.frame = services.VideoFrame{}
+	v.mu.Unlock()
+	v.notify()
+	<-v.done
+	return nil
+}
+func (p *Platform) closeVideos() {
+	p.videoMu.Lock()
+	p.videosClosed = true
+	var all []*nativeVideo
+	for v := range p.videos {
+		all = append(all, v)
+	}
+	p.videoMu.Unlock()
+	for _, v := range all {
+		_ = v.Close()
+	}
+}

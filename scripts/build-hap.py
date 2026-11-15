@@ -7,13 +7,16 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 def run(args,env=None):
     p=subprocess.run(list(map(str,args)),env=env,cwd=ROOT/'examples/hap',text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     return p
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--target');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--target')
+    parser.add_argument('--signed',action='store_true',help='Require the HAP signed by the local Hvigor signing configuration')
+    args=parser.parse_args()
     studio=Path(os.environ.get('DEVECO_STUDIO_HOME',str(Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents')))
     ability=Path(os.environ.get('ABILITY_ARKTS_ROOT',str(ROOT.parent/'openharmony-ability'))).resolve()
     if not (ability/'native_ability/oh-package.json5').is_file():raise SystemExit('ABILITY_ARKTS_ROOT must point to the Ability ArkTS repository')
@@ -50,6 +53,16 @@ def main():
     log=ROOT/'build/logs/hap.log';log.parent.mkdir(parents=True,exist_ok=True);log.write_text(p.stdout)
     if p.returncode:print(p.stdout[-12000:]);raise SystemExit(p.returncode)
     hap=ROOT/'examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap'
+    if args.signed:
+        signed=hap.with_name('entry-default-signed.hap')
+        if not signed.is_file():raise SystemExit('No signed HAP: configure local DevEco signing first')
+        # Reject an old signed output after an unsigned build. Signing may add
+        # entries, but every entry of the just-built package must be identical.
+        with zipfile.ZipFile(hap) as plain, zipfile.ZipFile(signed) as ready:
+            for entry in plain.namelist():
+                if entry not in ready.namelist() or plain.read(entry)!=ready.read(entry):
+                    raise SystemExit('Signed HAP does not match the newly built package: '+entry)
+        hap=signed
     native={str(p.relative_to(ROOT/'examples/hap/entry/libs')):hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'examples/hap/entry/libs').glob('*/libentry.so')}
     builds=[]
     for path in (ROOT/'build').glob('*/*/build.json'):
