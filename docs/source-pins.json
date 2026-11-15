@@ -22,8 +22,8 @@
   },
   "arktsHost": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability",
-    "revision": "814a41e59766a19c90b84a671726ddc4f0eb460d",
-    "note": "Default Web data cleanup, explicit-display window actions, social notification category and API 26 status bar capability guard depend on PR #128, not merged main. All 14 original BuildProfile.ets edits are preserved and excluded from commits.",
+    "revision": "c4e28e8e590e51b5ab0dac54b3dbd295b1defb6c",
+    "note": "Default Web cleanup, explicit-display window actions, social notifications, visible sender/image presentation and the API 26 tray guard depend on PR #128, not merged main. All 14 original BuildProfile.ets edits are preserved.",
     "pullRequest": "https://github.com/harmony-contrib/openharmony-ability/pull/128",
     "status": "OPEN; local cargo check, three-architecture Clippy, ArkTS lint/compile and hooks passed. Host Rust unit tests cannot link OHOS libraries on macOS; device runtime pending.",
     "baseMainRevision": "b8259a44a267a4df9ec2a19ab6e12a97458b67f3"
@@ -31,5 +31,5 @@
   "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
   "runtime": "Pending on selected USB device 2LQ0223A26006180 (ALN-AL00, API 26): remaining-capabilities representative-1 HAP f6009e3d027fa97219714ecb7231100784917302f288a07f1e0bbd3c4ce715e0 rejected with 9568320 (no signature file). No runtime pass is claimed.",
   "exactSources": "These revisions pin published source dependencies, including the explicitly identified open Ability PR. Each runtime artifact retains the actual build-time HEAD and working-tree digest in validation-followup-20261115.json; later documentation commits do not change its identity.",
-  "sourceOnlyValidation": "validation-notification-tray-20261116.json: social notification action and API 26 status bar support detection are wired; 17 plugin host tests, C ASAN, Go race/vet, ArkTS compile and arm64 native link passed. Previous HDR window validation remains in validation-window-color-20261116.json. No new HAP/device/emulator runtime pass; signing remains absent."
+  "sourceOnlyValidation": "validation-notification-presentation-20261116.json: MyGo sender eligibility matches its public contract, names use visible content and images use picture notifications; 23 plugin host tests, MyGo race/vet, ArkTS compile and arm64 native link passed. Earlier C/Rust/tray and HDR checks remain in their respective records. No new HAP/device/emulator runtime pass; signing is absent."
 }

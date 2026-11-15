@@ -965,12 +965,16 @@ func (p *optionPlatform) PopupMenu(id int, v []services.MenuItem, x, y int, pos 
 }
 func TestNotificationSenderSelectsSocialCategory(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		sender *backend.NotificationSender
+		name       string
+		sender     *backend.NotificationSender
+		wantSocial bool
+		wantName   string
 	}{
-		{"ordinary", nil},
-		{"sender-id-only", &backend.NotificationSender{ID: "sender"}},
-		{"sender-display", &backend.NotificationSender{Name: "Sender", Avatar: []byte{1, 2}}},
+		{"ordinary", nil, false, ""},
+		{"sender-id-only", &backend.NotificationSender{ID: "sender"}, false, ""},
+		{"sender-without-id", &backend.NotificationSender{Name: "Sender", Avatar: []byte{1, 2}}, false, ""},
+		{"sender-display", &backend.NotificationSender{ID: "sender", Name: "Sender", Avatar: []byte{1, 2}}, true, "Sender"},
+		{"sender-title-fallback", &backend.NotificationSender{ID: "sender", Avatar: []byte{1, 2}}, true, "Title"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &optionPlatform{Platform: testsupport.New()}
@@ -987,10 +991,13 @@ func TestNotificationSenderSelectsSocialCategory(t *testing.T) {
 				t.Fatal(calls, p.notifications)
 			}
 			got := p.notifications[0]
-			if got.Social != (tc.sender != nil) || !got.Silent || got.Group != "chat" {
+			if got.Social != tc.wantSocial || got.SenderName != tc.wantName || !got.Silent || got.Group != "chat" {
 				t.Fatal(got)
 			}
-			if tc.sender != nil && (got.SenderName != tc.sender.Name || !bytes.Equal(got.SenderAvatar, tc.sender.Avatar)) {
+			if tc.wantSocial && !bytes.Equal(got.SenderAvatar, tc.sender.Avatar) {
+				t.Fatal(got)
+			}
+			if !tc.wantSocial && len(got.SenderAvatar) != 0 {
 				t.Fatal(got)
 			}
 		})
@@ -1001,7 +1008,7 @@ func TestServiceOptionFallbacks(t *testing.T) {
 	p := &optionPlatform{Platform: testsupport.New()}
 	a := &Adapter{session: host.New(p)}
 	calls := 0
-	a.ShowNotification(&backend.Notification{ID: "n", Title: "Title", Subtitle: "Sub", Body: "Body", Silent: true, Image: []byte{1}, Sender: &backend.NotificationSender{Name: "Sender"}}, func(err error) {
+	a.ShowNotification(&backend.Notification{ID: "n", Title: "Title", Subtitle: "Sub", Body: "Body", Silent: true, Image: []byte{1}, Sender: &backend.NotificationSender{ID: "sender", Name: "Sender", Avatar: []byte{2}}}, func(err error) {
 		calls++
 		if err != nil {
 			t.Fatal(err)

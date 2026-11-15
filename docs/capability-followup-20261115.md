@@ -267,8 +267,8 @@ BuildProfile.ets 哈希全部保持不变，PR #128 未合并。项目签名配�
 - Ability 新增 `show-social`，复用具名 `ShowAvatarRequest`；头像可为空，设置
   `SOCIAL_COMMUNICATION` 槽位，保留分组、静默标记、图片和响应动作。旧 show action
   的分类行为不变。C facade 由 Rust AST 重新生成，120 秒交互期限保持一致。
-- MyGo 根据 `Sender != nil` 选择该 action，只有 ID、没有姓名／头像的发送者也会使用
-  社交通信分类。系统联系人和会话身份仍未提供，不能把分类当成 Sender ID 适配。
+- MyGo 的初始接线按 `Sender != nil` 选择该 action；后续复核公开框架约定后已修正为
+  ID 与头像均存在，具体见下一节。系统联系人和会话身份仍未提供，不能把分类当成 Sender ID 适配。
 - Ability 的托盘 add／add-items 在 API 26 支持查询可用时先检查当前设备状态。查询
   不支持、失败或会话中途销毁时，不分配图标、不注册回调、不发起添加；旧系统没有
   查询接口时保持原有调用路径。
@@ -283,3 +283,24 @@ arm64 integration 原生库 SHA-256：
 Ability 改动追加到 PR #128，未合并；原有 14 个 BuildProfile.ets 全部保持原字节。
 真机仍在线，签名配置仍为空；本轮仅编译 ArkTS／原生库，没有新 HAP 打包或运行验收。
 其他能力边界继续保留，不能据本轮结果宣称全量对齐。
+
+
+## 通知呈现与 Sender 约定修正（2026-11-16）
+
+最新结果见 [通知呈现验证](validation-notification-presentation-20261116.json)。本节替代上一阶段
+按 Sender 指针存在判断分类的接线，保留原阶段的构建和失败记录。
+
+- MyGo 的公开约定要求 Sender 的 ID 和 Avatar 都非空才应用发送者呈现；缺少其中任意
+  一项时保持普通通知。Name 为空使用通知 Title。适配器现在按这一约定选择社交通信分类
+  和头像；Ability 的直接 `show-social` action 本身仍允许空头像。
+- `additionalText` 不在通知中心显示。Ability 现在把发送者姓名放进可见正文；姓名已经
+  等于标题时不重复显示。请求里的标题、正文信息都保留。
+- 附图使用公开的 `NotificationPictureContent`，不依赖设备对 largeIcon 的显示策略。
+  解码为 RGBA8888、最长边 512 像素，保持宽高比且不放大小图，像素字节数小于 2 MiB。
+  发布失败或解码期间会话销毁时释放资源，不发布迟到通知。
+
+23 项插件宿主回归、MyGo 适配器 race／vet、ArkTS lint／真实 CompileArkTS、arm64 原生
+编译链接与提交 hooks 通过。C ABI、Rust 契约未再改动，沿用上一阶段校验；Rust 宿主测试
+的链接限制继续保留。原生库 SHA-256：
+`be41b2bc3945f3df32a02f9b394e4bedb7c375ae95a2f24dae1ac87ca29b47f6`。
+原有 14 个 BuildProfile.ets 不变，Ability PR #128 未合并，签名／设备回归仍未完成。

@@ -409,11 +409,16 @@ func (a *Adapter) ShowNotification(n *backend.Notification, done func(error)) {
 		}
 		sender := ""
 		var avatar []byte
-		if n.Sender != nil {
+		// MyGo leaves notifications ordinary when sender ID or avatar is absent.
+		social := n.Sender != nil && n.Sender.ID != "" && len(n.Sender.Avatar) > 0
+		if social {
 			sender = n.Sender.Name
+			if sender == "" {
+				sender = n.Title
+			}
 			avatar = append([]byte(nil), n.Sender.Avatar...)
 		}
-		err := s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body, Silent: n.Silent, Group: n.Group, Image: append([]byte(nil), n.Image...), SenderName: sender, SenderAvatar: avatar, Social: n.Sender != nil})
+		err := s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body, Silent: n.Silent, Group: n.Group, Image: append([]byte(nil), n.Image...), SenderName: sender, SenderAvatar: avatar, Social: social})
 		done(err)
 		if err != nil {
 			return

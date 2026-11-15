@@ -1,0 +1,164 @@
+{
+  "stage": "Notification sender eligibility, visible names and picture content",
+  "date": "2026-11-16",
+  "evidenceDirectory": "/Volumes/PSSD/code/go/openharmony-ability-go/build/notification-presentation-20261116",
+  "build": {
+    "sources": {
+      "abilityGo": {
+        "revision": "706f6ac41af3fcd299446d0a389e022ec623c9c0",
+        "sourceSha256": "1c116f8ed9af19c1217201819fca4bc0d1862f829e988b3abbad68ea5173ca3b"
+      },
+      "abilityC": {
+        "revision": "c40d15e6ed389983a9a63791ae8bc79e24977922",
+        "sourceSha256": "1cf85d5dc7e73cc76c2cf3c98bb8f675bd65b68b9d1ef0289b30a579a5ed2634"
+      },
+      "viva": {
+        "revision": "ee506c7db1a5f79973ebf853d4873e21fa862e98",
+        "sourceSha256": "840c971163f547f2604de71603d9ea6483945fc33a1e7d4733ef9d2d6b2546a5"
+      },
+      "mygo": {
+        "revision": "77382e793a7c76c92749be6be308eea39e445a2b",
+        "sourceSha256": "e67b5766fc16f6bfbb86cfede6e4ee6788c62934145852b7ecc8d478f8b467a3"
+      }
+    },
+    "example": "integration",
+    "arch": "arm64",
+    "go": "go version go1.27.3 darwin/arm64",
+    "toolchain": {
+      "target": {
+        "name": "darwin-arm64",
+        "goos": "darwin",
+        "goarch": "arm64"
+      },
+      "upstream": "go1.27.3",
+      "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+    },
+    "archiveSha256": "a32330cac2e0848657479fc74c595eee32ded67e11483bff1afe1d919a36ab01",
+    "librarySha256": "be41b2bc3945f3df32a02f9b394e4bedb7c375ae95a2f24dae1ac87ca29b47f6",
+    "library": "/Volumes/PSSD/code/go/openharmony-ability-go/build/integration/arm64-v8a/native/libentry.so",
+    "abilityCRevision": "c40d15e6ed389983a9a63791ae8bc79e24977922",
+    "abilityCDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "checks": [
+    {
+      "name": "mygo-test",
+      "command": [
+        "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+        "test",
+        "-race",
+        "-tags",
+        "mygo_custom_backend",
+        "./..."
+      ],
+      "exitCode": 0
+    },
+    {
+      "name": "mygo-vet",
+      "command": [
+        "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+        "vet",
+        "-tags",
+        "mygo_custom_backend",
+        "./..."
+      ],
+      "exitCode": 0
+    },
+    {
+      "name": "native",
+      "command": [
+        "python3",
+        "scripts/build-native.py",
+        "--example",
+        "integration",
+        "--arch",
+        "arm64"
+      ],
+      "exitCode": 0
+    },
+    {
+      "name": "ability-lint",
+      "command": [
+        "pnpm",
+        "run",
+        "lint:oxk"
+      ],
+      "exitCode": 0
+    },
+    {
+      "name": "arkts-compile",
+      "command": [
+        "/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw",
+        "default@CompileArkTS",
+        "--mode",
+        "module",
+        "-p",
+        "product=default",
+        "-p",
+        "module=entry@default",
+        "-p",
+        "buildMode=debug",
+        "--no-daemon"
+      ],
+      "exitCode": 0,
+      "sourceSha256": "e9af77fcdc3356c6a59f18b8c00828078df5e490265a3da3f3b3dd527618d27e"
+    }
+  ],
+  "pluginHostTests": {
+    "command": [
+      "node",
+      "--test",
+      "scripts/platform-presentation.test.cjs"
+    ],
+    "typescript": "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript",
+    "passed": 23,
+    "failed": 0,
+    "scope": "Actual plugin dispatch with platform doubles; not device presentation validation"
+  },
+  "nativeLibrary": {
+    "path": "/Volumes/PSSD/code/go/openharmony-ability-go/build/notification-presentation-20261116/libentry.so",
+    "sha256": "be41b2bc3945f3df32a02f9b394e4bedb7c375ae95a2f24dae1ac87ca29b47f6"
+  },
+  "abilityUserMetadata": {
+    "native_ability/BuildProfile.ets": true,
+    "plugins/accessibility/BuildProfile.ets": true,
+    "plugins/app-control/BuildProfile.ets": true,
+    "plugins/autostart/BuildProfile.ets": true,
+    "plugins/deep-link/BuildProfile.ets": true,
+    "plugins/files/BuildProfile.ets": true,
+    "plugins/global-shortcut/BuildProfile.ets": true,
+    "plugins/menu/BuildProfile.ets": true,
+    "plugins/notification/BuildProfile.ets": true,
+    "plugins/statusbar/BuildProfile.ets": true,
+    "plugins/system-state/BuildProfile.ets": true,
+    "plugins/url/BuildProfile.ets": true,
+    "plugins/webview/BuildProfile.ets": true,
+    "plugins/window/BuildProfile.ets": true
+  },
+  "runtime": {
+    "newHAPBuilt": false,
+    "newDeviceRun": false,
+    "newEmulatorRun": false,
+    "signingConfigs": [],
+    "previousInstallError": "9568320: no signature file"
+  },
+  "contractEvidence": {
+    "mygo": "mygo/modules.go NotificationSender: empty ID or Avatar leaves the notification ordinary; empty Name uses Title.",
+    "sdk": "NotificationBasicContent.additionalText is not displayed in the notification center. NotificationPictureContent displays attached pictures and allows up to 2 MiB of pixel data.",
+    "officialContentReference": "https://developer.huawei.com/consumer/en/doc/doccenter-references/api/js-apis-inner-notification-notificationcontent/"
+  },
+  "supersedes": "The initial Sender != nil routing in validation-notification-tray-20261116.json is superseded by the documented nonempty ID + Avatar eligibility check. Ability show-social itself still permits an empty avatar for direct category requests.",
+  "inheritedValidation": "C ABI and Rust definitions are unchanged from validation-notification-tray-20261116.json. The previous host Rust test linking limitation remains.",
+  "remaining": [
+    "System sender/contact/conversation identity is not provided by category/name/avatar presentation.",
+    "Ability PR #128 remains open; full runtime/signing and other capability gaps remain pending."
+  ],
+  "logSha256": {
+    "ability-commit.log": "e0954f6935e455e41634783ae5f4e284dd727182a12efeb2a5eb7c4d92df03c7",
+    "ability-lint.log": "29b3a3bc5258f704f222261c014e4f76b419de1d821c75688e4c525ae032da5f",
+    "arkts-compile.log": "e679f777e4e8dcdb1d6844a40b9af1c48b09c78f96260d0f12bc043958752420",
+    "mygo-test.log": "b2b1e0cffe26d31305df32c0772a856fc26ee5ee973f6c475edde69c75efcdc7",
+    "mygo-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "native.log": "dca24ec205604da0d4289eb0b808269dafb2f8cc842c30aadd829d70fd08474e",
+    "plugin-host.log": "bf84e6face829e5c988cbfc668070519324bf01f9a6b16ee3f9f89d9e794575b"
+  }
+}
