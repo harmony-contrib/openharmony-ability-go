@@ -14,6 +14,9 @@ int og_plugin_window(uint64_t, uint32_t, int, int, int64_t, int64_t, int64_t,
                      int64_t, const char *);
 int og_plugin_window_icon(uint64_t, const unsigned char *, size_t, uint32_t);
 int og_plugin_window_state(uint64_t, uint32_t, int);
+int og_plugin_window_geometry(uint64_t, uint32_t);
+int og_plugin_window_display_bounds(
+    uint64_t, const OHAbility_WindowDisplayBoundsRequest *);
 int og_plugin_custom_cursor(uint64_t, uint32_t, const unsigned char *, size_t,
                             uint32_t, uint32_t, uint32_t, uint32_t);
 int og_plugin_url(uint64_t, int, const char *);

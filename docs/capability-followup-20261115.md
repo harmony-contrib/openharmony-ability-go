@@ -76,3 +76,23 @@ PC 状态栏及菜单专属能力必须在支持对应系统能力的设备验�
 - **系统及设备差异**：手机不具备 PC 状态栏；物理鼠标、焦点权限、通知授权和系统菜单层级规则仍适用。SDK 没有 response drain 通知，流式写出不等于网络级背压保证。
 
 前两轮代表包及源码摘要保留在机器记录中。文档／依赖 pin 的后续提交不会被冒充为新包的运行证据。
+
+## 追加补齐：多屏几何与 WebView 焦点
+
+本阶段的产物及输入快照见 [追加验证记录](validation-remaining-20261115.json)。以下为新实现和宿主验证，尚不代表设备回归通过。
+
+- Ability 新增具名 `get-geometry-on-display`／`set-bounds-on-display` action；区分窗口外框、原生内容和嵌入组件区域。指定不存在的显示器会报错；隐藏独立窗口只更新创建参数。旧 `move-to` 契约保持不变。
+- Ability C 增加 API 20 显示器原点快照和 `CreateSubWindowOnDisplay`，保留原创建参数结构。拖放同时携带组件内、全局桌面物理坐标；新增字段仍在既有事件 union 容量内。
+- MyGo 与 Viva 使用统一的混合 DPI 坐标空间：原点按最小显示缩放、屏内偏移按该屏缩放。覆盖屏幕／鼠标、窗口创建／移动／内容边界、MyGo 物理窗口状态保存恢复和跨屏拖放；查询重新读取布局，显示器缺失不伪造坐标。
+- MyGo WebView 焦点进入支持同源 iframe、开放 Shadow DOM、slot、radio 组、编辑宿主及页面自行重定向焦点。22 类页面的 Tab／Shift+Tab 入口与真实 Chromium 按键对照，共 44 个检查通过。跨源、封闭 shadow tree 和所有浏览器内部可聚焦目标的完整语义仍不承诺。
+
+验证：C core／生成插件 ASAN、显示器 ASAN+UBSAN、full／trim／core SDK 构建通过；C 拖放布局三架构语法检查通过。Go 根模块、MyGo／Viva 适配器 race／vet 通过；Ability 三架构 Clippy、ArkTS lint 及实际提交钩子通过。框架 MyGo／Viva 主线未修改，本阶段无需重新计算其默认应用体积。
+
+新代表包 `build/remaining-capabilities-20261115/representative-1/integration-arm64.hap`：
+
+- HAP SHA-256：`f6009e3d027fa97219714ecb7231100784917302f288a07f1e0bbd3c4ce715e0`
+- 原生库 SHA-256：`c0dce4323e4663a225aed9027ed2b75dc5794f627e144b942132afa0a7ec34ff`
+- native／HAP 构建通过，压缩包内原生库哈希与构建记录一致。
+- 指定真机 `2LQ0223A26006180` 在线；安装返回 `9568320: no signature file`。HDC 退出码 0 不等于安装成功；未启动、未做功能回归，也未展开其他 HAP。
+
+HDR 保真输出、解码纹理直接采样、完整焦点边界及上文列出的 SDK 契约差异仍需继续处理。多屏源码及浏览器测试通过不能替代真实扩展屏、ArkWeb 和已签名 HAP 的运行验收。

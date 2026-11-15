@@ -76,6 +76,18 @@ func (a *Adapter) ensureSubWindow() error {
 	if c.HasOrigin {
 		cfg.X, cfg.Y = float64(c.Origin.X)*scale, float64(c.Origin.Y)*scale
 	}
+	if _, ok := a.session.Platform().(services.DesktopWindows); ok {
+		space, err := a.desktopSpace()
+		if err != nil {
+			return err
+		}
+		id, pixels, ok := space.Place(services.Bounds{X: int(c.Origin.X), Y: int(c.Origin.Y), Width: c.Width, Height: c.Height}, false)
+		if !ok {
+			return fmt.Errorf("viva: invalid initial window bounds")
+		}
+		cfg.HasDisplayID, cfg.DisplayID = true, id
+		cfg.X, cfg.Y, cfg.Width, cfg.Height = float64(pixels.X), float64(pixels.Y), float64(pixels.Width), float64(pixels.Height)
+	}
 	id, err := mw.CreateSubWindow(cfg)
 	if err != nil {
 		return err

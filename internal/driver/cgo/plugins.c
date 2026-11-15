@@ -35,9 +35,12 @@ void og_plugin_window_closed(uint32_t window_id) {
   uint_fast64_t pending = (uint_fast64_t)window_id + 1;
   atomic_compare_exchange_strong(&og_window_move_pending, &pending, 0);
 }
-int og_create_sub_window(OGSubWindow options, uint32_t *out_window_id,
+int og_create_sub_window(OGSubWindow options, bool has_display,
+                         uint64_t display_id, uint32_t *out_window_id,
                          char *err, size_t err_cap) {
-  int rc = OHAbility_CreateSubWindow(&options, out_window_id);
+  int rc = has_display ? OHAbility_CreateSubWindowOnDisplay(
+                             &options, display_id, out_window_id)
+                       : OHAbility_CreateSubWindow(&options, out_window_id);
   if (err && err_cap) {
     err[0] = '\0';
     if (rc)
@@ -56,6 +59,25 @@ static void result(uint64_t token, int status, int value, const char *text,
 static void window_done(int s, const OHAbility_WindowAcknowledgement *r,
                         const char *e, void *u) {
   result((uintptr_t)u, s, r && r->accepted, NULL, e);
+}
+extern void GoAbilityPluginWindowGeometry(uint64_t, int,
+                                          OHAbility_WindowDisplayGeometry *,
+                                          char *);
+static void window_geometry_done(int s,
+                                 const OHAbility_WindowDisplayGeometry *r,
+                                 const char *e, void *u) {
+  GoAbilityPluginWindowGeometry(
+      (uintptr_t)u, s, (OHAbility_WindowDisplayGeometry *)r, (char *)e);
+}
+int og_plugin_window_geometry(uint64_t token, uint32_t window_id) {
+  OHAbility_WindowIdRequest r = {.window_id = window_id};
+  return OHAbility_Window_GetGeometryOnDisplay(&r, NULL, window_geometry_done,
+                                               (void *)(uintptr_t)token);
+}
+int og_plugin_window_display_bounds(
+    uint64_t token, const OHAbility_WindowDisplayBoundsRequest *r) {
+  return OHAbility_Window_SetBoundsOnDisplay(r, NULL, window_done,
+                                             (void *)(uintptr_t)token);
 }
 static void sleep_acquired(int s, const OHAbility_PreventSleepResponse *r,
                            const char *e, void *u) {

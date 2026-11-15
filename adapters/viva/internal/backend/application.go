@@ -67,7 +67,11 @@ func (a *Adapter) initialWindow(c app.BackendConfig) {
 		apply(services.WindowRequest{Action: services.WindowLimits, A: px(c.MinWidth), B: px(c.MinHeight)})
 	}
 	if c.HasOrigin {
-		apply(services.WindowRequest{Action: services.WindowMove, A: int(float64(c.Origin.X) * scale), B: int(float64(c.Origin.Y) * scale)})
+		if _, ok := a.session.Platform().(services.DesktopWindows); ok {
+			_ = a.postWindow(func() { a.serviceError = a.placeDesktopContent(c) })
+		} else {
+			apply(services.WindowRequest{Action: services.WindowMove, A: int(float64(c.Origin.X) * scale), B: int(float64(c.Origin.Y) * scale)})
+		}
 	}
 	switch c.WindowMode {
 	case app.BackendWindowFrameless:

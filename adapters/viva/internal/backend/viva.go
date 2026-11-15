@@ -49,34 +49,35 @@ type Adapter struct {
 	webViews        map[uint32]*webView
 	nativeViews     []app.BackendNativeView
 
-	serviceError error
-	proxyRelease func()
-	fullscreen   bool
-	maximized    bool
-	minimized    bool
-	cursorState  services.CursorState
-	session      *host.Session
-	device       gpu.GLES
-	text         *textEngine
-	config       *app.BackendConfig
-	rectangles   []app.BackendRectangle
-	labels       []label
-	pictures     map[pictureKey]*picture
-	discarded    []gpu.Texture
-	pictureClock uint64
-	input        *app.BackendTextInput
-	inputCaret   host.Rect
-	dragging     bool
-	dragAnchor   int
-	inputScroll  float32
-	modifiers    gfx.Modifiers
-	redraw       atomic.Bool
-	closed       bool
-	visible      bool
-	frameMu      sync.RWMutex
-	frameReady   bool
-	bounds       gfx.Rect
-	Detail       func() string
+	serviceError        error
+	proxyRelease        func()
+	fullscreen          bool
+	maximized           bool
+	minimized           bool
+	cursorState         services.CursorState
+	session             *host.Session
+	device              gpu.GLES
+	text                *textEngine
+	config              *app.BackendConfig
+	rectangles          []app.BackendRectangle
+	labels              []label
+	pictures            map[pictureKey]*picture
+	discarded           []gpu.Texture
+	pictureClock        uint64
+	input               *app.BackendTextInput
+	inputCaret          host.Rect
+	dragging            bool
+	dragAnchor          int
+	inputScroll         float32
+	modifiers           gfx.Modifiers
+	redraw              atomic.Bool
+	closed              bool
+	visible             bool
+	frameMu             sync.RWMutex
+	frameReady          bool
+	desktopFrameInvalid bool
+	bounds              gfx.Rect
+	Detail              func() string
 }
 type label struct {
 	picture             *picture
@@ -270,7 +271,7 @@ func (a *Adapter) Show() {
 func (a *Adapter) FrameBounds() (gfx.Rect, bool) {
 	a.frameMu.RLock()
 	defer a.frameMu.RUnlock()
-	return a.bounds, a.frameReady && !a.session.Closed()
+	return a.bounds, a.frameReady && !a.desktopFrameInvalid && !a.session.Closed()
 }
 func (w window) Frame() (gfx.Rect, bool) { return w.FrameBounds() }
 
@@ -369,6 +370,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		force = true
 	case host.ConfigurationChanged:
 		app.BackendAppearanceChanged()
+		a.refreshDesktopFrame()
 		force = true
 	case host.CloseRequested:
 		a.CloseWindow()
@@ -384,6 +386,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		a.bounds.X = float32(e.Surface.OriginX / e.Surface.Scale)
 		a.bounds.Y = float32(e.Surface.OriginY / e.Surface.Scale)
 		a.frameMu.Unlock()
+		a.refreshDesktopFrame()
 		if c.OnFrameChange != nil {
 			bounds, _ := a.FrameBounds()
 			c.OnFrameChange(bounds)
@@ -396,6 +399,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		a.frameMu.Lock()
 		a.bounds = gfx.Rect{X: float32(e.Surface.OriginX / e.Surface.Scale), Y: float32(e.Surface.OriginY / e.Surface.Scale), Width: float32(w), Height: float32(h)}
 		a.frameMu.Unlock()
+		a.refreshDesktopFrame()
 		if c.OnResize != nil {
 			f, err = c.OnResize(app.BackendSize{Width: float32(w), Height: float32(h), Scale: float32(e.Surface.Scale)})
 		}

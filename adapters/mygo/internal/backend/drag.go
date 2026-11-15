@@ -173,8 +173,26 @@ func (a *Adapter) dragEnded(d host.Drag) {
 	if scale <= 0 {
 		scale = 1
 	}
+	x, y := int(d.X+surface.OriginX/scale), int(d.Y+surface.OriginY/scale)
+	var pointErr error
+	if d.HasGlobalPoint {
+		x, y = 0, 0
+		space, err := a.displaySpace()
+		if err != nil {
+			pointErr = err
+		} else {
+			var ok bool
+			x, y, ok = space.GlobalPointer(d.GlobalX, d.GlobalY)
+			if !ok {
+				pointErr = fmt.Errorf("mygo: drag display unavailable")
+			}
+		}
+	}
+	if pointErr != nil {
+		a.serviceError = pointErr
+	}
 	w.finishDrag(transfer.Result{Operation: operation, Canceled: canceled,
-		Point: image.Pt(int(d.X+surface.OriginX/scale), int(d.Y+surface.OriginY/scale))})
+		Point: image.Pt(x, y), Err: pointErr})
 }
 func (w *window) dragEvent(e host.Event) error {
 	if len(w.dragState.formats) == 0 {

@@ -291,11 +291,7 @@ func (v *webView) Focus() {
 }
 func (v *webView) TabInto(back bool) {
 	v.Focus()
-	script := `(()=>{const nodes=Array.from(document.querySelectorAll('a[href],area[href],button,input,select,textarea,iframe,[contenteditable],[tabindex]')).filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&!el.closest('[inert]')&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible');nodes.sort((a,b)=>{const x=a.tabIndex||Infinity,y=b.tabIndex||Infinity;return x-y});const el=nodes[0];el?.focus()})()`
-	if back {
-		script = strings.Replace(script, "nodes[0]", "nodes[nodes.length-1]", 1)
-	}
-	v.Eval(script)
+	v.Eval(services.WebViewTabIntoScript(back))
 }
 func (v *webView) SetBackgroundColor(c backend.Color) {
 	v.do(func() error { return v.native.SetWebViewBackgroundColor(v.id, webColor(c)) })

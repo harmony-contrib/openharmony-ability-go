@@ -205,7 +205,8 @@ func GoAbilityEvent(raw *C.OGEvent) {
 		Pointer: host.Pointer{Action: host.PointerAction(raw.action), ID: int32(raw.id), Button: uint8(raw.button), Touch: raw.touch != 0, X: float64(raw.x), Y: float64(raw.y), ScreenX: float64(raw.screen_x), ScreenY: float64(raw.screen_y)},
 		Key:     host.Key{Code: int32(raw.code), Rune: rune(raw.count), Down: raw.down != 0}, X: float64(raw.x), Y: float64(raw.y)}
 	if e.Kind >= host.DragEnter && e.Kind <= host.DragEnd {
-		e.Drag = host.Drag{X: e.X, Y: e.Y, Text: e.Text, Operation: int(raw.operation), Result: int(raw.result)}
+		e.Drag = host.Drag{X: e.X, Y: e.Y, Text: e.Text, Operation: int(raw.operation), Result: int(raw.result),
+			HasGlobalPoint: raw.drag_has_global != 0, GlobalX: float64(raw.drag_global_x), GlobalY: float64(raw.drag_global_y)}
 		if raw.drag_entry_count <= C.OH_ABILITY_DRAG_MAX_ENTRIES && raw.drag_entries != nil {
 			for _, entry := range unsafe.Slice(raw.drag_entries, int(raw.drag_entry_count)) {
 				if entry.length <= 16<<20 && (entry.length == 0 || entry.data != nil) {

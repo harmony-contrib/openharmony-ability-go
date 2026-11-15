@@ -12,6 +12,8 @@ typedef struct {
   double scale, x, y, origin_x, origin_y, pointer_x, pointer_y, screen_x,
       screen_y;
   int operation, result;
+  int drag_has_global;
+  double drag_global_x, drag_global_y;
   int64_t node_id;
   const char *text, *uris, *argument;
   const OHAbility_DragEntry *drag_entries;
@@ -27,7 +29,8 @@ int og_metrics_for(uint32_t window_id, int *width, int *height, int *x, int *y,
 int og_window_surface_ready(uint32_t window_id);
 OHNativeWindow *og_lock_window_for(uint32_t window_id);
 typedef OHAbility_SubWindowOptions OGSubWindow;
-int og_create_sub_window(OGSubWindow options, uint32_t *out_window_id,
+int og_create_sub_window(OGSubWindow options, bool has_display,
+                         uint64_t display_id, uint32_t *out_window_id,
                          char *err, size_t err_cap);
 int og_measure(const char *text, OGStyle style, OGTextMetrics *out);
 int og_raster(const char *text, OGStyle style, double scale,

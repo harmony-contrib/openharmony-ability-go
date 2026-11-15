@@ -6,6 +6,7 @@ package cgo
 #include <stdlib.h>
 #include "plugins.h"
 #include "bridge.h"
+#include <oh_ability_display_layout.h>
 */
 import "C"
 import (
@@ -19,6 +20,7 @@ import (
 )
 
 type pluginResult struct {
+	geometry services.WindowGeometry
 	checked  bool
 	cookies  []services.WebViewCookie
 	codes    []int32
@@ -139,6 +141,46 @@ func (p *Platform) WindowOperation(request services.WindowRequest) error {
 	return nil
 }
 func (p *Platform) WindowState(maximized bool) (bool, error) { return p.WindowStateFor(0, maximized) }
+
+//export GoAbilityPluginWindowGeometry
+func GoAbilityPluginWindowGeometry(token C.uint64_t, status C.int, value *C.OHAbility_WindowDisplayGeometry, errorText *C.char) {
+	r := pluginResult{err: pluginError(int(status), C.GoString(errorText))}
+	if value != nil {
+		convert := func(b C.OHAbility_RawRect) services.Bounds {
+			return services.Bounds{X: int(b.left), Y: int(b.top), Width: int(b.width), Height: int(b.height)}
+		}
+		r.geometry = services.WindowGeometry{DisplayID: int64(value.display_id), Bounds: convert(value.bounds), ContentBounds: convert(value.content_bounds)}
+		if bool(value.has_component_bounds) {
+			r.geometry.HasComponentBounds = true
+			r.geometry.ComponentBounds = convert(value.component_bounds)
+		}
+	} else if r.err == nil {
+		r.err = fmt.Errorf("ability: missing window geometry")
+	}
+	finishPlugin(uint64(token), r)
+}
+
+func (p *Platform) WindowGeometry(windowID int) (services.WindowGeometry, error) {
+	if windowID < 0 || uint64(windowID) > 1<<32-1 {
+		return services.WindowGeometry{}, fmt.Errorf("ability: invalid window ID")
+	}
+	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_window_geometry(t, C.uint32_t(windowID)) })
+	return r.geometry, err
+}
+
+func (p *Platform) SetWindowBoundsOnDisplay(windowID int, displayID int64, bounds services.Bounds) error {
+	if windowID < 0 || uint64(windowID) > 1<<32-1 || displayID < 0 || displayID > 1<<53-1 ||
+		bounds.X < -1<<31 || bounds.X > 1<<31-1 || bounds.Y < -1<<31 || bounds.Y > 1<<31-1 ||
+		bounds.Width <= 0 || bounds.Width > 1<<31-1 || bounds.Height <= 0 || bounds.Height > 1<<31-1 {
+		return fmt.Errorf("ability: invalid display window bounds")
+	}
+	r := C.OHAbility_WindowDisplayBoundsRequest{window_id: C.int64_t(windowID), display_id: C.int64_t(displayID),
+		x: C.int64_t(bounds.X), y: C.int64_t(bounds.Y), width: C.int64_t(bounds.Width), height: C.int64_t(bounds.Height)}
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_window_display_bounds(t, &r) })
+}
+
+var _ services.DesktopWindows = (*Platform)(nil)
+
 func (p *Platform) WindowStateFor(windowID int, maximized bool) (bool, error) {
 	if windowID < 0 || uint64(windowID) > 1<<32-1 {
 		return false, fmt.Errorf("ability: invalid window ID")
@@ -195,7 +237,26 @@ func (p *Platform) CheckURLScheme(value string) (bool, error) {
 }
 func (p *Platform) Displays() ([]services.Display, error) {
 	r, e := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_displays(t) })
-	return r.displays, e
+	if e != nil {
+		return nil, e
+	}
+	for i := range r.displays {
+		d := &r.displays[i]
+		if d.ID < 0 {
+			return nil, fmt.Errorf("ability: negative display ID")
+		}
+		var position C.OHAbility_DisplayPosition
+		if code := C.OHAbility_DisplayPosition_Get(C.uint64_t(d.ID), &position); code != 0 {
+			// A sole primary display defines the coordinate origin even where the
+			// device lacks extended-display support. Never invent a multi-screen layout.
+			if len(r.displays) == 1 && d.Primary {
+				continue
+			}
+			return nil, pluginError(int(code), "display position")
+		}
+		d.X, d.Y = int(position.x), int(position.y)
+	}
+	return r.displays, nil
 }
 func (p *Platform) BundleCodeDir() (string, error) {
 	r, e := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_code_dir(t) })
@@ -386,6 +447,9 @@ func (p *Platform) SetWindowIcon(rgba []byte, width, height int) error {
 var _ services.WindowIcon = (*Platform)(nil)
 
 func (p *Platform) CreateSubWindow(cfg services.SubWindowConfig) (int, error) {
+	if cfg.HasDisplayID && (cfg.DisplayID < 0 || cfg.DisplayID > 1<<53-1) {
+		return 0, fmt.Errorf("ability: invalid display ID")
+	}
 	name, err := cstring(cfg.Name)
 	if err != nil {
 		return 0, err
@@ -403,7 +467,7 @@ func (p *Platform) CreateSubWindow(cfg services.SubWindowConfig) (int, error) {
 		show: C.bool(cfg.Show), focus: C.bool(cfg.Focus), modal: C.bool(cfg.Modal), independent: C.bool(cfg.Independent)}
 	var id C.uint32_t
 	var message [256]C.char
-	if rc := C.og_create_sub_window(options, &id, &message[0], C.size_t(len(message))); rc != 0 {
+	if rc := C.og_create_sub_window(options, C.bool(cfg.HasDisplayID), C.uint64_t(cfg.DisplayID), &id, &message[0], C.size_t(len(message))); rc != 0 {
 		return 0, pluginError(int(rc), C.GoString(&message[0]))
 	}
 	if id == 0 {

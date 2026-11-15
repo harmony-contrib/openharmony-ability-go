@@ -44,6 +44,20 @@ func basicServices(s *host.Session) (string, error) {
 	if len(displays) == 0 {
 		return "", fmt.Errorf("plugin probe: no displays")
 	}
+	desktop, ok := s.Platform().(services.DesktopWindows)
+	if !ok {
+		return "", fmt.Errorf("plugin probe desktop geometry: %w", host.ErrUnsupported)
+	}
+	geometry, err := desktop.WindowGeometry(0)
+	if err != nil {
+		return "", fmt.Errorf("plugin probe desktop geometry: %w", err)
+	}
+	if geometry.Bounds.Width <= 0 || geometry.Bounds.Height <= 0 || !geometry.HasComponentBounds || geometry.ComponentBounds.Width <= 0 || geometry.ComponentBounds.Height <= 0 {
+		return "", fmt.Errorf("plugin probe: invalid window/component geometry: %+v", geometry)
+	}
+	if _, ok := services.NewDisplaySpace(displays).RectOnDisplay(geometry.DisplayID, geometry.ComponentBounds); !ok {
+		return "", fmt.Errorf("plugin probe: window references unknown display %d", geometry.DisplayID)
+	}
 	path, err := native.BundleCodeDir()
 	if err != nil {
 		return "", err

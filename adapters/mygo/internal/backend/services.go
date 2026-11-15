@@ -54,12 +54,16 @@ func (w *window) configure(r services.WindowRequest) error {
 }
 func (w *window) WindowOperation(r services.WindowRequest) error { return w.configure(r) }
 func (w *window) queueWindow(r services.WindowRequest, applied func()) {
+	w.queueMutation(func() error { return w.configure(r) }, applied)
+}
+
+func (w *window) queueMutation(apply func() error, applied func()) {
 	var run func()
 	run = func() {
 		if w.closed || w.a.closed {
 			return
 		}
-		if err := w.configure(r); err != nil {
+		if err := apply(); err != nil {
 			if errors.Is(err, host.ErrSurfaceLost) && w.id < 0 {
 				w.pendingWindow = append(w.pendingWindow, run)
 			} else {
@@ -218,17 +222,10 @@ func (s screen) Displays() []backend.Display {
 		return nil
 	}
 	var out []backend.Display
+	space := services.NewDisplaySpace(values)
 	for _, v := range values {
-		scale := v.Scale
-		if scale <= 0 {
-			scale = 1
-		}
-		dip := func(n int) int { return int(math.Round(float64(n) / scale)) }
-		work := backend.Rect{X: dip(v.WorkArea.X), Y: dip(v.WorkArea.Y), Width: dip(v.WorkArea.Width), Height: dip(v.WorkArea.Height)}
-		if work.Width <= 0 || work.Height <= 0 {
-			work = backend.Rect{Width: dip(v.Width), Height: dip(v.Height)}
-		}
-		out = append(out, backend.Display{ID: v.ID, Bounds: backend.Rect{Width: dip(v.Width), Height: dip(v.Height)}, WorkArea: work, ScaleFactor: scale, Primary: v.Primary})
+		bounds, work, scale, _ := space.DisplayBounds(v.ID)
+		out = append(out, backend.Display{ID: v.ID, Bounds: backend.Rect(bounds), WorkArea: backend.Rect(work), ScaleFactor: scale, Primary: v.Primary})
 	}
 	return out
 }
@@ -243,14 +240,18 @@ func (s screen) CursorPoint() backend.Point {
 		s.a.serviceError = err
 		return backend.Point{}
 	}
-	for _, display := range s.Displays() {
-		if display.ID == point.DisplayID {
-			scale := display.ScaleFactor
-			if scale <= 0 {
-				scale = 1
-			}
-			return backend.Point{X: int(math.Round(point.X / scale)), Y: int(math.Round(point.Y / scale))}
-		}
+	system, err := s.a.system()
+	if err != nil {
+		s.a.serviceError = err
+		return backend.Point{}
+	}
+	displays, err := system.Displays()
+	if err != nil {
+		s.a.serviceError = err
+		return backend.Point{}
+	}
+	if x, y, ok := services.NewDisplaySpace(displays).Pointer(point); ok {
+		return backend.Point{X: x, Y: y}
 	}
 	s.a.serviceError = fmt.Errorf("mygo: pointer display unavailable")
 	return backend.Point{}
@@ -498,14 +499,9 @@ func (w *window) SetIgnoreMouseEvents(on bool) {
 	w.queueWindow(services.WindowRequest{Action: services.WindowTouchable, On: !on}, func() { w.ignoresMouse = on })
 }
 func (w *window) SetBounds(bounds backend.Rect) {
-	s := w.currentSurface().Scale
-	if s <= 0 {
-		s = 1
-	}
-	w.queueWindow(services.WindowRequest{Action: services.WindowMove, A: int(float64(bounds.X) * s), B: int(float64(bounds.Y) * s)}, nil)
-	w.queueWindow(services.WindowRequest{Action: services.WindowResize, A: int(float64(bounds.Width) * s), B: int(float64(bounds.Height) * s)}, nil)
+	w.placeBounds(bounds, false, false)
 }
-func (w *window) SetContentBounds(r backend.Rect) { w.SetBounds(r) }
+func (w *window) SetContentBounds(r backend.Rect) { w.placeBounds(r, false, true) }
 func (w *window) Center() {
 	if list := w.a.Screen().Displays(); len(list) > 0 {
 		d := list[0]

@@ -35,7 +35,6 @@ type Adapter struct {
 
 	serviceError  error
 	notifications map[string]bool
-	pointer       backend.Point
 	awake         int
 	backend.Base
 	session       *host.Session
@@ -310,11 +309,6 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		if p.Action != host.PointerLeave {
 			a.pointerID = p.ID
 		}
-		scale := w.currentSurface().Scale
-		if scale <= 0 {
-			scale = 1
-		}
-		a.pointer = backend.Point{X: int(p.X + w.currentSurface().OriginX/scale), Y: int(p.Y + w.currentSurface().OriginY/scale)}
 		ev.X, ev.Y = p.X, p.Y
 		ev.Button = max(0, int(p.Button)-1)
 		ev.Clicks = 1
@@ -580,6 +574,14 @@ func (w *window) SetTitle(v string) {
 }
 func (w *window) Title() string { return w.opts.Title }
 func (w *window) Bounds() backend.Rect {
+	if g, space, supported, err := w.desktopGeometry(); supported {
+		if err != nil {
+			w.a.serviceError = err
+			return backend.Rect{}
+		}
+		r, _ := space.RectOnDisplay(g.DisplayID, g.Bounds)
+		return backend.Rect(r)
+	}
 	a, b, _ := w.Size()
 	s := w.currentSurface().Scale
 	if s <= 0 {
@@ -587,8 +589,22 @@ func (w *window) Bounds() backend.Rect {
 	}
 	return backend.Rect{X: int(w.currentSurface().OriginX / s), Y: int(w.currentSurface().OriginY / s), Width: int(a), Height: int(b)}
 }
-func (w *window) ContentBounds() backend.Rect { return w.Bounds() }
-func (w *window) IsVisible() bool             { return w.visible && !w.closed }
+func (w *window) ContentBounds() backend.Rect {
+	if g, space, supported, err := w.desktopGeometry(); supported {
+		if err != nil {
+			w.a.serviceError = err
+			return backend.Rect{}
+		}
+		content := g.ContentBounds
+		if g.HasComponentBounds {
+			content = g.ComponentBounds
+		}
+		r, _ := space.RectOnDisplay(g.DisplayID, content)
+		return backend.Rect(r)
+	}
+	return w.Bounds()
+}
+func (w *window) IsVisible() bool { return w.visible && !w.closed }
 func (w *window) Show() {
 	w.wantShow, w.wantFocus = true, w.opts.Focusable
 	w.queueWindow(services.WindowRequest{Action: services.WindowShow}, func() {

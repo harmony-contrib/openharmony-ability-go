@@ -23,10 +23,13 @@ func (w *window) applyInitialOptions() {
 	}
 	if o.StateBounds != nil {
 		r := *o.StateBounds
-		w.queueWindow(services.WindowRequest{Action: services.WindowMove, A: r.X, B: r.Y}, nil)
-		w.queueWindow(services.WindowRequest{Action: services.WindowResize, A: r.Width, B: r.Height}, nil)
+		w.placeBounds(r, true, false)
 	} else if !o.Center && (o.X != 0 || o.Y != 0) {
-		w.queueWindow(services.WindowRequest{Action: services.WindowMove, A: int(float64(o.X) * scale), B: int(float64(o.Y) * scale)}, nil)
+		if _, ok := w.a.session.Platform().(services.DesktopWindows); ok {
+			w.SetBounds(backend.Rect{X: o.X, Y: o.Y, Width: o.Width, Height: o.Height})
+		} else {
+			w.queueWindow(services.WindowRequest{Action: services.WindowMove, A: int(float64(o.X) * scale), B: int(float64(o.Y) * scale)}, nil)
+		}
 	}
 	if o.Frameless {
 		w.queueWindow(services.WindowRequest{Action: services.WindowDecorations, On: false}, nil)
@@ -130,6 +133,13 @@ func (w *window) ensureSubWindow() error {
 	if o.StateBounds != nil {
 		r := o.StateBounds
 		cfg.X, cfg.Y, cfg.Width, cfg.Height = float64(r.X), float64(r.Y), float64(r.Width), float64(r.Height)
+	}
+	if id, pixels, supported, err := w.initialDisplayPlacement(); supported {
+		if err != nil {
+			return err
+		}
+		cfg.HasDisplayID, cfg.DisplayID = true, id
+		cfg.X, cfg.Y, cfg.Width, cfg.Height = float64(pixels.X), float64(pixels.Y), float64(pixels.Width), float64(pixels.Height)
 	}
 	if c := o.BackgroundColor; c != nil {
 		cfg.HasBackground = true

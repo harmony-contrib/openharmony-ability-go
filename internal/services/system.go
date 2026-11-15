@@ -5,6 +5,7 @@ import "github.com/harmony-contrib/openharmony-ability-go/internal/host"
 type Bounds struct{ X, Y, Width, Height int }
 type Display struct {
 	ID            int64
+	X, Y          int // Physical display origin relative to the primary display.
 	Width, Height int
 	Scale         float64
 	WorkArea      Bounds
@@ -113,6 +114,8 @@ type WindowIcon interface {
 
 // SubWindowConfig describes a native XComponent window. Dimensions are pixels.
 type SubWindowConfig struct {
+	HasDisplayID                            bool
+	DisplayID                               int64
 	Name                                    string
 	NativeModuleName                        string
 	Width, Height, X, Y                     float64
@@ -127,6 +130,22 @@ type MultiWindow interface {
 	DestroySubWindow(windowID int) error
 	WindowStateFor(windowID int, maximized bool) (bool, error)
 	SubWindowSurface(windowID int) (host.Surface, bool)
+}
+
+// WindowGeometry uses physical coordinates relative to DisplayID. ContentBounds
+// is the drawable area; Bounds also includes the native decorations.
+type WindowGeometry struct {
+	DisplayID             int64
+	Bounds, ContentBounds Bounds
+	ComponentBounds       Bounds
+	HasComponentBounds    bool
+}
+
+// DesktopWindows extends window operations without changing the historical
+// display-local WindowMove action. The target display is explicit.
+type DesktopWindows interface {
+	WindowGeometry(windowID int) (WindowGeometry, error)
+	SetWindowBoundsOnDisplay(windowID int, displayID int64, bounds Bounds) error
 }
 
 type PromptChoice struct {

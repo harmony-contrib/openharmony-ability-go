@@ -401,8 +401,15 @@ static void app_event(void *state, const OHAbility_Event *e) {
   case OH_ABILITY_EVENT_DRAG_DROP:
   case OH_ABILITY_EVENT_DRAG_END:
     out.kind = 24 + (e->kind - OH_ABILITY_EVENT_DRAG_ENTER);
-    out.x = e->data.drag.x / scale;
-    out.y = e->data.drag.y / scale;
+    out.x = (e->data.drag.position_flags & 1 ? e->data.drag.local_x
+                                             : e->data.drag.x) /
+            out.scale;
+    out.y = (e->data.drag.position_flags & 1 ? e->data.drag.local_y
+                                             : e->data.drag.y) /
+            out.scale;
+    out.drag_has_global = (e->data.drag.position_flags & 2) != 0;
+    out.drag_global_x = e->data.drag.global_x;
+    out.drag_global_y = e->data.drag.global_y;
     out.text = e->data.drag.text;
     out.uris = e->data.drag.uris_newline;
     out.drag_entries = e->data.drag.entries;

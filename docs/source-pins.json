@@ -17,18 +17,18 @@
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "ab8bc1f4eaa4db8b8a68c1d1b3cbfe898e3cbb41",
+    "revision": "65dced4561c3695b280a19aabf4fea5ac8c49d98",
     "baselineRevision": "093d60fd34b0542449b625ca6399953c2133ad34"
   },
   "arktsHost": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability",
-    "revision": "e0f8fa8e7bfc4535898df6a5905cf8bd5b1574b8",
-    "note": "New default Web data actions use the PR head, not merged main. BuildProfile.ets remains local generated metadata; 14 original user edits are preserved and excluded from staging.",
+    "revision": "22e7675831c7b842ee6742ba6b8bf26da762ffca",
+    "note": "Default Web data cleanup and explicit-display window actions depend on PR #128, not merged main. All 14 original local BuildProfile.ets edits are preserved and excluded from commits.",
     "pullRequest": "https://github.com/harmony-contrib/openharmony-ability/pull/128",
-    "status": "OPEN; Lint passed",
+    "status": "OPEN; local three-architecture Clippy, ArkTS lint and commit hooks passed; new-head CI pending verification",
     "baseMainRevision": "b8259a44a267a4df9ec2a19ab6e12a97458b67f3"
   },
   "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
-  "runtime": "Pending on selected USB device 2LQ0223A26006180 (ALN-AL00, API 26): representative-3 HAP db0e8ad5b7f9c80e35de370bc9151c91251a00c857cbc272c0e854f7408b7667 rejected with 9568320 (no signature file). HarmonyOS device signing is not configured. No runtime pass is claimed.",
+  "runtime": "Pending on selected USB device 2LQ0223A26006180 (ALN-AL00, API 26): remaining-capabilities representative-1 HAP f6009e3d027fa97219714ecb7231100784917302f288a07f1e0bbd3c4ce715e0 rejected with 9568320 (no signature file). No runtime pass is claimed.",
   "exactSources": "These revisions pin published source dependencies, including the explicitly identified open Ability PR. Each runtime artifact retains the actual build-time HEAD and working-tree digest in validation-followup-20261115.json; later documentation commits do not change its identity."
 }

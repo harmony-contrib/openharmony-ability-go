@@ -133,6 +133,9 @@ type DragEntry struct {
 	Item uint32
 }
 type Drag struct {
+	// Captured with the native drag event, independent of the source window.
+	GlobalX, GlobalY  float64 // physical desktop pixels
+	HasGlobalPoint    bool
 	Entries           []DragEntry
 	X, Y              float64
 	Text              string
