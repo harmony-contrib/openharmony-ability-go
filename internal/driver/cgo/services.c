@@ -760,3 +760,21 @@ int og_Webview_DefaultSetCookie(
   return OHAbility_Webview_DefaultSetCookie(
       r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
 }
+
+int og_Webview_DefaultClearResourceCache(uint64_t token) {
+  OHAbility_WebviewDefaultStoreRequest r = {0};
+  return OHAbility_Webview_DefaultClearResourceCache(
+      &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+
+int og_Webview_DefaultClearWebStorage(uint64_t token) {
+  OHAbility_WebviewDefaultStoreRequest r = {0};
+  return OHAbility_Webview_DefaultClearWebStorage(
+      &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+
+int og_Webview_DefaultClearHttpAuth(uint64_t token) {
+  OHAbility_WebviewDefaultStoreRequest r = {0};
+  return OHAbility_Webview_DefaultClearHttpAuth(
+      &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}

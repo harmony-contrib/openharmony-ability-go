@@ -16,11 +16,23 @@ const (
 	VideoFailed
 )
 
-// VideoFrame is an immutable, tightly packed premultiplied RGBA snapshot.
+// VideoNativeFrame is one owned decoder-buffer lease. Release every value
+// returned by Frame, including unchanged snapshots. CopyRGBA and UploadGL may
+// be called until Release; methods serialize access. Retain gives a new lease.
+// UploadGL requires a current GLES3 context and preserves its state.
+type VideoNativeFrame interface {
+	Retain() VideoNativeFrame
+	Release()
+	CopyRGBA(dst []byte) []byte
+	UploadGL(texture uint32) bool
+}
+
+// VideoFrame is an immutable premultiplied RGBA snapshot or an owned native lease.
 // Sequence changes only when another decoded frame is published.
 type VideoFrame struct {
 	Width, Height int
 	RGBA          []byte
+	Native        VideoNativeFrame
 	Sequence      uint64
 }
 

@@ -21,15 +21,26 @@ type PACResolver interface {
 	ResolveSystemProxy(target string) (string, error)
 }
 
-// SystemProxyForURL preserves PAC ordering. Go's proxy hook accepts only one
-// endpoint; later fallback directives cannot be tried by this interface.
+// SystemProxyForURL is the compatibility hook for http.Transport.Proxy.
+// Use SystemProxyCandidates with ProxyTransport to retain ordered failover.
 func SystemProxyForURL(native NetworkProxy, target *url.URL) (*url.URL, error) {
+	candidates, err := SystemProxyCandidates(native, target)
+	if err != nil {
+		return nil, err
+	}
+	return candidates[0], nil
+}
+
+// SystemProxyCandidates preserves every PAC endpoint and explicit DIRECT entry.
+// An invalid or unsupported directive rejects the policy rather than bypassing it.
+func SystemProxyCandidates(native NetworkProxy, target *url.URL) ([]*url.URL, error) {
 	config, err := native.SystemProxy()
 	if err != nil {
 		return nil, err
 	}
 	if config.PAC == "" {
-		return config.ForURL(target)
+		p, err := config.ForURL(target)
+		return []*url.URL{p}, err
 	}
 	if target == nil || target.Hostname() == "" || (target.Scheme != "http" && target.Scheme != "https") {
 		return nil, fmt.Errorf("ability: invalid proxy target")
@@ -42,13 +53,33 @@ func SystemProxyForURL(native NetworkProxy, target *url.URL) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ParsePACResult(directives)
+	return ParsePACCandidates(directives)
+}
+
+func ParsePACCandidates(directives string) ([]*url.URL, error) {
+	var result []*url.URL
+	parts := strings.Split(strings.TrimSpace(directives), ";")
+	for i, part := range parts {
+		if strings.TrimSpace(part) == "" && i == len(parts)-1 && len(result) > 0 {
+			break
+		}
+		p, err := parsePACDirective(part)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, p)
+	}
+	return result, nil
 }
 
 func ParsePACResult(directives string) (*url.URL, error) {
-	// Never skip an unknown first directive to a later DIRECT: doing so could
-	// bypass the selected policy. Empty results are not permission to connect.
-	first, _, _ := strings.Cut(directives, ";")
+	candidates, err := ParsePACCandidates(directives)
+	if err != nil {
+		return nil, err
+	}
+	return candidates[0], nil
+}
+func parsePACDirective(first string) (*url.URL, error) {
 	fields := strings.Fields(first)
 	if len(fields) == 1 && strings.EqualFold(fields[0], "DIRECT") {
 		return nil, nil

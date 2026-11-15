@@ -95,6 +95,9 @@ int og_Webview_GoBack(uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_GoForward(uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_DefaultCookies(uint64_t);
 int og_Webview_DefaultClearCookies(uint64_t);
+int og_Webview_DefaultClearHttpAuth(uint64_t);
+int og_Webview_DefaultClearWebStorage(uint64_t);
+int og_Webview_DefaultClearResourceCache(uint64_t);
 int og_Webview_DefaultSetCookie(
     uint64_t, const OHAbility_WebviewDefaultSetCookieRequest *);
 int og_Webview_Focus(uint64_t, const OHAbility_WebviewControllerRequest *);

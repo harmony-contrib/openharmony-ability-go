@@ -206,10 +206,10 @@ func GoAbilityEvent(raw *C.OGEvent) {
 		Key:     host.Key{Code: int32(raw.code), Rune: rune(raw.count), Down: raw.down != 0}, X: float64(raw.x), Y: float64(raw.y)}
 	if e.Kind >= host.DragEnter && e.Kind <= host.DragEnd {
 		e.Drag = host.Drag{X: e.X, Y: e.Y, Text: e.Text, Operation: int(raw.operation), Result: int(raw.result)}
-		if raw.drag_entry_count <= 128 && raw.drag_entries != nil {
+		if raw.drag_entry_count <= C.OH_ABILITY_DRAG_MAX_ENTRIES && raw.drag_entries != nil {
 			for _, entry := range unsafe.Slice(raw.drag_entries, int(raw.drag_entry_count)) {
 				if entry.length <= 16<<20 && (entry.length == 0 || entry.data != nil) {
-					e.Drag.Entries = append(e.Drag.Entries, host.DragEntry{Type: services.MIMEFormat(C.GoString(entry._type)), Data: C.GoBytes(unsafe.Pointer(entry.data), C.int(entry.length)), Item: uint32(entry.item)})
+					e.Drag.Entries = append(e.Drag.Entries, host.DragEntry{Type: services.MIMEDragFormat(C.GoString(entry._type)), Data: C.GoBytes(unsafe.Pointer(entry.data), C.int(entry.length)), Item: uint32(entry.item)})
 				}
 			}
 		}

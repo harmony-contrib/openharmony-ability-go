@@ -1,5 +1,8 @@
 # Viva／MyGo 能力补齐，2026-11-15
 
+> 当前后续实现与代表包验收状态见 [后续补齐记录](capability-followup-20261115.md)。
+> 本文保留前一阶段结果；其中旧容量、PAC 和视频限制已按后续记录更新。
+
 本次基于已同步的各仓库 main，扩展 Ability／Ability C，再由 Ability Go 适配。
 Viva 与 MyGo core 本轮无需新增平台代码，提交固定在 [source-pins.json](source-pins.json)。
 上一轮视频及主线合并的记录归档于 [视频阶段记录](mainline-alignment-video-20261115.md)。

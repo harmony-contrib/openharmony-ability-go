@@ -37,8 +37,14 @@ func videoProbe(s *host.Session) error {
 				if state, err := p.State(); err != nil || state == services.VideoFailed {
 					return fmt.Errorf("video state=%d: %v", state, err)
 				}
-				if frame, ok := p.Frame(); ok && test(frame) {
-					return nil
+				if frame, ok := p.Frame(); ok {
+					if frame.Native != nil {
+						frame.RGBA = frame.Native.CopyRGBA(nil)
+						frame.Native.Release()
+					}
+					if test(frame) {
+						return nil
+					}
 				}
 				select {
 				case <-changed:
@@ -82,10 +88,24 @@ func videoProbe(s *host.Session) error {
 		if err = wait(color(false)); err != nil {
 			return fmt.Errorf("video restart red: %w", err)
 		}
+		retained, held := p.Frame()
+		if retained.Native != nil {
+			defer retained.Native.Release()
+		}
 		if err = p.Close(); err != nil {
 			return err
 		}
-		if _, ok = p.Frame(); ok {
+		if held && retained.Native != nil {
+			retained.RGBA = retained.Native.CopyRGBA(nil)
+			if len(retained.RGBA) != retained.Width*retained.Height*4 {
+				return fmt.Errorf("retained video frame invalid after close")
+			}
+		}
+		frame, ok := p.Frame()
+		if frame.Native != nil {
+			frame.Native.Release()
+		}
+		if ok {
 			return fmt.Errorf("video frame survived close")
 		}
 		return nil

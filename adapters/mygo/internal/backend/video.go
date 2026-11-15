@@ -4,9 +4,12 @@ package mygo
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/backend/gles"
 	"github.com/egoist/mygo/backend/media"
+	"github.com/egoist/mygo/backend/scene"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 )
@@ -16,19 +19,28 @@ type videoGroup struct {
 	native  services.Video
 	closed  bool
 	players map[*videoEngine]bool
+	frames  map[uintptr]services.VideoNativeFrame
 }
+
+var videoFrameToken atomic.Uintptr
+
 type videoEngine struct {
 	services.VideoPlayer
-	group    *videoGroup
-	sequence uint64
-	once     sync.Once
-	closeErr error
+	group       *videoGroup
+	sequence    uint64
+	nativeFrame services.VideoNativeFrame
+	frameToken  uintptr
+	picture     media.Picture
+	once        sync.Once
+	closeErr    error
 }
 
 func (a *Adapter) InstallVideo() {
 	if native, ok := a.session.Platform().(services.Video); ok {
 		a.videos = &videoGroup{native: native, players: map[*videoEngine]bool{}}
-		a.videoRelease = media.UseFactory(a.videos.open)
+		releaseFactory := media.UseFactory(a.videos.open)
+		releaseUpload := gles.UseVideoUpload(a.videos.upload)
+		a.videoRelease = func() { releaseFactory(); releaseUpload() }
 	}
 }
 func (g *videoGroup) open(source media.Source) (media.Engine, error) {
@@ -66,22 +78,76 @@ func (v *videoEngine) Frame(time.Time) (media.Picture, bool, bool) {
 		return media.Picture{}, false, false
 	}
 	changed := v.sequence != f.Sequence
-	v.sequence = f.Sequence
-	return media.Picture{W: f.Width, H: f.Height, RGBA: func(dst []byte) []byte {
-		if cap(dst) < len(f.RGBA) {
-			dst = make([]byte, len(f.RGBA))
+	if !changed && v.picture.W != 0 {
+		if f.Native != nil {
+			f.Native.Release()
 		}
-		dst = dst[:len(f.RGBA)]
-		copy(dst, f.RGBA)
-		return dst
-	}}, changed, true
+		return v.picture, false, true
+	}
+	v.releaseFrame()
+	v.nativeFrame = f.Native
+	v.sequence = f.Sequence
+	picture := media.Picture{W: f.Width, H: f.Height}
+	if f.Native != nil {
+		v.frameToken = videoFrameToken.Add(1)
+		if v.frameToken == 0 {
+			v.frameToken = videoFrameToken.Add(1)
+		}
+		v.group.mu.Lock()
+		if v.group.frames == nil {
+			v.group.frames = make(map[uintptr]services.VideoNativeFrame)
+		}
+		v.group.frames[v.frameToken] = f.Native
+		v.group.mu.Unlock()
+		picture.Surface = &scene.Surface{Native: v.frameToken, NativeID: uint64(v.frameToken)}
+		picture.RGBA = f.Native.CopyRGBA
+	} else {
+		picture.RGBA = func(dst []byte) []byte {
+			if cap(dst) < len(f.RGBA) {
+				dst = make([]byte, len(f.RGBA))
+			}
+			dst = dst[:len(f.RGBA)]
+			copy(dst, f.RGBA)
+			return dst
+		}
+	}
+	v.picture = picture
+	return picture, changed, true
 }
+
+func (g *videoGroup) upload(token uintptr, texture uint32) bool {
+	g.mu.Lock()
+	frame := g.frames[token]
+	if frame != nil {
+		frame = frame.Retain()
+	}
+	g.mu.Unlock()
+	if frame == nil {
+		return false
+	}
+	defer frame.Release()
+	return frame.UploadGL(texture)
+}
+
+func (v *videoEngine) releaseFrame() {
+	v.group.mu.Lock()
+	delete(v.group.frames, v.frameToken)
+	v.group.mu.Unlock()
+	v.frameToken = 0
+	if v.nativeFrame != nil {
+		v.nativeFrame.Release()
+		v.nativeFrame = nil
+	}
+}
+
 func (v *videoEngine) Close() error {
 	v.once.Do(func() {
 		v.group.mu.Lock()
 		delete(v.group.players, v)
 		v.group.mu.Unlock()
 		v.VideoPlayer.SetWake(nil)
+		v.releaseFrame()
+		v.picture = media.Picture{}
 		v.closeErr = v.VideoPlayer.Close()
 	})
 	return v.closeErr

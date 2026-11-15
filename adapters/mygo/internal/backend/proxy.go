@@ -3,6 +3,7 @@
 package mygo
 
 import (
+	"net/http"
 	"net/url"
 
 	"github.com/egoist/mygo/netproxy"
@@ -11,8 +12,13 @@ import (
 
 func (a *Adapter) InstallSystemProxy() {
 	if native, ok := a.session.Platform().(services.NetworkProxy); ok {
-		a.proxyRelease = netproxy.UseResolver(func(target *url.URL) (*url.URL, error) {
+		releaseResolver := netproxy.UseResolver(func(target *url.URL) (*url.URL, error) {
 			return services.SystemProxyForURL(native, target)
 		})
+		releaseTransport := netproxy.UseTransport(func(base *http.Transport) http.RoundTripper {
+			return services.ProxyTransport(base, native)
+		})
+		a.proxyRelease = func() { releaseTransport(); releaseResolver() }
+
 	}
 }

@@ -395,10 +395,13 @@ func (v *webView) serve(req services.WebViewProtocolRequest) (services.WebViewPr
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	r := &schemeResponse{stream: req.Stream, response: services.WebViewProtocolResponse{Status: 200, Handled: req.Stream != nil}}
 	stop := context.AfterFunc(ctx, func() {
+		if req.Upload != nil {
+			_ = req.Upload.Close()
+		}
 		_ = v.w.a.session.Post(func() {
 			if !r.done {
 				r.Fail(ctx.Err())
@@ -406,8 +409,11 @@ func (v *webView) serve(req services.WebViewProtocolRequest) (services.WebViewPr
 		})
 	})
 	defer stop()
-	var body io.ReadCloser
-	if len(req.Body) > 0 {
+	var body io.ReadCloser = req.Upload
+	if body != nil {
+		defer body.Close()
+	}
+	if body == nil && len(req.Body) > 0 {
 		body = io.NopCloser(bytes.NewReader(req.Body))
 	}
 	v.handler.SchemeRequest(&backend.SchemeRequest{Context: ctx, URL: req.URL, Method: req.Method, Header: req.Header, Body: body, Responder: r})

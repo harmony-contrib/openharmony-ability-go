@@ -1,0 +1,78 @@
+# Viva／MyGo 后续能力补齐，2026-11-15
+
+本轮继续补齐上一轮列出的实现缺口。Ability 本体采用
+[PR #128](https://github.com/harmony-contrib/openharmony-ability/pull/128)；Ability C、
+Ability Go、Viva 和 MyGo 的适配提交到各自 main。依赖见
+[source-pins.json](source-pins.json)，产物及验证见
+[validation-followup-20261115.json](validation-followup-20261115.json)。
+
+## 本轮实现
+
+| 能力 | 当前行为 |
+| --- | --- |
+| 上传流 | C 新增 `BindDuplex`／`ReadUpload`／`CloseUpload`，请求头到达即交给处理器；每个上传保留一个 64 KiB 缓冲，不再限制总上传长度为 64 MiB 或固定 32 个活跃请求。Go／MyGo 使用 `io.ReadCloser`，结束、取消及关闭唤醒读者；移除适配层固定 30 秒期限。旧 `BindStream` 维持兼容行为。 |
+| PAC 候选故障切换 | 保留 PROXY／HTTP／HTTPS／SOCKS5／DIRECT 顺序；仅在取得目标连接前的 dial 失败尝试下一项。不重放已发送请求、不因 HTTP 状态或证书错误切换，不隐式追加 DIRECT。环境及 loopback 规则优先。MyGo updater／fetch／websocket 和 Viva 的可选 transport 接口接通；客户端可早于宿主创建。 |
+| 原生视频帧 | C 提供引用计数的 consumer-buffer lease；Go 不在解码 worker 中强制转换所有像素。MyGo 通过仅 custom GLES 构建可用的 `UseVideoUpload` 和 opaque token 上传；GPU 导入失败才恢复 CPU 像素。旧帧、更换、关闭和正在上传的 lease 均有明确所有权。 |
+| 10-bit／HDR 输入 | CPU 增加 P010／P010-VU／RGB10A2，GPU 用 EGLImage／external texture 转换；支持 PQ／HLG、范围、色域和旋转。输出仍是框架的 SDR RGBA8，色调映射采用 203 nit 参考及 1000 nit shoulder。不是 HDR 显示保真，也不是端到端零复制。 |
+| WebView 数据清理 | Ability 新增三个具名 action：默认资源缓存、JavaScript 存储、HTTP 认证缓存；C 由 Rust AST 生成，Go 提供对应可选服务。无需已有控制器；不把资源缓存当作 CacheStorage，不冒充 MyGo 的完整 `SiteDataAll` 或选择性掩码。 |
+| 跨应用拖放条目 | 文本、文件 URI、超链接、HTML 及自定义二进制均保留 UDMF record 分组；结构化格式优先于旧摘要，避免重复。URI 列表保留多 URL／注释；单个文件、链接另带原生类型。仍支持 1024 个 item，最多 4096 个 representation、16 MiB；重复 native alias 不引发 Go `transfer.NewItem` panic。 |
+
+C 不保存 Go 指针。视频和代理均保持可选；MyGo 的通用框架接口没有引入 OHOS 代码。
+视频验收探针也已改用 owned lease，逐帧释放并验证关闭播放器后保留帧仍可读取。
+
+## 验证范围
+
+日志根目录：`build/capability-followup-20261115/`。首次失败及后续修正分别保留。
+
+| 检查 | 结果 |
+| --- | --- |
+| C core／生成插件 ASAN，duplex／video ASAN+UBSAN | 通过；覆盖 >80 MiB 上传、40 并发请求、关闭／取消／晚到回调、帧关闭后生命期、10-bit 边界及色彩转换 |
+| C 生成检查及 SDK 构建 | 23 插件、223 对象、146 action、32 事件；full／trimmed／core 及带 video 的代表原生库分别验证 |
+| Ability | 三个 OHOS 架构 Clippy、prek 通过；PR 的 Lint 通过；原有 14 个 BuildProfile.ets 改动保留 |
+| Go 根模块、MyGo／Viva 适配器 | race／vet 通过；包含 PAC POST body 只关闭一次、禁止已发送请求重放、GPU 帧生命期、协议大上传和拖放分组 |
+| MyGo | macOS／Linux／Windows build+vet、production／wasm vet 通过；后续代理初始化时序修复另跑三平台及 wasm 相关包 vet 和 race |
+| 默认应用体积 | counter-native 9,970,226 → 9,970,226 bytes；hello 9,765,058 → 9,765,058 bytes。相同 release flags，关闭 VCS 元数据，`-dumpdep` 图无新增／删除边，未使用的可选功能不进入应用 |
+| GLES shader 宿主执行 | ANGLE GLES 3／Apple M2 Max Metal 通过 12 个 transform、alpha、PQ／HLG；使用 2D sampler，只验证 shader 数学，不证明 OHOS allocator／EGLImage 导入 |
+| 真实 HAP | 代表包记录见下；编译／打包与真机运行分别记录，未展开其余示例或架构 |
+
+MyGo 完整套件的历史 Xcode 26 要求和超时记录仍保留；不声称整个框架全套测试已绿。
+本轮也不把宿主替身、旧包运行或外部 ANGLE 的结果当成新 HAP 的运行结果。
+
+## 代表包和当前运行阻塞
+
+- 路径：`build/capability-followup-20261115/representative-3/integration-arm64.hap`
+- HAP SHA-256：`db0e8ad5b7f9c80e35de370bc9151c91251a00c857cbc272c0e854f7408b7667`
+- 原生库 SHA-256：`5b41ae18d2cd8a8def8ac7afdce6e76f561f8a98efcafa507cf1edf739cdad87`
+- 构建：native／HAP 均成功；设备安装：`9568320: no signature file`。
+- 前两轮新包也因相同签名校验失败；三轮日志、命令和输入摘要均保留。
+
+构建使用 go-patch Go 1.27.3、DevEco Studio 26.0.0／API 26 SDK、HAP compatibility 20；
+真机为 `2LQ0223A26006180`（ALN-AL00，API 26，OpenHarmony-7.0.0.111）。
+项目 `signingConfigs` 仍为空，缺少该 bundle／设备适用的 HarmonyOS 调试签名。
+新包未进入启动及功能回归，不得标记为运行通过。
+
+```sh
+export OHOS_GO_ROOT=/path/to/packaged/go-patch
+export DEVECO_STUDIO_HOME=/Applications/DevEco-Studio.app/Contents
+export ABILITY_C_ROOT=/Volumes/PSSD/code/go/openharmony-ability-c
+export ABILITY_ARKTS_ROOT=/Volumes/PSSD/code/southorange/openharmony-ability
+export GOMAXPROCS=4 CMAKE_BUILD_PARALLEL_LEVEL=4 GOTOOLCHAIN=local LC_ALL=C LANG=C
+python3 scripts/build-native.py --example integration --arch arm64
+python3 scripts/build-hap.py
+# 本地有效签名准备好后，先验收这个代表包：
+python3 scripts/build-hap.py --signed --target 2LQ0223A26006180
+```
+
+签名后先检查启动、内存／文件视频、暂停跳转／循环／关闭、GPU 导入和 CPU 回退，
+再运行真实 WebView POST／大上传／重复响应头／取消、跨应用多条目拖放、PAC 候选、
+Cookie／精确清理接口，以及上一轮通知／光标／菜单功能。代表包通过后再展开其他包；
+PC 状态栏及菜单专属能力必须在支持对应系统能力的设备验证。
+
+## 仍不能宣称完成的范围
+
+- **运行验收待完成**：新包被签名校验阻塞；GPU allocator、真实协议回调和跨应用交互尚未在这台手机验收。
+- **公开 SDK 的契约边界**：API 26 未提供独立命名 WebView profile、完整／选择性 SiteData 清理、任意文本角标、任务栏进度、保存框内嵌 checkbox、自启动任意参数、保密剪贴板禁止历史、强制结束正在进行的原生拖放手势的等价公开接口。对应操作继续明确返回 unsupported，不作假成功。默认清理原语详见 WebStorage.deleteAllData、WebviewController.removeAllCache 和 WebDataBase.deleteHttpAuthCredentials；它们不承诺 HSTS／DRM／ServiceWorker 全量删除。
+- **视频性能／输出边界**：当前 GPU 路径避免 CPU 像素映射，但仍有 GPU 转换拷贝，输出 SDR RGBA8。直接采样 decoder texture、HDR 显示保真尚未实现；它们不能归类为“系统明确不支持”，也不能用当前结果冒充。这两项属于性能优化／现有 SDR 渲染契约之外的扩展，不是已接通主线视频接口的额外公开操作。
+- **系统及设备差异**：手机不具备 PC 状态栏；物理鼠标、焦点权限、通知授权和系统菜单层级规则仍适用。SDK 没有 response drain 通知，流式写出不等于网络级背压保证。
+
+前两轮代表包及源码摘要保留在机器记录中。文档／依赖 pin 的后续提交不会被冒充为新包的运行证据。

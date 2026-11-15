@@ -9,6 +9,7 @@ import "C"
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -116,12 +117,53 @@ func (s nativeProtocolStream) Fail() error {
 	return pluginError(int(C.OHAbility_WebStream_Fail(s.token)), "protocol fail")
 }
 
-//export GoAbilityWebProtocol
-func GoAbilityWebProtocol(binding, token C.uint64_t, url, method *C.char, headers *C.OHAbility_WebHeader, count C.size_t, body *C.uint8_t, length C.size_t) C.int {
-	if count > 1024 || length > 64<<20 {
+// nativeUpload pulls data without a complete-body allocation. Close wakes a
+// native read, including the one blocked while a handler's deadline expires.
+type nativeUpload struct {
+	token  C.uint64_t
+	ctx    context.Context
+	closed atomic.Bool
+}
+
+func (r *nativeUpload) Read(data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, nil
+	}
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if r.closed.Load() {
+		return 0, io.ErrClosedPipe
+	}
+	var n C.size_t
+	rc := C.OHAbility_WebStream_ReadUpload(r.token, (*C.uint8_t)(unsafe.Pointer(&data[0])), C.size_t(len(data)), &n)
+	if err := r.ctx.Err(); err != nil {
+		return int(n), err
+	}
+	if r.closed.Load() {
+		return int(n), io.ErrClosedPipe
+	}
+	if err := pluginError(int(rc), "protocol upload"); err != nil {
+		return int(n), err
+	}
+	if n == 0 {
+		return 0, io.EOF
+	}
+	return int(n), nil
+}
+func (r *nativeUpload) Close() error {
+	if r.closed.CompareAndSwap(false, true) {
+		C.OHAbility_WebStream_CloseUpload(r.token)
+	}
+	return nil
+}
+
+//export GoAbilityWebDuplex
+func GoAbilityWebDuplex(binding, token C.uint64_t, url, method *C.char, headers *C.OHAbility_WebHeader, count C.size_t) C.int {
+	if count > 1024 {
 		return 0
 	}
-	request := services.WebViewProtocolRequest{URL: C.GoString(url), Method: C.GoString(method), Header: map[string][]string{}, Body: C.GoBytes(unsafe.Pointer(body), C.int(length))}
+	request := services.WebViewProtocolRequest{URL: C.GoString(url), Method: C.GoString(method), Header: map[string][]string{}}
 	for _, h := range unsafe.Slice(headers, int(count)) {
 		name := textproto.CanonicalMIMEHeaderKey(C.GoString(h.name))
 		request.Header[name] = append(request.Header[name], C.GoString(h.value))
@@ -140,7 +182,12 @@ func GoAbilityWebProtocol(binding, token C.uint64_t, url, method *C.char, header
 	protocolRequests.Store(uint64(token), cancel)
 	stream := nativeProtocolStream{token: token, ctx: ctx}
 	request.Context, request.Stream = ctx, stream
+	upload := &nativeUpload{token: token, ctx: ctx}
+	request.Upload = upload
+	stopUpload := context.AfterFunc(ctx, func() { _ = upload.Close() })
 	if err := s.Post(func() {
+		defer stopUpload()
+		defer upload.Close()
 		if ctx.Err() != nil {
 			return
 		}
@@ -193,6 +240,8 @@ func GoAbilityWebProtocol(binding, token C.uint64_t, url, method *C.char, header
 		}
 	}); err != nil {
 		protocolRequests.Delete(uint64(token))
+		stopUpload()
+		_ = upload.Close()
 		cancel()
 		report(err)
 		return 0

@@ -1,5 +1,8 @@
 # Viva / MyGo 主线对齐
 
+> 当前后续实现与代表包验收状态见 [后续补齐记录](capability-followup-20261115.md)。
+> 本文保留前一阶段结果；其中旧容量、PAC 和视频限制已按后续记录更新。
+
 本轮上游快照：Viva `167de96c059bd3c8b4f06f600ac10b6c7d75bf16`，MyGo
 `3737de09d8a7481580f528f5dd774ca462478aa2`。各 fork 保留通用 custom backend 后合入。
 最终依赖提交见 [source-pins.json](source-pins.json)。

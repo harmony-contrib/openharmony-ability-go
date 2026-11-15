@@ -77,16 +77,38 @@ func (w *window) StartDataDrag(req backend.DragRequest) {
 		data.URIs = append(data.URIs, (&url.URL{Scheme: "file", Path: file}).String())
 	}
 	for index, item := range req.Data.Items() {
-		for _, format := range item.Formats() {
-			if format == transfer.Text || format == transfer.FileList || format == transfer.URIList {
-				continue
-			}
+		formats := item.Formats()
+		var uriList []byte
+		for _, format := range formats {
 			value, err := item.Read(format)
 			if err != nil {
 				fail(err)
 				return
 			}
 			data.Entries = append(data.Entries, services.DragEntry{Type: string(format), Data: value, Item: uint32(index)})
+			if format == transfer.URIList || (format == transfer.FileList && !slices.Contains(formats, transfer.URIList)) {
+				uriList = value
+			}
+		}
+		if uriList != nil {
+			if !slices.Contains(formats, transfer.URIList) {
+				data.Entries = append(data.Entries, services.DragEntry{Type: string(transfer.URIList), Data: uriList, Item: uint32(index)})
+			}
+			// Preserve the exact list in the record, with a native alias for the
+			// common single-file/link item understood by other applications.
+			urls, _ := transfer.New(transfer.NewItem(transfer.Bytes(transfer.URIList, uriList))).URLs()
+			if len(urls) == 1 && !strings.ContainsAny(urls[0], "\x00\r\n") {
+				u, err := url.Parse(urls[0])
+				if err == nil && u.Scheme != "" {
+					kind := "general.hyperlink"
+					if len(services.LocalFilePaths(urls)) == 1 {
+						kind = "general.file-uri"
+					}
+					if !slices.Contains(formats, transfer.Format(kind)) {
+						data.Entries = append(data.Entries, services.DragEntry{Type: kind, Data: []byte(urls[0]), Item: uint32(index)})
+					}
+				}
+			}
 		}
 	}
 	if data.Text == "" && len(data.URIs) == 0 && len(data.Entries) == 0 {
@@ -171,11 +193,32 @@ func (w *window) dragEvent(e host.Event) error {
 	}
 	payload := w.dragState.incoming
 	paths := services.LocalFilePaths(payload.URIs)
+	grouped := map[uint32][]transfer.Representation{}
+	seen := map[uint32]map[transfer.Format]bool{}
+	var order []uint32
+	hasText, hasURIs := false, false
+	for _, entry := range payload.Entries {
+		format := transfer.Format(entry.Type)
+		if format == "" || strings.ContainsAny(entry.Type, "\x00\r\n") {
+			continue
+		}
+		if seen[entry.Item] == nil {
+			order = append(order, entry.Item)
+			seen[entry.Item] = map[transfer.Format]bool{}
+		}
+		if seen[entry.Item][format] {
+			continue
+		}
+		seen[entry.Item][format] = true
+		grouped[entry.Item] = append(grouped[entry.Item], transfer.Bytes(format, entry.Data))
+		hasText = hasText || format == transfer.Text
+		hasURIs = hasURIs || format == transfer.URIList || format == transfer.FileList
+	}
 	var reps []transfer.Representation
-	if payload.Text != "" && (w.a.dragSource == nil || !w.a.dragSource.dragState.syntheticText) {
+	if !hasText && payload.Text != "" && (w.a.dragSource == nil || !w.a.dragSource.dragState.syntheticText) {
 		reps = append(reps, transfer.Bytes(transfer.Text, []byte(payload.Text)))
 	}
-	if len(paths) > 0 {
+	if !hasURIs && len(paths) > 0 {
 		var uris []string
 		for _, path := range paths {
 			uris = append(uris, (&url.URL{Scheme: "file", Path: path}).String())
@@ -187,16 +230,21 @@ func (w *window) dragEvent(e host.Event) error {
 	if len(reps) > 0 {
 		items = append(items, transfer.NewItem(reps...))
 	}
-	custom := map[uint32][]transfer.Representation{}
-	var order []uint32
-	for _, entry := range payload.Entries {
-		if _, seen := custom[entry.Item]; !seen {
-			order = append(order, entry.Item)
+	for _, id := range order {
+		reps := grouped[id]
+		item := transfer.NewItem(reps...)
+		if seen[id][transfer.URIList] && !seen[id][transfer.FileList] {
+			urls, _ := transfer.New(item).URLs()
+			var local []string
+			for _, path := range services.LocalFilePaths(urls) {
+				local = append(local, (&url.URL{Scheme: "file", Path: path}).String())
+			}
+			if len(local) > 0 {
+				reps = append(reps, transfer.Bytes(transfer.FileList, []byte(strings.Join(local, "\r\n"))))
+				item = transfer.NewItem(reps...)
+			}
 		}
-		custom[entry.Item] = append(custom[entry.Item], transfer.Bytes(transfer.Format(entry.Type), entry.Data))
-	}
-	for _, item := range order {
-		items = append(items, transfer.NewItem(custom[item]...))
+		items = append(items, item)
 	}
 	data := transfer.New(items...)
 	if source := w.a.dragSource; source != nil && len(source.dragState.sourceData.Formats()) > 0 {
@@ -218,6 +266,9 @@ func (w *window) dragEvent(e host.Event) error {
 			items = append(items, transfer.NewItem(extra...))
 		}
 		data = transfer.New(items...)
+	}
+	if files, err := data.Files(); err == nil {
+		paths = files
 	}
 	offered := data.Formats()
 	suggested := transfer.Copy

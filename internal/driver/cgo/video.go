@@ -137,6 +137,15 @@ func (v *nativeVideo) run(source services.VideoSource) {
 		return
 	}
 	defer C.OHAbility_VideoClose(native)
+	defer func() {
+		v.mu.Lock()
+		frame := v.frame.Native
+		v.frame = services.VideoFrame{}
+		v.mu.Unlock()
+		if frame != nil {
+			frame.Release()
+		}
+	}()
 	v.notify()
 	for range v.signal {
 		v.mu.Lock()
@@ -185,8 +194,8 @@ func (v *nativeVideo) run(source services.VideoSource) {
 		}
 		var latest services.VideoFrame
 		for count := 0; count < 8; count++ {
-			var frame C.OHAbility_VideoFrame
-			code := C.OHAbility_VideoReadFrame(native, &frame)
+			var frame *C.OHAbility_VideoNativeFrame
+			code := C.OHAbility_VideoAcquireFrame(native, &frame)
 			if code == 1 {
 				break
 			}
@@ -194,16 +203,18 @@ func (v *nativeVideo) run(source services.VideoSource) {
 				v.fail(fmt.Errorf("ability: video frame (%d)", int(code)))
 				break
 			}
-			w, h := int(frame.width), int(frame.height)
-			valid := w > 0 && h > 0 && w <= 4096 && h <= 4096 && uint64(frame.length) == uint64(w)*uint64(h)*4 && frame.rgba != nil
-			if valid {
-				latest = services.VideoFrame{Width: w, Height: h, RGBA: C.GoBytes(unsafe.Pointer(frame.rgba), C.int(frame.length))}
-			}
-			C.free(unsafe.Pointer(frame.rgba))
-			if !valid {
+			var w, h C.int32_t
+			code = C.OHAbility_VideoNativeFrameSize(frame, &w, &h)
+			if code != 0 || w < 1 || h < 1 || w > 4096 || h > 4096 {
+				C.OHAbility_VideoNativeFrameRelease(frame)
 				v.fail(fmt.Errorf("ability: invalid native video frame"))
 				break
 			}
+			if latest.Native != nil {
+				latest.Native.Release()
+			}
+			latest = services.VideoFrame{Width: int(w), Height: int(h), Native: &nativeVideoFrame{frame: frame, owner: v}}
+
 			if count == 7 {
 				v.notify()
 			}
@@ -211,6 +222,9 @@ func (v *nativeVideo) run(source services.VideoSource) {
 		v.mu.Lock()
 		if v.closed {
 			v.mu.Unlock()
+			if latest.Native != nil {
+				latest.Native.Release()
+			}
 			return
 		}
 		changed := v.state != services.VideoState(state.state)
@@ -220,7 +234,9 @@ func (v *nativeVideo) run(source services.VideoSource) {
 		v.width, v.height = int(state.width), int(state.height)
 		v.duration = time.Duration(max(0, int64(state.duration_ms))) * time.Millisecond
 		v.position = time.Duration(max(0, int64(state.position_ms))) * time.Millisecond
-		if latest.RGBA != nil {
+		var retired services.VideoNativeFrame
+		if latest.Native != nil {
+			retired = v.frame.Native
 			latest.Sequence = v.frame.Sequence + 1
 			v.frame = latest
 			v.width, v.height = latest.Width, latest.Height
@@ -229,6 +245,9 @@ func (v *nativeVideo) run(source services.VideoSource) {
 		wake := v.wake
 		closed = v.closed
 		v.mu.Unlock()
+		if retired != nil {
+			retired.Release()
+		}
 		if changed && !closed && wake != nil {
 			wake()
 		}
@@ -249,7 +268,12 @@ func (v *nativeVideo) SetWake(wake func()) {
 func (v *nativeVideo) Frame() (services.VideoFrame, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.frame, !v.closed && v.frame.RGBA != nil
+	if v.closed || v.frame.Native == nil {
+		return services.VideoFrame{}, false
+	}
+	frame := v.frame
+	frame.Native = frame.Native.Retain()
+	return frame, frame.Native != nil
 }
 func (v *nativeVideo) State() (services.VideoState, error) {
 	v.mu.Lock()
@@ -304,7 +328,6 @@ func (v *nativeVideo) Close() error {
 	v.mu.Lock()
 	v.closed = true
 	v.wake = nil
-	v.frame = services.VideoFrame{}
 	v.mu.Unlock()
 	v.notify()
 	<-v.done
@@ -321,4 +344,63 @@ func (p *Platform) closeVideos() {
 	for _, v := range all {
 		_ = v.Close()
 	}
+}
+
+// Each Go wrapper owns exactly one C reference. The buffer never retains a Go
+// pointer, and renderer/capture access cannot race with release of this lease.
+type nativeVideoFrame struct {
+	mu    sync.Mutex
+	frame *C.OHAbility_VideoNativeFrame
+	owner *nativeVideo
+}
+
+func (f *nativeVideoFrame) Retain() services.VideoNativeFrame {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frame == nil {
+		return nil
+	}
+	C.OHAbility_VideoNativeFrameRetain(f.frame)
+	return &nativeVideoFrame{frame: f.frame, owner: f.owner}
+}
+func (f *nativeVideoFrame) Release() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frame != nil {
+		C.OHAbility_VideoNativeFrameRelease(f.frame)
+		f.frame = nil
+	}
+}
+func (f *nativeVideoFrame) CopyRGBA(dst []byte) []byte {
+	f.mu.Lock()
+	if f.frame == nil {
+		f.mu.Unlock()
+		return nil
+	}
+	var out C.OHAbility_VideoFrame
+	rc := C.OHAbility_VideoNativeFrameCopyRGBA(f.frame, &out)
+	// out owns its pixels; release the lease lock before reporting to the player.
+	// Frame takes the player lock before retaining a lease, in the opposite order.
+	f.mu.Unlock()
+	if rc != 0 {
+		f.owner.fail(fmt.Errorf("ability: video pixel conversion (%d)", int(rc)))
+		return nil
+	}
+	defer C.free(unsafe.Pointer(out.rgba))
+	if out.rgba == nil || out.length > 4096*4096*4 {
+		return nil
+	}
+	n := int(out.length)
+	if cap(dst) < n {
+		dst = make([]byte, n)
+	} else {
+		dst = dst[:n]
+	}
+	copy(dst, unsafe.Slice((*byte)(unsafe.Pointer(out.rgba)), n))
+	return dst
+}
+func (f *nativeVideoFrame) UploadGL(texture uint32) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.frame != nil && C.OHAbility_VideoNativeFrameUploadGL(f.frame, C.uint32_t(texture)) == 0
 }

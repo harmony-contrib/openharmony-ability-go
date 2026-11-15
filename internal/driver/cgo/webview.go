@@ -389,3 +389,15 @@ func (s defaultCookieStore) DeleteCookie(target string, cookie services.WebViewC
 func (s defaultCookieStore) ClearCookies() error {
 	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_DefaultClearCookies(t) })
 }
+
+func (*Platform) ClearDefaultResourceCache() error {
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_DefaultClearResourceCache(t) })
+}
+
+func (*Platform) ClearDefaultWebStorage() error {
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_DefaultClearWebStorage(t) })
+}
+
+func (*Platform) ClearDefaultHTTPAuth() error {
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_DefaultClearHttpAuth(t) })
+}

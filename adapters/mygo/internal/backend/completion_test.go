@@ -191,3 +191,42 @@ func TestCustomCursorRoutingCacheAndRestore(t *testing.T) {
 		t.Fatal("failed replacement retained stale custom cache", len(p.CursorImages))
 	}
 }
+
+// Generates the body in bounded chunks; the protocol must not retain it whole.
+type generatedUpload struct {
+	left   int64
+	closed bool
+}
+
+func (b *generatedUpload) Read(p []byte) (int, error) {
+	if b.left == 0 {
+		return 0, io.EOF
+	}
+	n := min(int64(len(p)), b.left)
+	clear(p[:n])
+	b.left -= n
+	return int(n), nil
+}
+func (b *generatedUpload) Close() error { b.closed = true; return nil }
+func TestProtocolPullUploadOverFormerLimit(t *testing.T) {
+	a, p, _ := adapterServices()
+	const size = 80<<20 + 7
+	body := &generatedUpload{left: size}
+	h := &windowEvents{scheme: func(r *backend.SchemeRequest) {
+		n, err := io.Copy(io.Discard, r.Body)
+		if err != nil || n != size {
+			t.Fatalf("read %d: %v", n, err)
+		}
+		r.Responder.Respond(204, nil)
+		r.Responder.Finish()
+	}}
+	value, err := a.NewWindow(&backend.WindowOptions{Schemes: []string{"app"}, Width: 100, Height: 50}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &recordingWebStream{}
+	result, err := p.Protocols[value.(*window).page.id+":app"](services.WebViewProtocolRequest{URL: "app://host/upload", Method: "POST", Upload: body, Stream: stream})
+	if err != nil || !result.Handled || !body.closed || !stream.done || stream.status != 204 {
+		t.Fatal(result, stream, body.closed, err)
+	}
+}

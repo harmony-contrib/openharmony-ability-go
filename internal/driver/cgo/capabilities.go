@@ -120,7 +120,7 @@ func (*Platform) StartDrag(data services.DragData) error {
 	if a.err != nil {
 		return a.err
 	}
-	if len(data.Entries) > 128 {
+	if len(data.Entries) > C.OH_ABILITY_DRAG_MAX_ENTRIES {
 		return fmt.Errorf("ability: too many drag entries")
 	}
 	memory := a.alloc(len(data.Entries), unsafe.Sizeof(C.OHAbility_DragEntry{}))
@@ -135,7 +135,7 @@ func (*Platform) StartDrag(data services.DragData) error {
 			return fmt.Errorf("ability: drag entries exceed 16 MiB")
 		}
 		bytes := a.bytes(entry.Data)
-		entries[i] = C.OHAbility_DragEntry{_type: a.str(services.NativeFormat(entry.Type)), data: bytes.data, length: bytes.length, item: C.uint32_t(entry.Item)}
+		entries[i] = C.OHAbility_DragEntry{_type: a.str(services.NativeDragFormat(entry.Type)), data: bytes.data, length: bytes.length, item: C.uint32_t(entry.Item)}
 	}
 	if a.err != nil {
 		return a.err

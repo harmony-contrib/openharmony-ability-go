@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
+	"io"
 	"time"
 )
 
@@ -108,7 +109,8 @@ type WebViewCallbacks struct {
 	PrintState                           func(state, message string)
 }
 
-// Requests own their copied headers and body. Native upload limit is 64 MiB.
+// Requests own their copied headers. Upload is a pull reader, valid until the
+// handler finishes; Body remains the compatibility path for buffered hosts.
 // Stream optionally sends responses without accumulating their full body.
 type WebViewProtocolStream interface {
 	Respond(status int, header map[string][]string) error
@@ -120,6 +122,7 @@ type WebViewProtocolRequest struct {
 	URL, Method string
 	Header      map[string][]string
 	Body        []byte
+	Upload      io.ReadCloser
 	Context     context.Context
 	Stream      WebViewProtocolStream
 }
@@ -240,3 +243,11 @@ type CookieStore interface {
 	ClearCookies() error
 }
 type DefaultCookieStore interface{ DefaultCookieStore() CookieStore }
+
+// DefaultWebData exposes only operations with an exact public ArkWeb contract.
+// Resource cache is not CacheStorage; none of these methods means SiteDataAll.
+type DefaultWebData interface {
+	ClearDefaultResourceCache() error
+	ClearDefaultWebStorage() error
+	ClearDefaultHTTPAuth() error
+}

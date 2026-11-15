@@ -1,0 +1,662 @@
+{
+  "scope": "follow-up completion on current mainline; Ability changes via PR, C/Go directly on main",
+  "date": "2026-11-15",
+  "checks": {
+    "go-host-race": "passed",
+    "go-vet": "passed",
+    "mygo-adapter-race-vet": "passed",
+    "viva-adapter-race-vet": "passed",
+    "proxy-failover-race": "passed",
+    "c-core-asan": "passed",
+    "c-generated-plugins-asan": "passed",
+    "c-duplex-asan-ubsan": "passed",
+    "c-video-asan-ubsan": "passed",
+    "c-sdk-video-syntax": "passed",
+    "c-full-trim-core-builds": "passed",
+    "c-generated-check": "23 crates, 223 objects, 146 actions, 32 events",
+    "ability-prek": "passed after formatter applied changes",
+    "ability-clippy": "passed on aarch64, armv7, x86_64 OHOS",
+    "ability-pr-ci": "Lint SUCCESS, PR #128",
+    "mygo-gles-race": "passed, includes external upload cache/resize/CPU fallback",
+    "mygo-ui": "passed (494.896s); original grouped command failed because native macOS excludes GL; custom-backend GL check separately passed",
+    "mygo-ui-video": "passed",
+    "mygo-updater": "passed",
+    "mygo-netproxy-fetch-websocket": "passed",
+    "viva-proxy-race": "passed",
+    "viva-proxy-build-vet": "macOS CGO=1, Linux/Windows CGO=0 passed; macOS CGO=0 rejected by existing nativeApplication dependency",
+    "shader-math": "passed on ANGLE GLES 3.0 / Apple M2 Max Metal; uses a 2D sampler, does not validate OHOS native-buffer import",
+    "mygo-final-build-vet": "macOS/Linux/Windows full build+vet, production and wasm vet passed; later generic transport change also passed relevant-package race/vet on all three platforms and wasm",
+    "mygo-video-registration": "custom GLES and adapter race/vet passed; retired tokens rejected and leases released",
+    "late-proxy-registration": "MyGo and Viva race passed, including clients created before host startup, transport reuse, release and idle cleanup",
+    "drag-records": "C ASAN, full SDK build, Go root and MyGo adapter race/vet passed; typed item grouping, URL lists, duplicate aliases and 1024 files",
+    "final-go-vet": "passed",
+    "representative-3": "native and HAP build passed; device install failed 9568320, no runtime pass"
+  },
+  "artifacts": [
+    {
+      "date": "2026-11-15T19:50:27.097932+08:00",
+      "target": "2LQ0223A26006180",
+      "command": [
+        "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc",
+        "-t",
+        "2LQ0223A26006180",
+        "install",
+        "/Volumes/PSSD/code/go/openharmony-ability-go/build/capability-followup-20261115/representative-1/integration-arm64.hap"
+      ],
+      "returncode": 0,
+      "output": "[Info]App install path:/Volumes/PSSD/code/go/openharmony-ability-go/build/capability-followup-20261115/representative-1/integration-arm64.hap msg:error: failed to install bundle. code:9568320 error: no signature file. \nAppMod finish\n",
+      "hapSha256": "894692e9ce9075d35da98a57d0255b01f697eb7d56481e9557ea93241db15e85",
+      "runtimePassed": false,
+      "path": "build/capability-followup-20261115/representative-1/integration-arm64.hap",
+      "native": {
+        "sources": {
+          "abilityGo": {
+            "revision": "65bda93c8659d2a3fd4883934b90287cb94fb3a9",
+            "sourceSha256": "91a4669faeabf8200e975c3c9e6711f02aa54860fbc0cfd2a3e25853846dcf68"
+          },
+          "abilityC": {
+            "revision": "af012c8b6e9d1eb94dab3585a742a0654f4c02ca",
+            "sourceSha256": "1ce37ea27e52e004371871a7b0790a89dff1671a457d4edffb42b3db57e2771e"
+          },
+          "viva": {
+            "revision": "fde7edb3f4d3df8352a716e9495366246b8b1b1b",
+            "sourceSha256": "6550764fdf5bc6e297f651a2bf0abbe48c09dcbd02242d4671e72b6a8eb1b4e8"
+          },
+          "mygo": {
+            "revision": "9877e392a47d90eb497e4d17797f9056fc8305bc",
+            "sourceSha256": "dc8f8f19f929d3b0fbe548134c74081ea4cfaac5cdd274f7260318bc8cdf25ba"
+          }
+        },
+        "example": "integration",
+        "arch": "arm64",
+        "go": "go version go1.27.3 darwin/arm64",
+        "toolchain": {
+          "target": {
+            "name": "darwin-arm64",
+            "goos": "darwin",
+            "goarch": "arm64"
+          },
+          "upstream": "go1.27.3",
+          "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+        },
+        "archiveSha256": "40c757e97086e759498a4b18181d6526cb55e174595e06dc8a389a7c97048a31",
+        "librarySha256": "e22f3f856ef52899c237195bce5db6add07ef8f6043c14739e8f191e47acec42",
+        "library": "/Volumes/PSSD/code/go/openharmony-ability-go/build/integration/arm64-v8a/native/libentry.so",
+        "abilityCRevision": "af012c8b6e9d1eb94dab3585a742a0654f4c02ca",
+        "abilityCDiffSha256": "6daa62b3678c9a058e3d991f6cd35136fcb725eb8e5d52a8879e16ee09c4862f"
+      },
+      "hapBuild": {
+        "hap": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+        "hapSha256": "894692e9ce9075d35da98a57d0255b01f697eb7d56481e9557ea93241db15e85",
+        "nativeLibraries": {
+          "arm64-v8a/libentry.so": "e22f3f856ef52899c237195bce5db6add07ef8f6043c14739e8f191e47acec42"
+        },
+        "nativeBuilds": [
+          {
+            "sources": {
+              "abilityGo": {
+                "revision": "65bda93c8659d2a3fd4883934b90287cb94fb3a9",
+                "sourceSha256": "91a4669faeabf8200e975c3c9e6711f02aa54860fbc0cfd2a3e25853846dcf68"
+              },
+              "abilityC": {
+                "revision": "af012c8b6e9d1eb94dab3585a742a0654f4c02ca",
+                "sourceSha256": "1ce37ea27e52e004371871a7b0790a89dff1671a457d4edffb42b3db57e2771e"
+              },
+              "viva": {
+                "revision": "fde7edb3f4d3df8352a716e9495366246b8b1b1b",
+                "sourceSha256": "6550764fdf5bc6e297f651a2bf0abbe48c09dcbd02242d4671e72b6a8eb1b4e8"
+              },
+              "mygo": {
+                "revision": "9877e392a47d90eb497e4d17797f9056fc8305bc",
+                "sourceSha256": "dc8f8f19f929d3b0fbe548134c74081ea4cfaac5cdd274f7260318bc8cdf25ba"
+              }
+            },
+            "example": "integration",
+            "arch": "arm64",
+            "go": "go version go1.27.3 darwin/arm64",
+            "toolchain": {
+              "target": {
+                "name": "darwin-arm64",
+                "goos": "darwin",
+                "goarch": "arm64"
+              },
+              "upstream": "go1.27.3",
+              "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+            },
+            "archiveSha256": "40c757e97086e759498a4b18181d6526cb55e174595e06dc8a389a7c97048a31",
+            "librarySha256": "e22f3f856ef52899c237195bce5db6add07ef8f6043c14739e8f191e47acec42",
+            "library": "/Volumes/PSSD/code/go/openharmony-ability-go/build/integration/arm64-v8a/native/libentry.so",
+            "abilityCRevision": "af012c8b6e9d1eb94dab3585a742a0654f4c02ca",
+            "abilityCDiffSha256": "6daa62b3678c9a058e3d991f6cd35136fcb725eb8e5d52a8879e16ee09c4862f"
+          }
+        ],
+        "target": null,
+        "sdk": "/Applications/DevEco-Studio.app/Contents",
+        "abilityArkTS": {
+          "path": "/Volumes/PSSD/code/southorange/openharmony-ability",
+          "commit": "e0f8fa8e7bfc4535898df6a5905cf8bd5b1574b8",
+          "dirty": true,
+          "sourceSha256": "8a463be38da494393e876729583dd6860b995191a4f85b07f4dce33e0304c6e7"
+        }
+      }
+    },
+    {
+      "date": "2026-11-15T19:57:23.517313+08:00",
+      "target": "2LQ0223A26006180",
+      "command": [
+        "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc",
+        "-t",
+        "2LQ0223A26006180",
+        "install",
+        "/Volumes/PSSD/code/go/openharmony-ability-go/build/capability-followup-20261115/representative-2/integration-arm64.hap"
+      ],
+      "returncode": 0,
+      "output": "[Info]App install path:/Volumes/PSSD/code/go/openharmony-ability-go/build/capability-followup-20261115/representative-2/integration-arm64.hap msg:error: failed to install bundle. code:9568320 error: no signature file. \nAppMod finish\n",
+      "hapSha256": "449fd5bae82c0cf891263bf55d61788998b49e76731009fea89fc76c1778a745",
+      "runtimePassed": false,
+      "path": "build/capability-followup-20261115/representative-2/integration-arm64.hap",
+      "native": {
+        "sources": {
+          "abilityGo": {
+            "revision": "65bda93c8659d2a3fd4883934b90287cb94fb3a9",
+            "sourceSha256": "91a4669faeabf8200e975c3c9e6711f02aa54860fbc0cfd2a3e25853846dcf68"
+          },
+          "abilityC": {
+            "revision": "af012c8b6e9d1eb94dab3585a742a0654f4c02ca",
+            "sourceSha256": "f2bd5c817335845ff6619819400b8f9ac9a0cb306e2f8d29db6b391b0277fbee"
+          },
+          "viva": {
+            "revision": "fde7edb3f4d3df8352a716e9495366246b8b1b1b",
+            "sourceSha256": "e30e2c80394a3094672468a654af7a5afb45122a500eb9f62401857572959b59"
+          },
+          "mygo": {
+            "revision": "9877e392a47d90eb497e4d17797f9056fc8305bc",
+            "sourceSha256": "39b96532e29bf3121970a406209624381a91eafe8d474301c79c53d4b0150835"
+          }
+        },
+        "example": "integration",
+        "arch": "arm64",
+        "go": "go version go1.27.3 darwin/arm64",
+        "toolchain": {
+          "target": {
+            "name": "darwin-arm64",
+            "goos": "darwin",
+            "goarch": "arm64"
+          },
+          "upstream": "go1.27.3",
+          "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+        },
+        "archiveSha256": "005c2dda49ec9e27850d83079c6af30e0a44eff9dd33ca16d01b42913744d4b7",
+        "librarySha256": "7ef6660a54dd03f4d6b3855db0ae6fbb294651dfbeb34e5896ae9c42fbd66e20",
+        "library": "/Volumes/PSSD/code/go/openharmony-ability-go/build/integration/arm64-v8a/native/libentry.so",
+        "abilityCRevision": "af012c8b6e9d1eb94dab3585a742a0654f4c02ca",
+        "abilityCDiffSha256": "5d4f9e314b7bef98666c18d21bc6e55a531f6490f73c39044db46dfc0f2abf0e"
+      },
+      "hapBuild": {
+        "hap": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+        "hapSha256": "449fd5bae82c0cf891263bf55d61788998b49e76731009fea89fc76c1778a745",
+        "nativeLibraries": {
+          "arm64-v8a/libentry.so": "7ef6660a54dd03f4d6b3855db0ae6fbb294651dfbeb34e5896ae9c42fbd66e20"
+        },
+        "nativeBuilds": [
+          {
+            "sources": {
+              "abilityGo": {
+                "revision": "65bda93c8659d2a3fd4883934b90287cb94fb3a9",
+                "sourceSha256": "91a4669faeabf8200e975c3c9e6711f02aa54860fbc0cfd2a3e25853846dcf68"
+              },
+              "abilityC": {
+                "revision": "af012c8b6e9d1eb94dab3585a742a0654f4c02ca",
+                "sourceSha256": "f2bd5c817335845ff6619819400b8f9ac9a0cb306e2f8d29db6b391b0277fbee"
+              },
+              "viva": {
+                "revision": "fde7edb3f4d3df8352a716e9495366246b8b1b1b",
+                "sourceSha256": "e30e2c80394a3094672468a654af7a5afb45122a500eb9f62401857572959b59"
+              },
+              "mygo": {
+                "revision": "9877e392a47d90eb497e4d17797f9056fc8305bc",
+                "sourceSha256": "39b96532e29bf3121970a406209624381a91eafe8d474301c79c53d4b0150835"
+              }
+            },
+            "example": "integration",
+            "arch": "arm64",
+            "go": "go version go1.27.3 darwin/arm64",
+            "toolchain": {
+              "target": {
+                "name": "darwin-arm64",
+                "goos": "darwin",
+                "goarch": "arm64"
+              },
+              "upstream": "go1.27.3",
+              "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+            },
+            "archiveSha256": "005c2dda49ec9e27850d83079c6af30e0a44eff9dd33ca16d01b42913744d4b7",
+            "librarySha256": "7ef6660a54dd03f4d6b3855db0ae6fbb294651dfbeb34e5896ae9c42fbd66e20",
+            "library": "/Volumes/PSSD/code/go/openharmony-ability-go/build/integration/arm64-v8a/native/libentry.so",
+            "abilityCRevision": "af012c8b6e9d1eb94dab3585a742a0654f4c02ca",
+            "abilityCDiffSha256": "5d4f9e314b7bef98666c18d21bc6e55a531f6490f73c39044db46dfc0f2abf0e"
+          }
+        ],
+        "target": null,
+        "sdk": "/Applications/DevEco-Studio.app/Contents",
+        "abilityArkTS": {
+          "path": "/Volumes/PSSD/code/southorange/openharmony-ability",
+          "commit": "e0f8fa8e7bfc4535898df6a5905cf8bd5b1574b8",
+          "dirty": true,
+          "sourceSha256": "8a463be38da494393e876729583dd6860b995191a4f85b07f4dce33e0304c6e7"
+        }
+      }
+    },
+    {
+      "date": "2026-11-15T20:27:27.165169+08:00",
+      "target": "2LQ0223A26006180",
+      "command": [
+        "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc",
+        "-t",
+        "2LQ0223A26006180",
+        "install",
+        "/Volumes/PSSD/code/go/openharmony-ability-go/build/capability-followup-20261115/representative-3/integration-arm64.hap"
+      ],
+      "returncode": 0,
+      "output": "[Info]App install path:/Volumes/PSSD/code/go/openharmony-ability-go/build/capability-followup-20261115/representative-3/integration-arm64.hap msg:error: failed to install bundle. code:9568320 error: no signature file. \nAppMod finish\n",
+      "hapSha256": "db0e8ad5b7f9c80e35de370bc9151c91251a00c857cbc272c0e854f7408b7667",
+      "runtimePassed": false,
+      "path": "build/capability-followup-20261115/representative-3/integration-arm64.hap",
+      "native": {
+        "sources": {
+          "abilityGo": {
+            "revision": "65bda93c8659d2a3fd4883934b90287cb94fb3a9",
+            "sourceSha256": "e29741e94e013e9078c014617ef07549376330e8c2053ca00e92b08f8ba566b6"
+          },
+          "abilityC": {
+            "revision": "ab8bc1f4eaa4db8b8a68c1d1b3cbfe898e3cbb41",
+            "sourceSha256": "12f8259a94a1d12e6c9c1aaee570e25df7f9e2ecc9d98cdd7a15a436f72cd8e7"
+          },
+          "viva": {
+            "revision": "ee506c7db1a5f79973ebf853d4873e21fa862e98",
+            "sourceSha256": "840c971163f547f2604de71603d9ea6483945fc33a1e7d4733ef9d2d6b2546a5"
+          },
+          "mygo": {
+            "revision": "b3a741851f6e4beeadfbdd9a14587bd4ef00106a",
+            "sourceSha256": "075f62656f3446d4ed25230c0f94501fad7f21048aec759480e31a40f2931876"
+          }
+        },
+        "example": "integration",
+        "arch": "arm64",
+        "go": "go version go1.27.3 darwin/arm64",
+        "toolchain": {
+          "target": {
+            "name": "darwin-arm64",
+            "goos": "darwin",
+            "goarch": "arm64"
+          },
+          "upstream": "go1.27.3",
+          "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+        },
+        "archiveSha256": "8d3f74d2378e1c3be5fd29bc0d5833c02fb983c326084e8174c69f3a9d3eb83b",
+        "librarySha256": "5b41ae18d2cd8a8def8ac7afdce6e76f561f8a98efcafa507cf1edf739cdad87",
+        "library": "/Volumes/PSSD/code/go/openharmony-ability-go/build/integration/arm64-v8a/native/libentry.so",
+        "abilityCRevision": "ab8bc1f4eaa4db8b8a68c1d1b3cbfe898e3cbb41",
+        "abilityCDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "hapBuild": {
+        "hap": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+        "hapSha256": "db0e8ad5b7f9c80e35de370bc9151c91251a00c857cbc272c0e854f7408b7667",
+        "nativeLibraries": {
+          "arm64-v8a/libentry.so": "5b41ae18d2cd8a8def8ac7afdce6e76f561f8a98efcafa507cf1edf739cdad87"
+        },
+        "nativeBuilds": [
+          {
+            "sources": {
+              "abilityGo": {
+                "revision": "65bda93c8659d2a3fd4883934b90287cb94fb3a9",
+                "sourceSha256": "e29741e94e013e9078c014617ef07549376330e8c2053ca00e92b08f8ba566b6"
+              },
+              "abilityC": {
+                "revision": "ab8bc1f4eaa4db8b8a68c1d1b3cbfe898e3cbb41",
+                "sourceSha256": "12f8259a94a1d12e6c9c1aaee570e25df7f9e2ecc9d98cdd7a15a436f72cd8e7"
+              },
+              "viva": {
+                "revision": "ee506c7db1a5f79973ebf853d4873e21fa862e98",
+                "sourceSha256": "840c971163f547f2604de71603d9ea6483945fc33a1e7d4733ef9d2d6b2546a5"
+              },
+              "mygo": {
+                "revision": "b3a741851f6e4beeadfbdd9a14587bd4ef00106a",
+                "sourceSha256": "075f62656f3446d4ed25230c0f94501fad7f21048aec759480e31a40f2931876"
+              }
+            },
+            "example": "integration",
+            "arch": "arm64",
+            "go": "go version go1.27.3 darwin/arm64",
+            "toolchain": {
+              "target": {
+                "name": "darwin-arm64",
+                "goos": "darwin",
+                "goarch": "arm64"
+              },
+              "upstream": "go1.27.3",
+              "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+            },
+            "archiveSha256": "8d3f74d2378e1c3be5fd29bc0d5833c02fb983c326084e8174c69f3a9d3eb83b",
+            "librarySha256": "5b41ae18d2cd8a8def8ac7afdce6e76f561f8a98efcafa507cf1edf739cdad87",
+            "library": "/Volumes/PSSD/code/go/openharmony-ability-go/build/integration/arm64-v8a/native/libentry.so",
+            "abilityCRevision": "ab8bc1f4eaa4db8b8a68c1d1b3cbfe898e3cbb41",
+            "abilityCDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ],
+        "target": null,
+        "sdk": "/Applications/DevEco-Studio.app/Contents",
+        "abilityArkTS": {
+          "path": "/Volumes/PSSD/code/southorange/openharmony-ability",
+          "commit": "e0f8fa8e7bfc4535898df6a5905cf8bd5b1574b8",
+          "dirty": true,
+          "sourceSha256": "8a463be38da494393e876729583dd6860b995191a4f85b07f4dce33e0304c6e7"
+        }
+      },
+      "buildCommands": [
+        {
+          "command": [
+            "python3",
+            "scripts/build-native.py",
+            "--example",
+            "integration",
+            "--arch",
+            "arm64"
+          ],
+          "returncode": 0
+        },
+        {
+          "command": [
+            "python3",
+            "scripts/build-hap.py"
+          ],
+          "returncode": 0
+        }
+      ]
+    }
+  ],
+  "runtime": {
+    "target": "2LQ0223A26006180",
+    "device": "ALN-AL00",
+    "api": 26,
+    "passed": false,
+    "blocker": "9568320: no signature file; no local HarmonyOS device signing profile configured",
+    "matrixStarted": false
+  },
+  "limits": {
+    "video": "SDR RGBA8 output, including PQ/HLG tone mapping. GPU conversion has no CPU pixel copy but is not direct zero-copy/HDR display preservation.",
+    "webData": "Exact resource-cache/JavaScript-storage/HTTP-auth primitives. No promise of selective MyGo SiteData masks or complete All.",
+    "legacyUploads": "Old BindStream keeps limits; Go uses new BindDuplex without total-body or fixed active-request cap.",
+    "proxy": "WrapTransport preserves ordered PAC failover before origin connection; compatibility single-URL hooks still expose one endpoint.",
+    "drag": "Typed records and exact URI lists preserve grouping; 1024 item / 4096 representation / 16 MiB bounds; actual cross-app behavior awaits signed-device validation."
+  },
+  "checkDetails": {
+    "video-registration": [
+      {
+        "name": "mygo-video-registration",
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "test",
+          "-race",
+          "-p",
+          "4",
+          "-tags",
+          "mygo_custom_backend",
+          "./internal/gpu/gl",
+          "./backend/gles"
+        ],
+        "cwd": "/Volumes/PSSD/code/go/mygo",
+        "exit_code": 0
+      },
+      {
+        "name": "mygo-video-registration-vet",
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "vet",
+          "-p",
+          "4",
+          "-tags",
+          "mygo_custom_backend",
+          "./internal/gpu/gl",
+          "./backend/gles"
+        ],
+        "cwd": "/Volumes/PSSD/code/go/mygo",
+        "exit_code": 0
+      },
+      {
+        "name": "adapter-video-registration",
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "test",
+          "-race",
+          "-p",
+          "4",
+          "-tags",
+          "mygo_custom_backend",
+          "./..."
+        ],
+        "cwd": "/Volumes/PSSD/code/go/openharmony-ability-go/adapters/mygo",
+        "exit_code": 0
+      },
+      {
+        "name": "adapter-video-registration-vet",
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "vet",
+          "-p",
+          "4",
+          "-tags",
+          "mygo_custom_backend",
+          "./..."
+        ],
+        "cwd": "/Volumes/PSSD/code/go/openharmony-ability-go/adapters/mygo",
+        "exit_code": 0
+      }
+    ],
+    "drag-final": [
+      {
+        "name": "drag-final-c-asan",
+        "command": [
+          "bash",
+          "scripts/test.sh",
+          "--asan"
+        ],
+        "exit_code": 0
+      },
+      {
+        "name": "drag-final-c-sdk",
+        "command": [
+          "cmake",
+          "--build",
+          "build/completion-full",
+          "--parallel",
+          "4"
+        ],
+        "exit_code": 0
+      },
+      {
+        "name": "drag-final-go-host",
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "test",
+          "-race",
+          "-p",
+          "4",
+          "./..."
+        ],
+        "exit_code": 0
+      },
+      {
+        "name": "drag-final-go-mygo",
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "test",
+          "-race",
+          "-p",
+          "4",
+          "-tags",
+          "mygo_custom_backend",
+          "./..."
+        ],
+        "exit_code": 0
+      },
+      {
+        "name": "drag-final-go-mygo-vet",
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "vet",
+          "-p",
+          "4",
+          "-tags",
+          "mygo_custom_backend",
+          "./..."
+        ],
+        "exit_code": 0
+      }
+    ],
+    "proxy-late": [
+      {
+        "name": "proxy-late-mygo",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-viva",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-adapter-viva",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-mygo-darwin-vet",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-mygo-linux-vet",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-mygo-windows-vet",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-viva-darwin-vet",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-viva-linux-vet",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-viva-windows-vet",
+        "exit_code": 0
+      },
+      {
+        "name": "proxy-late-mygo-wasm-vet",
+        "exit_code": 0
+      }
+    ],
+    "mygo-final-build": [
+      {
+        "name": "mygo-final-darwin-build",
+        "exit_code": 0,
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "build",
+          "-p",
+          "4",
+          "./..."
+        ],
+        "GOOS": "darwin"
+      },
+      {
+        "name": "mygo-final-darwin-vet",
+        "exit_code": 0,
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "vet",
+          "-p",
+          "4",
+          "./..."
+        ],
+        "GOOS": "darwin"
+      },
+      {
+        "name": "mygo-final-linux-build",
+        "exit_code": 0,
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "build",
+          "-p",
+          "4",
+          "./..."
+        ],
+        "GOOS": "linux"
+      },
+      {
+        "name": "mygo-final-linux-vet",
+        "exit_code": 0,
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "vet",
+          "-p",
+          "4",
+          "./..."
+        ],
+        "GOOS": "linux"
+      },
+      {
+        "name": "mygo-final-windows-build",
+        "exit_code": 0,
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "build",
+          "-p",
+          "4",
+          "./..."
+        ],
+        "GOOS": "windows"
+      },
+      {
+        "name": "mygo-final-windows-vet",
+        "exit_code": 0,
+        "command": [
+          "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+          "vet",
+          "-p",
+          "4",
+          "./..."
+        ],
+        "GOOS": "windows"
+      },
+      {
+        "name": "production",
+        "exit_code": 0
+      },
+      {
+        "name": "wasm",
+        "exit_code": 0
+      }
+    ]
+  },
+  "binarySizes": [
+    {
+      "app": "counter-native",
+      "before": 9970226,
+      "after": 9970226,
+      "delta": 0,
+      "dependencyEdgesAdded": 0,
+      "dependencyEdgesRemoved": 0
+    },
+    {
+      "app": "hello",
+      "before": 9765058,
+      "after": 9765058,
+      "delta": 0,
+      "dependencyEdgesAdded": 0,
+      "dependencyEdgesRemoved": 0
+    }
+  ],
+  "binarySizeMethod": "Go 1.27.3, CGO_ENABLED=0, -p 4 -trimpath -buildvcs=false -tags mygo_noinspector -ldflags \"-s -w -X github.com/egoist/mygo.production=1 -dumpdep\"; baseline source provided with Go overlay, no checkout rollback.",
+  "postBuildChanges": "Only documentation and dependency pins change after representative-3. The build records retain their actual HEAD and full working-tree digests; no subsequent commit is mislabeled as runtime validated."
+}
