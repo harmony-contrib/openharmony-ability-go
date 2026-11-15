@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -105,6 +106,9 @@ func GoAbilityPluginDisplays(token C.uint64_t, status C.int, displays *C.OHAbili
 	} else if displays != nil {
 		for _, d := range unsafe.Slice(displays, int(count)) {
 			v := services.Display{ID: int64(d.id), Width: int(d.width), Height: int(d.height), Scale: float64(d.density_pixels), Primary: bool(d.is_default)}
+			if hz := float64(d.refresh_rate); bool(d.has_refresh_rate) && hz > 0 && !math.IsInf(hz, 0) && !math.IsNaN(hz) {
+				v.RefreshRate = hz
+			}
 			if bool(d.has_available_area) {
 				v.WorkArea = services.Bounds{X: int(d.available_area.left), Y: int(d.available_area.top), Width: int(d.available_area.width), Height: int(d.available_area.height)}
 			}
@@ -112,6 +116,19 @@ func GoAbilityPluginDisplays(token C.uint64_t, status C.int, displays *C.OHAbili
 		}
 	}
 	finishPlugin(uint64(token), r)
+}
+
+//export GoAbilityDisplaysChanged
+func GoAbilityDisplaysChanged() {
+	if s := current.Load(); s != nil {
+		// Native plugin callbacks run on the ArkTS thread. No framework callback
+		// or synchronous native query may run until this callback has returned.
+		_ = s.Post(func() {
+			if current.Load() == s {
+				report(s.Dispatch(host.Event{Kind: host.DisplaysChanged}))
+			}
+		})
+	}
 }
 func cstring(value string) (*C.char, error) {
 	if strings.ContainsRune(value, 0) {

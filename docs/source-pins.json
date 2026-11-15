@@ -17,7 +17,7 @@
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "65dced4561c3695b280a19aabf4fea5ac8c49d98",
+    "revision": "1b3c02e438357f1dffff71fa9b6d1a1d0fa008f7",
     "baselineRevision": "093d60fd34b0542449b625ca6399953c2133ad34"
   },
   "arktsHost": {
@@ -25,10 +25,11 @@
     "revision": "22e7675831c7b842ee6742ba6b8bf26da762ffca",
     "note": "Default Web data cleanup and explicit-display window actions depend on PR #128, not merged main. All 14 original local BuildProfile.ets edits are preserved and excluded from commits.",
     "pullRequest": "https://github.com/harmony-contrib/openharmony-ability/pull/128",
-    "status": "OPEN; local three-architecture Clippy, ArkTS lint and commit hooks passed; new-head CI pending verification",
+    "status": "OPEN; local three-architecture Clippy, ArkTS lint and commit hooks passed; head 22e7675 GitHub Lint SUCCESS",
     "baseMainRevision": "b8259a44a267a4df9ec2a19ab6e12a97458b67f3"
   },
   "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
   "runtime": "Pending on selected USB device 2LQ0223A26006180 (ALN-AL00, API 26): remaining-capabilities representative-1 HAP f6009e3d027fa97219714ecb7231100784917302f288a07f1e0bbd3c4ce715e0 rejected with 9568320 (no signature file). No runtime pass is claimed.",
-  "exactSources": "These revisions pin published source dependencies, including the explicitly identified open Ability PR. Each runtime artifact retains the actual build-time HEAD and working-tree digest in validation-followup-20261115.json; later documentation commits do not change its identity."
+  "exactSources": "These revisions pin published source dependencies, including the explicitly identified open Ability PR. Each runtime artifact retains the actual build-time HEAD and working-tree digest in validation-followup-20261115.json; later documentation commits do not change its identity.",
+  "sourceOnlyValidation": "validation-refresh-video-20261115.json: refresh-rate/display-event and native GL view checks; arm64 native library built, no new HAP/runtime pass"
 }

@@ -96,3 +96,26 @@ PC 状态栏及菜单专属能力必须在支持对应系统能力的设备验�
 - 指定真机 `2LQ0223A26006180` 在线；安装返回 `9568320: no signature file`。HDC 退出码 0 不等于安装成功；未启动、未做功能回归，也未展开其他 HAP。
 
 HDR 保真输出、解码纹理直接采样、完整焦点边界及上文列出的 SDK 契约差异仍需继续处理。多屏源码及浏览器测试通过不能替代真实扩展屏、ArkWeb 和已签名 HAP 的运行验收。
+
+
+## 追加补齐：真实刷新率与解码纹理视图
+
+验证与构建输入见 [本阶段记录](validation-refresh-video-20261115.json)。
+
+- Go 保留系统显示器刷新率；MyGo 按窗口所属显示器读取并缓存，跨屏、显示模式／工作区
+  变化、配置变化和回到前台时失效。未知、断开的显示器、无效数值与关闭窗口返回 0，
+  不再伪造 60Hz，也不在每帧查询原生服务。
+- 接通 Ability 既有 system-state 通知，通过宿主串行队列派发，调用 MyGo
+  `DisplaysChanged`；Viva 同时更新所有窗口的桌面坐标快照。
+- Ability C 提供拥有独立 decoder lease 的 `VideoNativeFrameImportGL`／`VideoGLFrame`，
+  返回 external OES 纹理、裁剪／旋转、传递函数、色域和范围；错误 context 不释放句柄，
+  正常释放等待 GPU 读取完成。原有 SDR `UploadGL` 复用导入层。Go 通过可选接口接通。
+- C ASAN/UBSAN 覆盖导入失败、GL 绑定恢复、12 种方向、PQ／HLG 元数据、原帧释放后持有
+  和 context 不匹配；三架构 SDK 语法检查通过。Go 根模块、两个适配器 race／vet 通过。
+  ANGLE 上原有 12 种方向、alpha、PQ／HLG shader 回归通过；这不是 OHOS allocator 验收。
+- 首次 SDK 构建发现格式化工具移动 GLES 扩展头到基础类型之前，修复后 arm64 integration
+  原生编译／链接通过。失败日志和修复后的日志均保留。
+
+本阶段没有启动新的 HAP 打包／安装轮次，之前代表包的签名阻塞保持单独记录。
+直接纹理视图已具备，但 MyGo 渲染器尚未使用 external sampler；应用仍走 SDR GPU 转换路径。
+因此**解码纹理直接渲染与 HDR 保真输出仍未完成**。MyGo／Viva 框架仓库未改动。

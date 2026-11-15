@@ -6,6 +6,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 static atomic_uint_fast64_t og_window_move_pending = 0;
 // Window operations run on the serial application executor.
 static struct {
@@ -159,11 +160,26 @@ static void window_move_requested(const OHAbility_WindowMoveRequested *request,
                                          &og_window_move_pending, &expected, 0);
   (void)reply(&response, context);
 }
+extern void GoAbilityDisplaysChanged(void);
+static void
+system_state_changed(const OHAbility_SystemStateChangedEvent *request,
+                     OHAbility_SystemState_StateChangedReply reply,
+                     void *context, void *userdata) {
+  (void)userdata;
+  if (request && request->kind &&
+      (!strcmp(request->kind, "displays") ||
+       !strcmp(request->kind, "available-area")))
+    GoAbilityDisplaysChanged();
+  const bool accepted = true;
+  (void)reply(&accepted, context);
+}
 int og_plugins_register(void) {
   int s = 0;
   OHAbility_Window_Handlers window_handlers = {
       .on_close_requested = window_close_requested,
       .on_move_requested = window_move_requested};
+  OHAbility_SystemState_Handlers system_handlers = {.on_state_changed =
+                                                        system_state_changed};
   if (!s)
     s = OHAbility_Window_RegisterPlugin(&window_handlers, NULL);
   if (!s)
@@ -173,7 +189,7 @@ int og_plugins_register(void) {
   if (!s)
     s = OHAbility_Notification_RegisterPlugin(NULL, NULL);
   if (!s)
-    s = OHAbility_SystemState_RegisterPlugin(NULL, NULL);
+    s = OHAbility_SystemState_RegisterPlugin(&system_handlers, NULL);
   if (!s)
     s = OHAbility_AppControl_RegisterPlugin(NULL, NULL);
   if (!s)

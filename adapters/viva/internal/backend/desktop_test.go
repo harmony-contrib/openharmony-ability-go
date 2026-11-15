@@ -25,6 +25,33 @@ func (p *desktopPlatform) SetWindowBoundsOnDisplay(_ int, id int64, b services.B
 	p.placed = services.WindowGeometry{DisplayID: id, Bounds: b}
 	return p.Err
 }
+
+func TestDisplaysChangedRefreshesAllWindowSnapshots(t *testing.T) {
+	p := &desktopPlatform{Platform: testsupport.New(), displays: []services.Display{{ID: 1, X: 800, Width: 1200, Height: 800, Scale: 1}},
+		geometry: services.WindowGeometry{DisplayID: 1, ContentBounds: services.Bounds{X: 20, Y: 30, Width: 400, Height: 300}}}
+	a := &Adapter{session: host.New(p), frameReady: true}
+	sub := &Adapter{session: a.session, parent: a, id: 7, frameReady: true}
+	a.subWindows = []*Adapter{sub}
+	var reported []gfx.Rect
+	for _, w := range []*Adapter{a, sub} {
+		w.config = &app.BackendConfig{OnFrameChange: func(b gfx.Rect) { reported = append(reported, b) }}
+	}
+	if err := a.Event(a.session, host.Event{Kind: host.DisplaysChanged}); err != nil {
+		t.Fatal(err)
+	}
+	want := gfx.Rect{X: 820, Y: 30, Width: 400, Height: 300}
+	if len(reported) != 2 || reported[0] != want || reported[1] != want {
+		t.Fatal(reported)
+	}
+	// A disconnected display invalidates every snapshot without reporting invented bounds.
+	p.displays = nil
+	if err := a.Event(a.session, host.Event{Kind: host.DisplaysChanged}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sub.FrameBounds(); ok || len(reported) != 2 {
+		t.Fatal("stale secondary window frame")
+	}
+}
 func TestDesktopContentPlacementAndFrameSnapshot(t *testing.T) {
 	p := &desktopPlatform{Platform: testsupport.New(), displays: []services.Display{
 		{ID: 1, Width: 1920, Height: 1080, Scale: 1, Primary: true},

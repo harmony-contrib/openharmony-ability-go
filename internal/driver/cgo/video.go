@@ -404,3 +404,56 @@ func (f *nativeVideoFrame) UploadGL(texture uint32) bool {
 	defer f.mu.Unlock()
 	return f.frame != nil && C.OHAbility_VideoNativeFrameUploadGL(f.frame, C.uint32_t(texture)) == 0
 }
+
+func (f *nativeVideoFrame) ImportGL() (services.VideoGLFrame, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frame == nil {
+		return nil, host.ErrClosed
+	}
+	var view *C.OHAbility_VideoGLFrame
+	if rc := C.OHAbility_VideoNativeFrameImportGL(f.frame, &view); rc != 0 {
+		return nil, fmt.Errorf("ability: import decoder texture (%d)", int(rc))
+	}
+	var info C.OHAbility_VideoGLFrameInfo
+	C.OHAbility_VideoGLFrameGetInfo(view, &info)
+	return &nativeVideoGLFrame{view: view, info: services.VideoGLFrameInfo{
+		Texture: uint32(info.texture), Target: uint32(info.target), Width: int(info.width), Height: int(info.height),
+		Rotation: int(info.rotation), Flip: int(info.flip), Transfer: int(info.transfer), Gamut: int(info.gamut),
+		CropX: float32(info.crop_x), CropY: float32(info.crop_y), RangeOffset: float32(info.range_offset), RangeScale: float32(info.range_scale),
+	}}, nil
+}
+
+type nativeVideoGLFrame struct {
+	mu   sync.Mutex
+	view *C.OHAbility_VideoGLFrame
+	info services.VideoGLFrameInfo
+}
+
+func (f *nativeVideoGLFrame) Info() services.VideoGLFrameInfo {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.view == nil {
+		return services.VideoGLFrameInfo{}
+	}
+	return f.info
+}
+
+func (f *nativeVideoGLFrame) Release() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.view == nil {
+		return nil
+	}
+	rc := C.OHAbility_VideoGLFrameRelease(f.view)
+	if rc == C.OH_ABILITY_ERROR_NOT_READY {
+		return host.ErrSurfaceLost
+	}
+	f.view = nil
+	if rc != 0 {
+		return fmt.Errorf("ability: release decoder texture (%d)", int(rc))
+	}
+	return nil
+}
+
+var _ services.VideoGLImporter = (*nativeVideoFrame)(nil)

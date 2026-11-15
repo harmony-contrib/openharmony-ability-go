@@ -25,6 +25,46 @@ func (a *Adapter) displaySpace() (services.DisplaySpace, error) {
 	return services.NewDisplaySpace(displays), nil
 }
 
+func (w *window) RefreshRate() float64 {
+	if w.closed || w.id < 0 || !w.currentSurface().Valid() {
+		return 0
+	}
+	if w.refreshRateKnown {
+		return w.refreshRate
+	}
+	w.refreshRate, w.refreshRateKnown = 0, true
+	system, err := w.a.system()
+	if err != nil {
+		w.a.serviceError = err
+		return 0
+	}
+	displays, err := system.Displays()
+	if err != nil {
+		w.a.serviceError = err
+		return 0
+	}
+	var id int64
+	if native, ok := w.a.session.Platform().(services.DesktopWindows); ok {
+		geometry, err := native.WindowGeometry(w.id)
+		if err != nil {
+			w.a.serviceError = err
+			return 0
+		}
+		id = geometry.DisplayID
+	} else if len(displays) == 1 && displays[0].Primary {
+		id = displays[0].ID
+	} else {
+		return 0 // Do not use the primary monitor's rate for an unknown window.
+	}
+	for _, d := range displays {
+		if d.ID == id && d.RefreshRate > 0 && !math.IsInf(d.RefreshRate, 0) && !math.IsNaN(d.RefreshRate) {
+			w.refreshRate = d.RefreshRate
+			break
+		}
+	}
+	return w.refreshRate
+}
+
 func (w *window) desktopGeometry() (services.WindowGeometry, services.DisplaySpace, bool, error) {
 	native, ok := w.a.session.Platform().(services.DesktopWindows)
 	if !ok {

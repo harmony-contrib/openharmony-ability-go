@@ -27,6 +27,31 @@ type VideoNativeFrame interface {
 	UploadGL(texture uint32) bool
 }
 
+// VideoGLImporter optionally imports a decoder buffer as an external OES
+// texture without a pixel copy or conversion pass. Hold the creating GL context
+// current until the returned view is released, including on failed renders.
+// Import leaves GL bindings intact; no Go pointer crosses the native boundary.
+type VideoGLImporter interface {
+	ImportGL() (VideoGLFrame, error)
+}
+
+type VideoGLFrame interface {
+	Info() VideoGLFrameInfo
+	// Release waits for queued GPU reads before returning the decoder buffer.
+	// ErrSurfaceLost means the wrong context is current: restore it and retry.
+	Release() error
+}
+
+type VideoGLFrameInfo struct {
+	Texture, Target         uint32
+	Width, Height           int
+	Rotation, Flip          int // Clockwise quarter turns; source flip 0/1(horizontal)/2(vertical).
+	Transfer                int // 0: SDR, 1: PQ, 2: HLG, 3: sRGB, 4: linear.
+	Gamut                   int // 0: BT.709, 1: BT.2020, 2: Display P3.
+	CropX, CropY            float32
+	RangeOffset, RangeScale float32
+}
+
 // VideoFrame is an immutable premultiplied RGBA snapshot or an owned native lease.
 // Sequence changes only when another decoded frame is published.
 type VideoFrame struct {

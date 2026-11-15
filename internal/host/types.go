@@ -76,7 +76,8 @@ const (
 	DragDrop
 	DragEnd
 	AccessibilityAction
-	WindowClosed // 30
+	WindowClosed    // 30
+	DisplaysChanged // Display membership, mode, refresh rate, or work area changed.
 )
 
 type PointerAction uint8

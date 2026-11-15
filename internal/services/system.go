@@ -10,6 +10,8 @@ type Display struct {
 	Scale         float64
 	WorkArea      Bounds
 	Primary       bool
+	// RefreshRate is the display's reported refresh frequency in Hz; 0 is unknown.
+	RefreshRate float64
 }
 type FileFilter struct{ Name, Pattern string }
 

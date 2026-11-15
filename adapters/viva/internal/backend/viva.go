@@ -308,6 +308,17 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 	if a.closed {
 		return nil
 	}
+	if e.Kind == host.DisplaysChanged {
+		for _, w := range append([]*Adapter{a}, slices.Clone(a.subWindows)...) {
+			if !w.closed && w.config != nil && w.id >= 0 {
+				w.refreshDesktopFrame()
+				if bounds, ok := w.FrameBounds(); ok && w.config.OnFrameChange != nil {
+					w.config.OnFrameChange(bounds)
+				}
+			}
+		}
+		return nil
+	}
 	if e.WindowID != 0 {
 		if w := a.windowByID(e.WindowID); w != nil {
 			return w.windowEvent(s, e)

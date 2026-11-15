@@ -183,6 +183,17 @@ func (a *Adapter) removeWindow(w *window) {
 	}
 }
 func (a *Adapter) Event(s *host.Session, e host.Event) error {
+	if e.Kind == host.DisplaysChanged || e.Kind == host.ConfigurationChanged || e.Kind == host.Foreground {
+		for _, w := range a.windows {
+			w.refreshRateKnown = false
+		}
+	}
+	if e.Kind == host.DisplaysChanged {
+		if !a.closed && a.handler != nil {
+			a.handler.DisplaysChanged()
+		}
+		return nil
+	}
 	w := a.windowByID(e.WindowID)
 	switch e.Kind {
 	case host.ConfigurationChanged, host.Foreground, host.Background, host.LowMemory:
@@ -248,6 +259,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		return nil
 	case host.SurfaceMoved:
+		w.refreshRateKnown = false
 		w.surface = e.Surface
 		w.surface.WindowID = w.id
 		w.handler.Moved()
@@ -257,6 +269,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		return a.err
 	case host.SurfaceCreated, host.SurfaceChanged:
+		w.refreshRateKnown = false
 		if w.id == 0 {
 			for _, sub := range append([]*window(nil), a.windows...) {
 				if sub.id < 0 {
@@ -284,6 +297,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		w.RequestFrame()
 	case host.SurfaceDestroyed, host.Background:
 		if e.Kind == host.SurfaceDestroyed {
+			w.refreshRateKnown = false
 			w.surface = host.Surface{WindowID: w.id}
 		}
 		w.mods = 0
@@ -532,6 +546,8 @@ type window struct {
 	id                  int
 	surface             host.Surface
 	created             bool
+	refreshRateKnown    bool
+	refreshRate         float64
 	wantShow, wantFocus bool
 	pendingWindow       []func()
 
@@ -702,8 +718,7 @@ func (w *window) Size() (float64, float64, float64) {
 
 // Detached native content has no drawable target; framework layout may still
 // receive focus/blur and posted callbacks without attempting CPU presentation.
-func (w *window) Occluded() bool       { return !w.currentSurface().Valid() || !w.visible || w.closed }
-func (w *window) RefreshRate() float64 { return 60 }
+func (w *window) Occluded() bool { return !w.currentSurface().Valid() || !w.visible || w.closed }
 func (w *window) RequestFrame() {
 	if !w.closed && w.requested.CompareAndSwap(false, true) {
 		_ = w.a.session.RequestFrame()
