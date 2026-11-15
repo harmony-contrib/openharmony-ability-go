@@ -285,8 +285,10 @@ func (p *Platform) ClearWebViewCookies(id string) error {
 	}))
 }
 func (p *Platform) SetWebViewCookie(id, url string, cookie services.WebViewCookie) error {
-	if err := p.webview(id); err != nil {
-		return err
+	if id != "" {
+		if err := p.webview(id); err != nil {
+			return err
+		}
 	}
 	c := http.Cookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HttpOnly: cookie.HTTPOnly, MaxAge: cookie.MaxAge}
 	switch strings.ToLower(cookie.SameSite) {
@@ -305,6 +307,13 @@ func (p *Platform) SetWebViewCookie(id, url string, cookie services.WebViewCooki
 	}
 	a := new(cArena)
 	defer a.free()
+	if id == "" {
+		request := C.OHAbility_WebviewDefaultSetCookieRequest{url: a.str(url), value: a.str(c.String())}
+		if a.err != nil {
+			return a.err
+		}
+		return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_DefaultSetCookie(t, &request) })
+	}
 	r := C.OHAbility_WebviewSetCookieRequest{id: a.str(id), url: a.str(url), value: a.str(c.String())}
 	if a.err != nil {
 		return a.err
@@ -354,4 +363,29 @@ func (p *Platform) WebViewCanGoForward(id string) (bool, error) {
 		return C.og_Webview_CanGoForward(t, r)
 	})
 	return r.value != 0, err
+}
+
+func (p *Platform) FocusWebView(id string) error {
+	return webAccepted(p.webRequest(id, nil, func(t C.uint64_t, r *C.OHAbility_WebviewControllerRequest) C.int { return C.og_Webview_Focus(t, r) }))
+}
+
+type defaultCookieStore struct{ p *Platform }
+
+func (p *Platform) DefaultCookieStore() services.CookieStore { return defaultCookieStore{p} }
+func (s defaultCookieStore) Cookies(target string) ([]services.WebViewCookie, error) {
+	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_Webview_DefaultCookies(t) })
+	if err != nil {
+		return nil, err
+	}
+	return services.FilterWebViewCookies(r.cookies, target)
+}
+func (s defaultCookieStore) SetCookie(target string, cookie services.WebViewCookie) error {
+	return s.p.SetWebViewCookie("", target, cookie)
+}
+func (s defaultCookieStore) DeleteCookie(target string, cookie services.WebViewCookie) error {
+	cookie.Value, cookie.MaxAge = "", -1
+	return s.SetCookie(target, cookie)
+}
+func (s defaultCookieStore) ClearCookies() error {
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_DefaultClearCookies(t) })
 }

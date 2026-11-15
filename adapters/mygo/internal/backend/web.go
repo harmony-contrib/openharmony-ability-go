@@ -3,9 +3,11 @@
 package mygo
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"html"
+	"io"
 	"math"
 	"net/url"
 	"os"
@@ -279,11 +281,19 @@ func (v *webView) PrintToPDF(o backend.PDFOptions, done func([]byte, error)) {
 	}
 	done(data, err)
 }
-func (v *webView) Focus() { v.Eval("window.focus()") }
+func (v *webView) Focus() {
+	v.do(func() error {
+		if native, ok := v.native.(services.WebViewFocus); ok {
+			return native.FocusWebView(v.id)
+		}
+		return host.ErrUnsupported
+	})
+}
 func (v *webView) TabInto(back bool) {
-	script := "document.querySelector('a,button,input,select,textarea,[tabindex]')?.focus()"
+	v.Focus()
+	script := `(()=>{const nodes=Array.from(document.querySelectorAll('a[href],area[href],button,input,select,textarea,iframe,[contenteditable],[tabindex]')).filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&!el.closest('[inert]')&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible');nodes.sort((a,b)=>{const x=a.tabIndex||Infinity,y=b.tabIndex||Infinity;return x-y});const el=nodes[0];el?.focus()})()`
 	if back {
-		script = "Array.from(document.querySelectorAll('a,button,input,select,textarea,[tabindex]')).pop()?.focus()"
+		script = strings.Replace(script, "nodes[0]", "nodes[nodes.length-1]", 1)
 	}
 	v.Eval(script)
 }
@@ -303,37 +313,91 @@ func (v *webView) Close() {
 // The generic framework protocol API uses an asynchronous responder. Pump only
 // posted UI work while awaiting it; no rendering lease is held here.
 type schemeResponse struct {
-	response services.WebViewProtocolResponse
-	done     bool
-	err      error
+	stream    services.WebViewProtocolStream
+	responded bool
+	response  services.WebViewProtocolResponse
+	done      bool
+	err       error
 }
 
 func (r *schemeResponse) Respond(status int, h map[string][]string) {
+	if r.done || r.responded {
+		return
+	}
+	r.responded = true
 	r.response.Status = status
-	for k, v := range h {
-		if strings.EqualFold(k, "Content-Type") && len(v) > 0 {
-			r.response.MIMEType = v[0]
+	r.response.Header = make(map[string][]string, len(h))
+	for k, values := range h {
+		r.response.Header[k] = append([]string(nil), values...)
+	}
+	for k, values := range h {
+		if strings.EqualFold(k, "Content-Type") && len(values) > 0 {
+			r.response.MIMEType = values[0]
+		}
+	}
+	if r.stream != nil {
+		if err := r.stream.Respond(status, h); err != nil {
+			r.Fail(err)
 		}
 	}
 }
 func (r *schemeResponse) Write(b []byte) {
-	if !r.done {
-		if len(b) > 64<<20-len(r.response.Body) {
-			r.Fail(fmt.Errorf("mygo: scheme response too large"))
-			return
+	if r.done {
+		return
+	}
+	if !r.responded {
+		r.Respond(200, nil)
+	}
+	if r.done {
+		return
+	}
+	if r.stream != nil {
+		if err := r.stream.Write(b); err != nil {
+			r.Fail(err)
 		}
-		r.response.Body = append(r.response.Body, b...)
+		return
+	}
+	if len(b) > 64<<20-len(r.response.Body) {
+		r.Fail(fmt.Errorf("mygo: scheme response too large"))
+		return
+	}
+	r.response.Body = append(r.response.Body, b...)
+}
+func (r *schemeResponse) Finish() {
+	if r.done {
+		return
+	}
+	if !r.responded {
+		r.Respond(200, nil)
+	}
+	if r.done {
+		return
+	}
+	r.done = true
+	if r.stream != nil {
+		r.err = r.stream.Finish()
 	}
 }
-func (r *schemeResponse) Finish()        { r.done = true }
-func (r *schemeResponse) Fail(err error) { r.err = err; r.done = true }
+func (r *schemeResponse) Fail(err error) {
+	if r.done {
+		return
+	}
+	r.err, r.done = err, true
+	if r.stream != nil {
+		_ = r.stream.Fail()
+	}
+}
 func (v *webView) serve(req services.WebViewProtocolRequest) (services.WebViewProtocolResponse, error) {
 	if v.closed || v.handler == nil {
 		return services.WebViewProtocolResponse{}, host.ErrClosed
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	parent := req.Context
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
-	r := &schemeResponse{response: services.WebViewProtocolResponse{Status: 200}}
+	r := &schemeResponse{stream: req.Stream, response: services.WebViewProtocolResponse{Status: 200, Handled: req.Stream != nil}}
 	stop := context.AfterFunc(ctx, func() {
 		_ = v.w.a.session.Post(func() {
 			if !r.done {
@@ -342,21 +406,44 @@ func (v *webView) serve(req services.WebViewProtocolRequest) (services.WebViewPr
 		})
 	})
 	defer stop()
-	v.handler.SchemeRequest(&backend.SchemeRequest{Context: ctx, URL: req.URL, Method: req.Method, Responder: r})
+	var body io.ReadCloser
+	if len(req.Body) > 0 {
+		body = io.NopCloser(bytes.NewReader(req.Body))
+	}
+	v.handler.SchemeRequest(&backend.SchemeRequest{Context: ctx, URL: req.URL, Method: req.Method, Header: req.Header, Body: body, Responder: r})
 	for !r.done {
 		if err := v.w.a.session.StepPosted(); err != nil {
-			return services.WebViewProtocolResponse{}, err
+			r.Fail(err)
+			break
 		}
 		if v.closed {
-			return services.WebViewProtocolResponse{}, host.ErrClosed
+			r.Fail(host.ErrClosed)
 		}
 	}
 	return r.response, r.err
 }
 
-func (c appController) webStore(store backend.DataStore) (services.WebView, string, error) {
+type controllerCookies struct {
+	native services.WebView
+	id     string
+}
+
+func (c controllerCookies) Cookies(target string) ([]services.WebViewCookie, error) {
+	return c.native.WebViewCookies(c.id, target)
+}
+func (c controllerCookies) SetCookie(target string, cookie services.WebViewCookie) error {
+	return c.native.SetWebViewCookie(c.id, target, cookie)
+}
+func (c controllerCookies) DeleteCookie(target string, cookie services.WebViewCookie) error {
+	return c.native.DeleteWebViewCookie(c.id, target, cookie)
+}
+func (c controllerCookies) ClearCookies() error { return c.native.ClearWebViewCookies(c.id) }
+func (c appController) webStore(store backend.DataStore) (services.CookieStore, error) {
 	if store != nil {
-		return nil, "", backend.ErrUnsupported
+		return nil, backend.ErrUnsupported
+	}
+	if n, ok := c.a.session.Platform().(services.DefaultCookieStore); ok {
+		return n.DefaultCookieStore(), nil
 	}
 	for _, w := range c.a.windows {
 		if w.closed {
@@ -364,11 +451,11 @@ func (c appController) webStore(store backend.DataStore) (services.WebView, stri
 		}
 		for id, v := range w.webViews {
 			if !v.closed {
-				return v.native, id, nil
+				return controllerCookies{v.native, id}, nil
 			}
 		}
 	}
-	return nil, "", fmt.Errorf("%w: no active webview", backend.ErrUnsupported)
+	return nil, fmt.Errorf("%w: no default cookie store or active webview", backend.ErrUnsupported)
 }
 func (c appController) ClearBrowsingData(store backend.DataStore, kinds backend.SiteData, done func(error)) {
 	if kinds == 0 {
@@ -377,13 +464,13 @@ func (c appController) ClearBrowsingData(store backend.DataStore, kinds backend.
 		}
 		return
 	}
-	n, id, err := c.webStore(store)
+	n, err := c.webStore(store)
 	if err == nil {
 		switch {
 		case kinds.All():
-			err = n.ClearWebViewBrowsingData(id)
+			err = fmt.Errorf("%w: complete browsing-data deletion including service workers, CacheStorage and HSTS", backend.ErrUnsupported)
 		case kinds == backend.SiteDataCookies:
-			err = n.ClearWebViewCookies(id)
+			err = n.ClearCookies()
 		default:
 			err = fmt.Errorf("%w: ArkWeb does not expose selective storage/cache deletion", backend.ErrUnsupported)
 		}
@@ -396,11 +483,11 @@ func (c appController) ListCookies(store backend.DataStore, u string, done func(
 	if done == nil {
 		return
 	}
-	n, id, err := c.webStore(store)
+	n, err := c.webStore(store)
 	var result []backend.Cookie
 	if err == nil {
 		var values []services.WebViewCookie
-		values, err = n.WebViewCookies(id, u)
+		values, err = n.Cookies(u)
 		for _, v := range values {
 			result = append(result, backend.Cookie{Name: v.Name, Value: v.Value, Domain: v.Domain, Path: v.Path, Secure: v.Secure, HTTPOnly: v.HTTPOnly, SameSite: v.SameSite, Expires: v.Expires})
 		}
@@ -416,7 +503,7 @@ func cookieURL(domain, path string, secure bool) string {
 	return u.String()
 }
 func (c appController) SetCookie(store backend.DataStore, cookie backend.Cookie, done func(error)) {
-	n, id, err := c.webStore(store)
+	n, err := c.webStore(store)
 	if err == nil {
 		age := 0
 		if !cookie.Expires.IsZero() {
@@ -425,16 +512,16 @@ func (c appController) SetCookie(store backend.DataStore, cookie backend.Cookie,
 				age = -1
 			}
 		}
-		err = n.SetWebViewCookie(id, cookieURL(cookie.Domain, cookie.Path, cookie.Secure), services.WebViewCookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HTTPOnly: cookie.HTTPOnly, SameSite: cookie.SameSite, MaxAge: age})
+		err = n.SetCookie(cookieURL(cookie.Domain, cookie.Path, cookie.Secure), services.WebViewCookie{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Secure: cookie.Secure, HTTPOnly: cookie.HTTPOnly, SameSite: cookie.SameSite, MaxAge: age})
 	}
 	if done != nil {
 		done(err)
 	}
 }
 func (c appController) DeleteCookie(store backend.DataStore, key backend.CookieKey, done func(error)) {
-	n, id, err := c.webStore(store)
+	n, err := c.webStore(store)
 	if err == nil {
-		err = n.DeleteWebViewCookie(id, cookieURL(key.Domain, key.Path, true), services.WebViewCookie{Name: key.Name, Domain: key.Domain, Path: key.Path})
+		err = n.DeleteCookie(cookieURL(key.Domain, key.Path, true), services.WebViewCookie{Name: key.Name, Domain: key.Domain, Path: key.Path})
 	}
 	if done != nil {
 		done(err)

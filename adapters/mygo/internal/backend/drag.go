@@ -72,19 +72,26 @@ func (w *window) StartDataDrag(req backend.DragRequest) {
 		fail(err)
 		return
 	}
-	data := services.DragData{Text: string(text), PointerID: w.a.pointerID}
+	data := services.DragData{WindowID: uint32(max(0, w.id)), Text: string(text), PointerID: w.a.pointerID}
 	for _, file := range files {
 		data.URIs = append(data.URIs, (&url.URL{Scheme: "file", Path: file}).String())
 	}
-	syntheticText := false
-	if data.Text == "" && len(data.URIs) == 0 {
-		if len(req.Data.Formats()) == 0 {
-			fail(backend.ErrUnsupported)
-			return
+	for index, item := range req.Data.Items() {
+		for _, format := range item.Formats() {
+			if format == transfer.Text || format == transfer.FileList || format == transfer.URIList {
+				continue
+			}
+			value, err := item.Read(format)
+			if err != nil {
+				fail(err)
+				return
+			}
+			data.Entries = append(data.Entries, services.DragEntry{Type: string(format), Data: value, Item: uint32(index)})
 		}
-		// ArkUI needs a native representation to start the gesture. Keep the
-		// original formats in Go for transfers between this application's windows.
-		data.Text, syntheticText = "mygo-drag", true
+	}
+	if data.Text == "" && len(data.URIs) == 0 && len(data.Entries) == 0 {
+		fail(backend.ErrUnsupported)
+		return
 	}
 	if len(req.Preview) > 0 {
 		if req.Width <= 0 || req.Height <= 0 || req.Width > 8192 || req.Height > 8192 || len(req.Preview) != req.Width*req.Height*4 {
@@ -99,7 +106,7 @@ func (w *window) StartDataDrag(req backend.DragRequest) {
 		data.PreviewHotX, data.PreviewHotY = float64(req.HotX), float64(req.HotY)
 	}
 	w.a.dragSource = w
-	w.dragState.sourceData, w.dragState.syntheticText = req.Data, syntheticText
+	w.dragState.sourceData, w.dragState.syntheticText = req.Data, false
 	w.dragState.done, w.dragState.operations, w.dragState.session = req.Done, req.Operations.Allowed(), req.Session
 	if err := native.StartDrag(data); err != nil {
 		w.a.dragSource = nil
@@ -176,10 +183,22 @@ func (w *window) dragEvent(e host.Event) error {
 		b := []byte(strings.Join(uris, "\r\n"))
 		reps = append(reps, transfer.Bytes(transfer.URIList, b), transfer.Bytes(transfer.FileList, b))
 	}
-	var data transfer.Data
+	var items []transfer.Item
 	if len(reps) > 0 {
-		data = transfer.New(transfer.NewItem(reps...))
+		items = append(items, transfer.NewItem(reps...))
 	}
+	custom := map[uint32][]transfer.Representation{}
+	var order []uint32
+	for _, entry := range payload.Entries {
+		if _, seen := custom[entry.Item]; !seen {
+			order = append(order, entry.Item)
+		}
+		custom[entry.Item] = append(custom[entry.Item], transfer.Bytes(transfer.Format(entry.Type), entry.Data))
+	}
+	for _, item := range order {
+		items = append(items, transfer.NewItem(custom[item]...))
+	}
+	data := transfer.New(items...)
 	if source := w.a.dragSource; source != nil && len(source.dragState.sourceData.Formats()) > 0 {
 		// Preserve source item boundaries and lazy providers, adding any native
 		// aliases (for example URIList for FileList) without duplicate formats.

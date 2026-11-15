@@ -51,13 +51,20 @@ func (a *Adapter) watchDeepLinks() {
 		n.WatchOpenURL(deliver)
 	}
 }
-func (c appController) SetOpenAtLogin(on bool, _, _, _ string) error {
+func (c appController) SetOpenAtLogin(on bool, _, _, arg string) error {
+	if arg != "" {
+		return fmt.Errorf("%w: startup arguments", backend.ErrUnsupported)
+	}
 	if n, ok := c.a.session.Platform().(services.Autostart); ok {
 		return n.SetAutostart(on)
 	}
 	return backend.ErrUnsupported
 }
-func (c appController) OpenAtLogin(_, _, _ string) bool {
+func (c appController) OpenAtLogin(_, _, arg string) bool {
+	if arg != "" {
+		c.a.serviceError = backend.ErrUnsupported
+		return false
+	}
 	if n, ok := c.a.session.Platform().(services.Autostart); ok {
 		v, e := n.AutostartEnabled()
 		c.a.serviceError = e

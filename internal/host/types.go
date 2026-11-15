@@ -127,7 +127,13 @@ type Key struct {
 }
 
 // Event owns its strings. The driver must copy borrowed native event fields.
+type DragEntry struct {
+	Type string
+	Data []byte
+	Item uint32
+}
 type Drag struct {
+	Entries           []DragEntry
 	X, Y              float64
 	Text              string
 	URIs              []string

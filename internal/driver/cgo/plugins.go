@@ -151,13 +151,13 @@ func (p *Platform) WindowStateFor(windowID int, maximized bool) (bool, error) {
 	return r.value != 0, err
 }
 func (p *Platform) SetCursorImage(img services.CursorImage) error {
-	if img.Width < 1 || img.Height < 1 || img.Width > 1024 || img.Height > 1024 || len(img.RGBA) != img.Width*img.Height*4 || img.HotX < 0 || img.HotX >= img.Width || img.HotY < 0 || img.HotY >= img.Height {
+	if img.WindowID < 0 || img.Width < 1 || img.Height < 1 || img.Width > 256 || img.Height > 256 || len(img.RGBA) != img.Width*img.Height*4 || img.HotX < 0 || img.HotX >= img.Width || img.HotY < 0 || img.HotY >= img.Height {
 		return fmt.Errorf("ability plugin: invalid cursor image")
 	}
 	bytes := C.CBytes(img.RGBA)
 	defer C.free(bytes)
 	return acceptedPlugin(func(t C.uint64_t) C.int {
-		return C.og_plugin_custom_cursor(t, (*C.uchar)(bytes), C.size_t(len(img.RGBA)), C.uint32_t(img.Width), C.uint32_t(img.Height), C.uint32_t(img.HotX), C.uint32_t(img.HotY))
+		return C.og_plugin_custom_cursor(t, C.uint32_t(img.WindowID), (*C.uchar)(bytes), C.size_t(len(img.RGBA)), C.uint32_t(img.Width), C.uint32_t(img.Height), C.uint32_t(img.HotX), C.uint32_t(img.HotY))
 	})
 }
 func (p *Platform) url(op int, value string) (pluginResult, error) {
@@ -313,7 +313,7 @@ func (p *Platform) ShowPrompt(options services.Prompt) (int, error) {
 	return r.value, err
 }
 func (p *Platform) ShowNotification(options services.Notification) error {
-	if len(options.Actions) > 3 || len(options.Image) > 16<<20 {
+	if len(options.Actions) > 3 || len(options.Image) > 16<<20 || len(options.SenderAvatar) > 16<<20 {
 		return fmt.Errorf("ability: notification limits exceeded")
 	}
 	a := &cArena{}
@@ -329,6 +329,13 @@ func (p *Platform) ShowNotification(options services.Notification) error {
 	native := C.OHAbility_ShowNotificationOptionsRequest{tag: a.str(options.Tag), title: a.str(options.Title), body: a.str(options.Body), actions: C.OHAbility_NotificationActionList{data: (*C.OHAbility_NotificationAction)(memory), length: C.size_t(len(actions))}, silent: C.bool(options.Silent), group: a.str(options.Group), image: a.bytes(options.Image), sender_name: a.str(options.SenderName)}
 	if a.err != nil {
 		return a.err
+	}
+	if len(options.SenderAvatar) > 0 {
+		request := C.OHAbility_ShowNotificationAvatarRequest{options: native, avatar: a.bytes(options.SenderAvatar)}
+		if a.err != nil {
+			return a.err
+		}
+		return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification_avatar(t, &request) })
 	}
 	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification(t, &native, nil) })
 }
@@ -456,4 +463,9 @@ func (p *Platform) ShowPromptChoice(options services.Prompt, choice services.Pro
 	}
 	result, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_prompt_choice(t, &request) })
 	return services.PromptChoiceResult{Index: result.value, Checked: result.checked}, err
+}
+
+func (*Platform) PreferredLanguages() ([]string, error) {
+	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_languages(t) })
+	return r.files, err
 }

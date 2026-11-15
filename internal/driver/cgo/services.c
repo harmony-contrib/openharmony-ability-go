@@ -1,8 +1,8 @@
-// go:build openharmony && cgo
+//go:build openharmony && cgo
 
 #include "services.h"
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
 extern void GoAbilityPluginResult(uint64_t, int, int, char *, char *);
 extern void GoAbilityPluginNumber(uint64_t, int, double, char *);
 extern int GoAbilityServiceEvent(int, char *, char *, char *, int);
@@ -496,24 +496,29 @@ static void web_print(const OHAbility_WebviewPrintStateEvent *r,
                                         (char *)r->error, 0) != 0};
   (void)reply(&out, ctx);
 }
-static void accessibility_subscriptions(const OHAbility_AccessibilitySubscriptionsRequest *r,
+static void accessibility_subscriptions(
+    const OHAbility_AccessibilitySubscriptionsRequest *r,
     OHAbility_Accessibility_SubscriptionsReadyReply reply, void *ctx, void *u) {
-  (void)r; (void)u;
+  (void)r;
+  (void)u;
   const char *ids[] = {"default"};
-  OHAbility_AccessibilitySubscriptions out = {.screen_reader = true,
-      .motion_ids = {.data = ids, .length = 1}};
+  OHAbility_AccessibilitySubscriptions out = {
+      .screen_reader = true, .motion_ids = {.data = ids, .length = 1}};
   (void)reply(&out, ctx);
 }
-static void accessibility_motion(const OHAbility_AccessibilityMotionState *r,
-    OHAbility_Accessibility_ReduceMotionChangedReply reply, void *ctx, void *u) {
+static void
+accessibility_motion(const OHAbility_AccessibilityMotionState *r,
+                     OHAbility_Accessibility_ReduceMotionChangedReply reply,
+                     void *ctx, void *u) {
   (void)u;
   OHAbility_AccessibilityEventAcknowledgement out = {
-      .accepted = GoAbilityServiceEvent(7, (char *)r->id, NULL, NULL, r->enabled) != 0};
+      .accepted =
+          GoAbilityServiceEvent(7, (char *)r->id, NULL, NULL, r->enabled) != 0};
   (void)reply(&out, ctx);
 }
 int og_services_register(void) {
-  OHAbility_Accessibility_Handlers a = {.on_accessibility_state_changed =
-                                            accessibility_changed,
+  OHAbility_Accessibility_Handlers a = {
+      .on_accessibility_state_changed = accessibility_changed,
       .on_subscriptions_ready = accessibility_subscriptions,
       .on_reduce_motion_changed = accessibility_motion};
   OHAbility_GlobalShortcut_Handlers g = {.on_on_shortcut_triggered =
@@ -550,105 +555,208 @@ int og_services_register(void) {
   return rc;
 }
 
-static void og_Webview_GoBack_done(int s, const OHAbility_WebviewAcknowledgement *r, const char *e, void *u) {
+static void og_Webview_GoBack_done(int s,
+                                   const OHAbility_WebviewAcknowledgement *r,
+                                   const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->accepted, NULL, (char *)e);
 }
 int og_Webview_GoBack(uint64_t t, const OHAbility_WebviewControllerRequest *r) {
-  return OHAbility_Webview_GoBack(r, NULL, og_Webview_GoBack_done, (void *)(uintptr_t)t);
+  return OHAbility_Webview_GoBack(r, NULL, og_Webview_GoBack_done,
+                                  (void *)(uintptr_t)t);
 }
 
-static void og_Webview_GoForward_done(int s, const OHAbility_WebviewAcknowledgement *r, const char *e, void *u) {
+static void og_Webview_GoForward_done(int s,
+                                      const OHAbility_WebviewAcknowledgement *r,
+                                      const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->accepted, NULL, (char *)e);
 }
-int og_Webview_GoForward(uint64_t t, const OHAbility_WebviewControllerRequest *r) {
-  return OHAbility_Webview_GoForward(r, NULL, og_Webview_GoForward_done, (void *)(uintptr_t)t);
+int og_Webview_GoForward(uint64_t t,
+                         const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_GoForward(r, NULL, og_Webview_GoForward_done,
+                                     (void *)(uintptr_t)t);
 }
 
-static void og_Webview_StopLoading_done(int s, const OHAbility_WebviewAcknowledgement *r, const char *e, void *u) {
+static void
+og_Webview_StopLoading_done(int s, const OHAbility_WebviewAcknowledgement *r,
+                            const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->accepted, NULL, (char *)e);
 }
-int og_Webview_StopLoading(uint64_t t, const OHAbility_WebviewControllerRequest *r) {
-  return OHAbility_Webview_StopLoading(r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)t);
+int og_Webview_StopLoading(uint64_t t,
+                           const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_StopLoading(r, NULL, og_Webview_StopLoading_done,
+                                       (void *)(uintptr_t)t);
 }
 
-static void og_Webview_CanGoBack_done(int s, const OHAbility_WebviewBooleanResponse *r, const char *e, void *u) {
+static void og_Webview_CanGoBack_done(int s,
+                                      const OHAbility_WebviewBooleanResponse *r,
+                                      const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->value, NULL, (char *)e);
 }
-int og_Webview_CanGoBack(uint64_t t, const OHAbility_WebviewControllerRequest *r) {
-  return OHAbility_Webview_CanGoBack(r, NULL, og_Webview_CanGoBack_done, (void *)(uintptr_t)t);
+int og_Webview_CanGoBack(uint64_t t,
+                         const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_CanGoBack(r, NULL, og_Webview_CanGoBack_done,
+                                     (void *)(uintptr_t)t);
 }
 
-static void og_Webview_CanGoForward_done(int s, const OHAbility_WebviewBooleanResponse *r, const char *e, void *u) {
+static void
+og_Webview_CanGoForward_done(int s, const OHAbility_WebviewBooleanResponse *r,
+                             const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->value, NULL, (char *)e);
 }
-int og_Webview_CanGoForward(uint64_t t, const OHAbility_WebviewControllerRequest *r) {
-  return OHAbility_Webview_CanGoForward(r, NULL, og_Webview_CanGoForward_done, (void *)(uintptr_t)t);
+int og_Webview_CanGoForward(uint64_t t,
+                            const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_CanGoForward(r, NULL, og_Webview_CanGoForward_done,
+                                        (void *)(uintptr_t)t);
 }
 
-static void og_Accessibility_AnnounceLive_done(int s, const OHAbility_AccessibilityEventAcknowledgement *r, const char *e, void *u) {
+static void og_Accessibility_AnnounceLive_done(
+    int s, const OHAbility_AccessibilityEventAcknowledgement *r, const char *e,
+    void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->accepted, NULL, (char *)e);
 }
-int og_Accessibility_AnnounceLive(uint64_t t, const OHAbility_AccessibilityLiveAnnouncement *r) {
-  return OHAbility_Accessibility_AnnounceLive(r, NULL, og_Accessibility_AnnounceLive_done, (void *)(uintptr_t)t);
+int og_Accessibility_AnnounceLive(
+    uint64_t t, const OHAbility_AccessibilityLiveAnnouncement *r) {
+  return OHAbility_Accessibility_AnnounceLive(
+      r, NULL, og_Accessibility_AnnounceLive_done, (void *)(uintptr_t)t);
 }
 
-static void og_Accessibility_ObserveReduceMotion_done(int s, const OHAbility_AccessibilityEventAcknowledgement *r, const char *e, void *u) {
+static void og_Accessibility_ObserveReduceMotion_done(
+    int s, const OHAbility_AccessibilityEventAcknowledgement *r, const char *e,
+    void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->accepted, NULL, (char *)e);
 }
-int og_Accessibility_ObserveReduceMotion(uint64_t t, const OHAbility_AccessibilityMotionRequest *r) {
-  return OHAbility_Accessibility_ObserveReduceMotion(r, NULL, og_Accessibility_ObserveReduceMotion_done, (void *)(uintptr_t)t);
+int og_Accessibility_ObserveReduceMotion(
+    uint64_t t, const OHAbility_AccessibilityMotionRequest *r) {
+  return OHAbility_Accessibility_ObserveReduceMotion(
+      r, NULL, og_Accessibility_ObserveReduceMotion_done, (void *)(uintptr_t)t);
 }
 
 extern void GoAbilityPermissionResult(uint64_t, int, int32_t *, size_t, char *);
-static void permission_done(int s, const OHAbility_PermissionResponsePayload *r, const char *e, void *u) {
- GoAbilityPermissionResult((uintptr_t)u, s, r ? (int32_t *)r->codes.data : NULL, r ? r->codes.length : 0, (char *)e);
+static void permission_done(int s, const OHAbility_PermissionResponsePayload *r,
+                            const char *e, void *u) {
+  GoAbilityPermissionResult((uintptr_t)u, s,
+                            r ? (int32_t *)r->codes.data : NULL,
+                            r ? r->codes.length : 0, (char *)e);
 }
-int og_Permission_Request(uint64_t t, const OHAbility_PermissionRequestPayload *r) {
- return OHAbility_Permission_Request(r, NULL, permission_done, (void *)(uintptr_t)t);
+int og_Permission_Request(uint64_t t,
+                          const OHAbility_PermissionRequestPayload *r) {
+  return OHAbility_Permission_Request(r, NULL, permission_done,
+                                      (void *)(uintptr_t)t);
 }
-static void process_done(int s, const OHAbility_RestartResponse *r, const char *e, void *u) {
- GoAbilityPluginResult((uintptr_t)u, s, r ? r->code : -1, NULL, (char *)e);
+static void process_done(int s, const OHAbility_RestartResponse *r,
+                         const char *e, void *u) {
+  GoAbilityPluginResult((uintptr_t)u, s, r ? r->code : -1, NULL, (char *)e);
 }
 int og_Process_Restart(uint64_t t, const OHAbility_RestartRequest *r) {
- return OHAbility_Process_Restart(r, NULL, process_done, (void *)(uintptr_t)t);
+  return OHAbility_Process_Restart(r, NULL, process_done, (void *)(uintptr_t)t);
 }
 // Only C-owned memory crosses the main-thread queue. The Go caller keeps its
 // C arena alive until completion; N-API values never leave this callback.
-typedef struct { uint64_t token; int op, value; OHAbility_DragData data; } OGDragCall;
+typedef struct {
+  uint64_t token;
+  int op, value;
+  OHAbility_DragData data;
+  uint32_t window_id;
+  const OHAbility_DragEntry *entries;
+  size_t count;
+} OGDragCall;
 static void drag_main(napi_env env, int status, void *data) {
- OGDragCall *c = data;
- if (!status && env) {
-  switch(c->op) {
-  case 0: status = OHAbility_SetDropEnabled(c->value != 0); break;
-  case 1: status = OHAbility_SetDropOperation(c->value); break;
-  case 2: status = OHAbility_StartDrag(&c->data); break;
+  OGDragCall *c = data;
+  if (!status && env) {
+    switch (c->op) {
+    case 0:
+      status = OHAbility_SetDropEnabled(c->value != 0);
+      break;
+    case 1:
+      status = OHAbility_SetDropOperation(c->value);
+      break;
+    case 2:
+      status = OHAbility_StartDragWithEntries(c->window_id, &c->data,
+                                              c->entries, c->count);
+      break;
+    }
   }
- }
- uint64_t token = c->token;
- free(c);
- GoAbilityPluginResult(token, status, 1, NULL, NULL);
+  uint64_t token = c->token;
+  free(c);
+  GoAbilityPluginResult(token, status, 1, NULL, NULL);
 }
 int og_drag(uint64_t token, int op, int value, const OHAbility_DragData *data) {
- OGDragCall *call = calloc(1, sizeof(*call));
- if (!call) return OH_ABILITY_ERROR_BRIDGE;
- call->token = token; call->op = op; call->value = value;
- if (data) call->data = *data;
- int rc = OHAbility_WithMainThread(drag_main, call);
- if (rc) free(call);
- return rc;
+  OGDragCall *call = calloc(1, sizeof(*call));
+  if (!call)
+    return OH_ABILITY_ERROR_BRIDGE;
+  call->token = token;
+  call->op = op;
+  call->value = value;
+  if (data)
+    call->data = *data;
+  int rc = OHAbility_WithMainThread(drag_main, call);
+  if (rc)
+    free(call);
+  return rc;
 }
 
-extern void GoAbilityPluginCookies(uint64_t, int, OHAbility_WebviewCookie *, size_t, char *);
-static void cookies_details_done(int status, const OHAbility_WebviewCookiesResponse *r, const char *error, void *u) {
- GoAbilityPluginCookies((uintptr_t)u,status,r?(OHAbility_WebviewCookie *)r->cookies.data:NULL,r?r->cookies.length:0,(char *)error);
+extern void GoAbilityPluginCookies(uint64_t, int, OHAbility_WebviewCookie *,
+                                   size_t, char *);
+static void cookies_details_done(int status,
+                                 const OHAbility_WebviewCookiesResponse *r,
+                                 const char *error, void *u) {
+  GoAbilityPluginCookies((uintptr_t)u, status,
+                         r ? (OHAbility_WebviewCookie *)r->cookies.data : NULL,
+                         r ? r->cookies.length : 0, (char *)error);
 }
-int og_Webview_CookiesDetails(uint64_t token, const OHAbility_WebviewControllerRequest *r) {
- return OHAbility_Webview_CookiesDetails(r,NULL,cookies_details_done,(void *)(uintptr_t)token);
+int og_Webview_CookiesDetails(uint64_t token,
+                              const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_CookiesDetails(r, NULL, cookies_details_done,
+                                          (void *)(uintptr_t)token);
 }
-int og_Webview_ClearCookies(uint64_t token, const OHAbility_WebviewControllerRequest *r) {
- return OHAbility_Webview_ClearCookies(r,NULL,og_Webview_SetUserAgent_done,(void *)(uintptr_t)token);
+int og_Webview_ClearCookies(uint64_t token,
+                            const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_ClearCookies(r, NULL, og_Webview_SetUserAgent_done,
+                                        (void *)(uintptr_t)token);
 }
 
-int og_Webview_SetViewport(uint64_t token, const OHAbility_WebviewViewportRequest *r) {
- return OHAbility_Webview_SetViewport(r,NULL,og_Webview_SetUserAgent_done,(void *)(uintptr_t)token);
+int og_Webview_SetViewport(uint64_t token,
+                           const OHAbility_WebviewViewportRequest *r) {
+  return OHAbility_Webview_SetViewport(r, NULL, og_Webview_SetUserAgent_done,
+                                       (void *)(uintptr_t)token);
+}
+
+int og_drag_entries(uint64_t token, uint32_t window_id,
+                    const OHAbility_DragData *data,
+                    const OHAbility_DragEntry *entries, size_t count) {
+  OGDragCall *call = calloc(1, sizeof(*call));
+  if (!call)
+    return OH_ABILITY_ERROR_BRIDGE;
+  call->token = token;
+  call->op = 2;
+  call->window_id = window_id;
+  call->data = *data;
+  call->entries = entries;
+  call->count = count;
+  int rc = OHAbility_WithMainThread(drag_main, call);
+  if (rc)
+    free(call);
+  return rc;
+}
+
+int og_Webview_Focus(uint64_t token,
+                     const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_Focus(r, NULL, og_Webview_StopLoading_done,
+                                 (void *)(uintptr_t)token);
+}
+
+int og_Webview_DefaultCookies(uint64_t token) {
+  OHAbility_WebviewDefaultStoreRequest r = {0};
+  return OHAbility_Webview_DefaultCookies(&r, NULL, cookies_details_done,
+                                          (void *)(uintptr_t)token);
+}
+int og_Webview_DefaultClearCookies(uint64_t token) {
+  OHAbility_WebviewDefaultStoreRequest r = {0};
+  return OHAbility_Webview_DefaultClearCookies(
+      &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+int og_Webview_DefaultSetCookie(
+    uint64_t token, const OHAbility_WebviewDefaultSetCookieRequest *r) {
+  return OHAbility_Webview_DefaultSetCookie(
+      r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
 }

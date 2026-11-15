@@ -89,10 +89,16 @@ func TestDeepLinksAutostartAndPreferences(t *testing.T) {
 		t.Fatal(p.InitialReads)
 	}
 	app := a.App()
-	if err := app.SetOpenAtLogin(true, "id", "name", "arg"); err != nil {
+	if err := app.SetOpenAtLogin(true, "id", "name", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !app.OpenAtLogin("id", "name", "arg") {
+	if err := app.SetOpenAtLogin(true, "id", "name", "--hidden"); !errors.Is(err, backend.ErrUnsupported) {
+		t.Fatal(err)
+	}
+	if app.OpenAtLogin("id", "name", "--hidden") {
+		t.Fatal("startup arguments ignored")
+	}
+	if !app.OpenAtLogin("id", "name", "") {
 		t.Fatal("autostart false")
 	}
 	p.Config = host.Configuration{AccessibilityEnabled: true, HighContrast: true, ReduceMotion: true, TextScale: 1.5}
@@ -451,7 +457,7 @@ func TestWebViewPlacementNavigationCookiesAndCleanup(t *testing.T) {
 		}
 	})
 	app.ClearBrowsingData(nil, backend.SiteDataAll, func(err error) {
-		if err != nil {
+		if !errors.Is(err, backend.ErrUnsupported) {
 			t.Fatal(err)
 		}
 	})
@@ -1095,11 +1101,11 @@ func TestCustomDataDragBetweenWindows(t *testing.T) {
 				return true
 			}
 			source.StartDataDrag(backend.DragRequest{Data: transfer.New(transfer.NewItem(transfer.Bytes(format, []byte("custom payload")))), Operations: transfer.Copy})
-			if p.Drag.Text == "" || !source.dragState.syntheticText || a.dragSource != source {
+			if p.Drag.Text != "" || len(p.Drag.Entries) != 1 || p.Drag.Entries[0].Type != string(format) || source.dragState.syntheticText || a.dragSource != source {
 				t.Fatal(p.Drag)
 			}
 			for _, kind := range []host.EventKind{host.DragEnter, host.DragMove, host.DragDrop} {
-				if err := a.Event(a.session, host.Event{Kind: kind, WindowID: 7, Drag: host.Drag{Text: p.Drag.Text}}); err != nil {
+				if err := a.Event(a.session, host.Event{Kind: kind, WindowID: 7, Drag: host.Drag{Text: p.Drag.Text, Entries: p.Drag.Entries}}); err != nil {
 					t.Fatal(err)
 				}
 			}

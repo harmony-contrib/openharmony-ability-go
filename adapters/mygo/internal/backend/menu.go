@@ -3,6 +3,7 @@
 package mygo
 
 import (
+	"encoding/base64"
 	"fmt"
 	"github.com/egoist/mygo/backend"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
@@ -34,7 +35,11 @@ func menuItems(m *backend.Menu) []services.MenuItem {
 		if i == nil || !i.Visible {
 			continue
 		}
-		out = append(out, services.MenuItem{ID: strconv.Itoa(i.ID), Title: i.Label, Enabled: i.Enabled, Checked: i.Checked, Checkable: i.Type == backend.MenuItemCheckbox || i.Type == backend.MenuItemRadio, Separator: i.Type == backend.MenuItemSeparator, Shortcut: acceleratorAliases(i.Accelerator), Children: menuItems(i.Submenu)})
+		icon := ""
+		if i.Icon != nil {
+			icon = base64.StdEncoding.EncodeToString(i.Icon.PNG)
+		}
+		out = append(out, services.MenuItem{Icon: icon, ID: strconv.Itoa(i.ID), Title: i.LabelWithSubtitle(), Enabled: i.Enabled, Checked: i.Checked, Checkable: i.Type == backend.MenuItemCheckbox || i.Type == backend.MenuItemRadio, Separator: i.Type == backend.MenuItemSeparator, Shortcut: acceleratorAliases(i.Accelerator), Children: menuItems(i.Submenu)})
 	}
 	return out
 }

@@ -405,6 +405,8 @@ static void app_event(void *state, const OHAbility_Event *e) {
     out.y = e->data.drag.y / scale;
     out.text = e->data.drag.text;
     out.uris = e->data.drag.uris_newline;
+    out.drag_entries = e->data.drag.entries;
+    out.drag_entry_count = e->data.drag.entry_count;
     out.operation = e->data.drag.operation;
     out.result = e->data.drag.result;
     break;

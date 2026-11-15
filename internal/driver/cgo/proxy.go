@@ -4,6 +4,7 @@ package cgo
 
 /*
 #include <stdlib.h>
+#include "plugins.h"
 #include <oh_ability_system_proxy.h>
 */
 import "C"
@@ -28,4 +29,23 @@ func (*Platform) SystemProxy() (services.ProxyConfig, error) {
 		result.Exclusions = append(result.Exclusions, C.GoString(&v.exclusions[i][0]))
 	}
 	return result, nil
+}
+
+func (*Platform) ResolveSystemProxy(target string) (string, error) {
+	a := &cArena{}
+	defer a.free()
+	value := a.str(target)
+	if a.err != nil {
+		return "", a.err
+	}
+	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_resolve_proxy(t, value) })
+	return r.text, err
+}
+func (*Platform) SetBadge(count uint32) error {
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_badge(t, C.uint32_t(count)) })
+}
+func (*Platform) PointerLocation() (services.PointerLocation, error) {
+	var out C.OHAbility_PointerLocation
+	rc := C.OHAbility_SystemPointer_Get(&out)
+	return services.PointerLocation{DisplayID: int64(out.display_id), X: float64(out.x), Y: float64(out.y)}, pluginError(int(rc), "pointer location")
 }

@@ -1,21 +1,21 @@
 #ifndef ABILITY_GO_SERVICES_H
 #define ABILITY_GO_SERVICES_H
 #include <oh_ability_accessibility.h>
+#include <oh_ability_accessibility_provider.h>
+#include <oh_ability_audio.h>
 #include <oh_ability_autostart.h>
 #include <oh_ability_deep_link.h>
 #include <oh_ability_deep_link_native.h>
+#include <oh_ability_drag.h>
 #include <oh_ability_global_shortcut.h>
 #include <oh_ability_menu.h>
+#include <oh_ability_permission.h>
+#include <oh_ability_process.h>
+#include <oh_ability_secrets.h>
 #include <oh_ability_statusbar.h>
 #include <oh_ability_webview.h>
 #include <oh_ability_webview_native.h>
 #include <stdint.h>
-#include <oh_ability_permission.h>
-#include <oh_ability_process.h>
-#include <oh_ability_drag.h>
-#include <oh_ability_audio.h>
-#include <oh_ability_secrets.h>
-#include <oh_ability_accessibility_provider.h>
 int og_services_register(void);
 int og_Accessibility_GetFontScale(
     uint64_t, const OHAbility_AccessibilityGetFontScaleRequest *);
@@ -75,19 +75,32 @@ int og_Webview_Print(uint64_t, const OHAbility_WebviewPrintRequest *);
 int og_Webview_CreatePdf(uint64_t, const OHAbility_WebviewPrintRequest *);
 int og_Webview_CaptureWebview(uint64_t,
                               const OHAbility_WebviewControllerRequest *);
-int og_Webview_CookiesDetails(uint64_t, const OHAbility_WebviewControllerRequest *);
-int og_Webview_ClearCookies(uint64_t, const OHAbility_WebviewControllerRequest *);
+int og_Webview_CookiesDetails(uint64_t,
+                              const OHAbility_WebviewControllerRequest *);
+int og_Webview_ClearCookies(uint64_t,
+                            const OHAbility_WebviewControllerRequest *);
 int og_Webview_CookiesWithUrl(uint64_t,
                               const OHAbility_WebviewControllerRequest *);
 int og_Webview_SetCookie(uint64_t, const OHAbility_WebviewSetCookieRequest *);
 int og_Permission_Request(uint64_t, const OHAbility_PermissionRequestPayload *);
 int og_Process_Restart(uint64_t, const OHAbility_RestartRequest *);
 int og_drag(uint64_t, int, int, const OHAbility_DragData *);
-int og_Accessibility_AnnounceLive(uint64_t, const OHAbility_AccessibilityLiveAnnouncement *);
-int og_Accessibility_ObserveReduceMotion(uint64_t, const OHAbility_AccessibilityMotionRequest *);
+int og_drag_entries(uint64_t, uint32_t, const OHAbility_DragData *,
+                    const OHAbility_DragEntry *, size_t);
+int og_Accessibility_AnnounceLive(
+    uint64_t, const OHAbility_AccessibilityLiveAnnouncement *);
+int og_Accessibility_ObserveReduceMotion(
+    uint64_t, const OHAbility_AccessibilityMotionRequest *);
 int og_Webview_GoBack(uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_GoForward(uint64_t, const OHAbility_WebviewControllerRequest *);
-int og_Webview_StopLoading(uint64_t, const OHAbility_WebviewControllerRequest *);
+int og_Webview_DefaultCookies(uint64_t);
+int og_Webview_DefaultClearCookies(uint64_t);
+int og_Webview_DefaultSetCookie(
+    uint64_t, const OHAbility_WebviewDefaultSetCookieRequest *);
+int og_Webview_Focus(uint64_t, const OHAbility_WebviewControllerRequest *);
+int og_Webview_StopLoading(uint64_t,
+                           const OHAbility_WebviewControllerRequest *);
 int og_Webview_CanGoBack(uint64_t, const OHAbility_WebviewControllerRequest *);
-int og_Webview_CanGoForward(uint64_t, const OHAbility_WebviewControllerRequest *);
+int og_Webview_CanGoForward(uint64_t,
+                            const OHAbility_WebviewControllerRequest *);
 #endif

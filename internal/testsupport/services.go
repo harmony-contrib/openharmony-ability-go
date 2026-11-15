@@ -41,6 +41,7 @@ type Platform struct {
 	Config                host.Configuration
 	Err                   error
 	Requests              []services.WindowRequest
+	CursorImages          []services.CursorImage
 	Icon                  []byte
 	IconWidth, IconHeight int
 	Autostart             bool
@@ -338,4 +339,15 @@ func (p *Platform) ClearWebViewCookies(id string) error { return p.call("clear-c
 func (p *Platform) SetWebViewViewport(id string, v services.WebViewViewport) error {
 	p.Viewport = v
 	return p.call("viewport", id, "")
+}
+
+func (p *Platform) FocusWebView(id string) error {
+	p.Calls = append(p.Calls, Call{Name: "web-focus", ID: id})
+	return p.Err
+}
+
+func (p *Platform) SetCursorImage(image services.CursorImage) error {
+	image.RGBA = append([]byte(nil), image.RGBA...)
+	p.CursorImages = append(p.CursorImages, image)
+	return p.Err
 }

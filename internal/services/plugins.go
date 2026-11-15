@@ -1,7 +1,9 @@
 package services
 
 import (
+	"context"
 	"errors"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"time"
 )
 
@@ -106,13 +108,27 @@ type WebViewCallbacks struct {
 	PrintState                           func(state, message string)
 }
 
-// Protocol requests are copied before leaving the native IO callback. This
-// contract supports GET/HEAD; other methods return HTTP 501 and report unsupported.
-type WebViewProtocolRequest struct{ URL, Method string }
+// Requests own their copied headers and body. Native upload limit is 64 MiB.
+// Stream optionally sends responses without accumulating their full body.
+type WebViewProtocolStream interface {
+	Respond(status int, header map[string][]string) error
+	Write([]byte) error
+	Finish() error
+	Fail() error
+}
+type WebViewProtocolRequest struct {
+	URL, Method string
+	Header      map[string][]string
+	Body        []byte
+	Context     context.Context
+	Stream      WebViewProtocolStream
+}
 type WebViewProtocolResponse struct {
 	Status   int
 	MIMEType string
+	Header   map[string][]string
 	Body     []byte
+	Handled  bool // The handler completed the native Stream itself.
 }
 type WebViewProtocolHandler func(WebViewProtocolRequest) (WebViewProtocolResponse, error)
 type WebView interface {
@@ -171,7 +187,10 @@ type Audio interface {
 	OpenAudioStream(sampleRate, channels int) (AudioStream, error)
 	PlaySystemSound(kind int) error
 }
+type DragEntry = host.DragEntry
 type DragData struct {
+	Entries                     []DragEntry
+	WindowID                    uint32
 	Text                        string
 	URIs                        []string
 	PointerID                   int32
@@ -210,3 +229,14 @@ type WebViewPDFOptions struct {
 	MarginTop, MarginRight, MarginBottom, MarginLeft float64
 	Background                                       bool
 }
+
+type WebViewFocus interface{ FocusWebView(id string) error }
+
+// CookieStore refers to the shared process-default store, never an isolated profile.
+type CookieStore interface {
+	Cookies(target string) ([]WebViewCookie, error)
+	SetCookie(target string, cookie WebViewCookie) error
+	DeleteCookie(target string, cookie WebViewCookie) error
+	ClearCookies() error
+}
+type DefaultCookieStore interface{ DefaultCookieStore() CookieStore }

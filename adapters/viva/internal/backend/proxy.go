@@ -10,11 +10,7 @@ import (
 func (a *Adapter) InstallSystemProxy() {
 	if native, ok := a.session.Platform().(services.NetworkProxy); ok {
 		a.proxyRelease = proxy.UseResolver(func(target *url.URL) (*url.URL, error) {
-			config, err := native.SystemProxy()
-			if err != nil {
-				return nil, fmt.Errorf("%w: %v", proxy.ErrUnavailable, err)
-			}
-			result, err := config.ForURL(target)
+			result, err := services.SystemProxyForURL(native, target)
 			if err != nil {
 				return nil, fmt.Errorf("%w: %v", proxy.ErrUnavailable, err)
 			}

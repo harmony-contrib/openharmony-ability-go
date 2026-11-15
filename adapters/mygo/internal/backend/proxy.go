@@ -12,11 +12,7 @@ import (
 func (a *Adapter) InstallSystemProxy() {
 	if native, ok := a.session.Platform().(services.NetworkProxy); ok {
 		a.proxyRelease = netproxy.UseResolver(func(target *url.URL) (*url.URL, error) {
-			config, err := native.SystemProxy()
-			if err != nil {
-				return nil, err
-			}
-			return config.ForURL(target)
+			return services.SystemProxyForURL(native, target)
 		})
 	}
 }

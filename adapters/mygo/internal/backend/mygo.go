@@ -22,6 +22,7 @@ import (
 )
 
 type Adapter struct {
+	badge                      string
 	pointerID                  int32
 	dragSource                 *window
 	applicationMenu, popupMenu *backend.Menu
@@ -559,6 +560,8 @@ type window struct {
 	minimized, maximized, fullscreen bool
 	minimum, maximum                 backend.Size
 	cursorState                      services.CursorState
+	customCursor                     backend.Cursor
+	customCursorSize                 int
 	requested                        atomic.Bool
 	input                            backend.TextInputState
 	context                          backend.TextContext

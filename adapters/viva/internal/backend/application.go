@@ -186,4 +186,4 @@ func (s *statusItem) Remove() {
 }
 
 // The platform has no taskbar progress API; keep the failure visible in diagnostics.
-func (a *Adapter) SetProgress(fraction float32) {} // No platform taskbar progress surface.
+func (a *Adapter) SetProgress(fraction float32) { a.serviceError = host.ErrUnsupported } // No platform taskbar progress surface.

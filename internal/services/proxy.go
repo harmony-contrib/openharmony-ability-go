@@ -17,6 +17,63 @@ type ProxyConfig struct {
 	PAC        string
 }
 type NetworkProxy interface{ SystemProxy() (ProxyConfig, error) }
+type PACResolver interface {
+	ResolveSystemProxy(target string) (string, error)
+}
+
+// SystemProxyForURL preserves PAC ordering. Go's proxy hook accepts only one
+// endpoint; later fallback directives cannot be tried by this interface.
+func SystemProxyForURL(native NetworkProxy, target *url.URL) (*url.URL, error) {
+	config, err := native.SystemProxy()
+	if err != nil {
+		return nil, err
+	}
+	if config.PAC == "" {
+		return config.ForURL(target)
+	}
+	if target == nil || target.Hostname() == "" || (target.Scheme != "http" && target.Scheme != "https") {
+		return nil, fmt.Errorf("ability: invalid proxy target")
+	}
+	resolver, ok := native.(PACResolver)
+	if !ok {
+		return nil, fmt.Errorf("%w: PAC proxy evaluation", host.ErrUnsupported)
+	}
+	directives, err := resolver.ResolveSystemProxy(target.String())
+	if err != nil {
+		return nil, err
+	}
+	return ParsePACResult(directives)
+}
+
+func ParsePACResult(directives string) (*url.URL, error) {
+	// Never skip an unknown first directive to a later DIRECT: doing so could
+	// bypass the selected policy. Empty results are not permission to connect.
+	first, _, _ := strings.Cut(directives, ";")
+	fields := strings.Fields(first)
+	if len(fields) == 1 && strings.EqualFold(fields[0], "DIRECT") {
+		return nil, nil
+	}
+	if len(fields) != 2 {
+		return nil, fmt.Errorf("ability: invalid PAC result")
+	}
+	var scheme string
+	switch strings.ToUpper(fields[0]) {
+	case "PROXY", "HTTP":
+		scheme = "http"
+	case "HTTPS":
+		scheme = "https"
+	case "SOCKS", "SOCKS5":
+		scheme = "socks5"
+	default:
+		return nil, fmt.Errorf("%w: PAC directive %s", host.ErrUnsupported, fields[0])
+	}
+	hostname, port, err := net.SplitHostPort(fields[1])
+	number, parseErr := strconv.Atoi(port)
+	if err != nil || parseErr != nil || number < 1 || number > 65535 || hostname == "" || strings.ContainsAny(hostname, "/@?#\\ \t\r\n") {
+		return nil, fmt.Errorf("ability: invalid PAC endpoint")
+	}
+	return &url.URL{Scheme: scheme, Host: net.JoinHostPort(hostname, port)}, nil
+}
 
 func (p ProxyConfig) ForURL(target *url.URL) (*url.URL, error) {
 	if target == nil || target.Hostname() == "" || target.Scheme != "http" && target.Scheme != "https" {

@@ -7,7 +7,12 @@ package cgo
 */
 import "C"
 import (
+	"bytes"
+	"encoding/base64"
 	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
 	"strconv"
 	"unsafe"
 
@@ -111,7 +116,53 @@ func squareStatusIcon(rgba []byte, width, height int) ([]byte, int) {
 	return out, side
 }
 
+func (a *cArena) statusOptions(item services.MenuItem) C.OHAbility_StatusBarMenuOptionsData {
+	options := C.OHAbility_StatusBarMenuOptionsData{has_selected: true, selected: C.bool(item.Checked)}
+	if item.Icon == "" {
+		return options
+	}
+	if len(item.Icon) > 16<<20 {
+		a.err = fmt.Errorf("ability: menu icon too large")
+		return options
+	}
+	raw, err := base64.StdEncoding.DecodeString(item.Icon)
+	if err != nil {
+		a.err = err
+		return options
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > 1024 || config.Height > 1024 {
+		a.err = fmt.Errorf("ability: invalid PNG menu icon")
+		return options
+	}
+	decoded, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		a.err = err
+		return options
+	}
+	rgba := image.NewNRGBA(image.Rect(0, 0, config.Width, config.Height))
+	draw.Draw(rgba, rgba.Bounds(), decoded, decoded.Bounds().Min, draw.Src)
+	options.has_icon_rgba, options.icon_rgba = true, a.bytes(rgba.Pix)
+	options.has_icon_width, options.icon_width = true, C.uint32_t(config.Width)
+	options.has_icon_height, options.icon_height = true, C.uint32_t(config.Height)
+	return options
+}
 func (a *cArena) statusMenu(items []services.MenuItem) C.OHAbility_NestedVecStatusBarMenuItemDataList {
+	groups := services.StatusMenuGroups(items)
+	memory := a.alloc(len(groups), unsafe.Sizeof(C.OHAbility_StatusBarMenuItemDataList{}))
+	if a.err != nil {
+		return C.OHAbility_NestedVecStatusBarMenuItemDataList{}
+	}
+	lists := unsafe.Slice((*C.OHAbility_StatusBarMenuItemDataList)(memory), len(groups))
+	for i, group := range groups {
+		native := a.statusMenuGroup(group)
+		if native.length > 0 {
+			lists[i] = *native.data
+		}
+	}
+	return C.OHAbility_NestedVecStatusBarMenuItemDataList{data: (*C.OHAbility_StatusBarMenuItemDataList)(memory), length: C.size_t(len(groups))}
+}
+func (a *cArena) statusMenuGroup(items []services.MenuItem) C.OHAbility_NestedVecStatusBarMenuItemDataList {
 	out := C.OHAbility_NestedVecStatusBarMenuItemDataList{}
 	if len(items) > 256 {
 		a.err = fmt.Errorf("ability: too many status menu items")
@@ -129,7 +180,7 @@ func (a *cArena) statusMenu(items []services.MenuItem) C.OHAbility_NestedVecStat
 		}
 		i := count
 		count++
-		if !item.Enabled || item.Icon != "" || item.Action != "" || len(item.Children) > 256 {
+		if !item.Enabled || item.Action != "" || len(item.Children) > 256 {
 			a.err = fmt.Errorf("%w: status menu options", host.ErrUnsupported)
 			return out
 		}
@@ -138,7 +189,7 @@ func (a *cArena) statusMenu(items []services.MenuItem) C.OHAbility_NestedVecStat
 		if item.Shortcut != "" {
 			title += " (" + item.Shortcut + ")"
 		}
-		data[i] = C.OHAbility_StatusBarMenuItemData{title: a.str(title), has_menu_code: true, menu_code: a.str(item.ID), has_menu_action: true, menu_action: action, has_options: true, options: C.OHAbility_StatusBarMenuOptionsData{has_selected: true, selected: C.bool(item.Checked)}}
+		data[i] = C.OHAbility_StatusBarMenuItemData{title: a.str(title), has_menu_code: true, menu_code: a.str(item.ID), has_menu_action: true, menu_action: action, has_options: true, options: a.statusOptions(item)}
 		if len(item.Children) > 0 {
 			subMem := a.alloc(len(item.Children), unsafe.Sizeof(C.OHAbility_StatusBarSubMenuItemData{}))
 			if subMem == nil {
@@ -148,11 +199,12 @@ func (a *cArena) statusMenu(items []services.MenuItem) C.OHAbility_NestedVecStat
 			subCount := 0
 			for _, child := range item.Children {
 				if child.Separator {
-					continue
+					a.err = fmt.Errorf("%w: separators within a status submenu", host.ErrUnsupported)
+					return out
 				}
 				j := subCount
 				subCount++
-				if !child.Enabled || len(child.Children) > 0 || child.Icon != "" || child.Action != "" {
+				if !child.Enabled || len(child.Children) > 0 || child.Action != "" {
 					a.err = fmt.Errorf("%w: status submenu options", host.ErrUnsupported)
 					return out
 				}
@@ -162,7 +214,7 @@ func (a *cArena) statusMenu(items []services.MenuItem) C.OHAbility_NestedVecStat
 				if child.Shortcut != "" {
 					title += " (" + child.Shortcut + ")"
 				}
-				sub[j] = C.OHAbility_StatusBarSubMenuItemData{sub_title: a.str(title), has_menu_code: true, menu_code: ca.menu_code, menu_action: ca, has_options: true, options: C.OHAbility_StatusBarMenuOptionsData{has_selected: true, selected: C.bool(child.Checked)}}
+				sub[j] = C.OHAbility_StatusBarSubMenuItemData{sub_title: a.str(title), has_menu_code: true, menu_code: ca.menu_code, menu_action: ca, has_options: true, options: a.statusOptions(child)}
 			}
 			data[i].has_sub_menu = true
 			data[i].sub_menu = C.OHAbility_StatusBarSubMenuItemDataList{data: (*C.OHAbility_StatusBarSubMenuItemData)(subMem), length: C.size_t(subCount)}

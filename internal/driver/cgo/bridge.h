@@ -14,6 +14,8 @@ typedef struct {
   int operation, result;
   int64_t node_id;
   const char *text, *uris, *argument;
+  const OHAbility_DragEntry *drag_entries;
+  size_t drag_entry_count;
 } OGEvent;
 typedef struct {
   double width, ascent, descent;

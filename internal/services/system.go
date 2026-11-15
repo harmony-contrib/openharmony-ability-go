@@ -36,6 +36,7 @@ type Notification struct {
 	Group, SenderName string
 	Image             []byte
 	Actions           []NotificationAction
+	SenderAvatar      []byte
 }
 type NotificationAction struct{ ID, Label string }
 type WindowAction uint8
@@ -80,6 +81,7 @@ type WindowRequest struct {
 	Text       string
 }
 type CursorImage struct {
+	WindowID                  int
 	RGBA                      []byte
 	Width, Height, HotX, HotY int
 }
@@ -145,3 +147,15 @@ type NotificationResponses interface {
 	ParseNotificationResponse(uri string) (tag string, matched bool, err error)
 	DismissAllNotifications() error
 }
+
+// PointerLocation uses physical screen pixels, not the last application event.
+type PointerLocation struct {
+	DisplayID int64
+	X, Y      float64
+}
+type SystemPointer interface {
+	PointerLocation() (PointerLocation, error)
+}
+type Badge interface{ SetBadge(count uint32) error }
+
+type PreferredLanguages interface{ PreferredLanguages() ([]string, error) }

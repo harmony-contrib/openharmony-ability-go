@@ -218,7 +218,9 @@ func (a *Adapter) openWindow(config app.BackendConfig) (app.BackendWindow, error
 	_ = a.session.RequestFrame()
 	return window{a}, nil
 }
-func (a *Adapter) SetDockBadge(string) {}
+func (a *Adapter) SetDockBadge(label string) {
+	a.serviceError = services.SetBadgeLabel(a.session.Platform(), label)
+}
 func (a *Adapter) Post(fn func()) {
 	if fn != nil {
 		_ = a.session.Post(func() {

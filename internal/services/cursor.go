@@ -25,3 +25,6 @@ func (s *CursorState) Apply(system interface{ WindowOperation(WindowRequest) err
 	s.style, s.hasStyle = style, true
 	return nil
 }
+
+// InvalidateStyle forces the next preset after a custom cursor to be applied.
+func (s *CursorState) InvalidateStyle() { s.hasStyle = false }

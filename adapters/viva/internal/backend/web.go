@@ -170,7 +170,14 @@ func (v *webView) Eval(script string) {
 }
 func (v *webView) Back()    { v.do(func() error { return v.native.WebViewGoBack(v.id) }) }
 func (v *webView) Forward() { v.do(func() error { return v.native.WebViewGoForward(v.id) }) }
-func (v *webView) Focus()   { v.Eval("window.focus()") }
+func (v *webView) Focus() {
+	v.do(func() error {
+		if native, ok := v.native.(services.WebViewFocus); ok {
+			return native.FocusWebView(v.id)
+		}
+		return host.ErrUnsupported
+	})
+}
 func (v *webView) PostMessage(text string) {
 	b, _ := json.Marshal(text)
 	v.Eval("window.viva && window.viva.onmessage && window.viva.onmessage(" + string(b) + ")")

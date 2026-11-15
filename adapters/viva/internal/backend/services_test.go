@@ -34,6 +34,9 @@ func TestServiceDiscoveryAndPreferences(t *testing.T) {
 	if s.OpenURL == nil || s.Appearance() == app.AppearanceUnknown || !s.HighContrast() || !s.ReduceMotion() || !reflect.DeepEqual(s.PreferredLanguages(), []string{"zh-CN"}) {
 		t.Fatal("system services were not exposed")
 	}
+	if err := s.SetAutostart(app.Autostart{Args: []string{"--hidden"}}, true); !errors.Is(err, app.ErrUnsupported) {
+		t.Fatal(err)
+	}
 	if err := s.SetAutostart(app.Autostart{}, true); err != nil {
 		t.Fatal(err)
 	}

@@ -120,7 +120,29 @@ func (*Platform) StartDrag(data services.DragData) error {
 	if a.err != nil {
 		return a.err
 	}
-	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_drag(t, 2, 0, &r) })
+	if len(data.Entries) > 128 {
+		return fmt.Errorf("ability: too many drag entries")
+	}
+	memory := a.alloc(len(data.Entries), unsafe.Sizeof(C.OHAbility_DragEntry{}))
+	if a.err != nil {
+		return a.err
+	}
+	entries := unsafe.Slice((*C.OHAbility_DragEntry)(memory), len(data.Entries))
+	total := 0
+	for i, entry := range data.Entries {
+		total += len(entry.Data)
+		if total > 16<<20 {
+			return fmt.Errorf("ability: drag entries exceed 16 MiB")
+		}
+		bytes := a.bytes(entry.Data)
+		entries[i] = C.OHAbility_DragEntry{_type: a.str(services.NativeFormat(entry.Type)), data: bytes.data, length: bytes.length, item: C.uint32_t(entry.Item)}
+	}
+	if a.err != nil {
+		return a.err
+	}
+	return acceptedPlugin(func(t C.uint64_t) C.int {
+		return C.og_drag_entries(t, C.uint32_t(data.WindowID), &r, (*C.OHAbility_DragEntry)(memory), C.size_t(len(entries)))
+	})
 }
 
 func (*Platform) UpdateAccessibilityTree(nodes []services.AccessibilityNode) error {

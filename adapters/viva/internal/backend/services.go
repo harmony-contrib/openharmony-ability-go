@@ -74,7 +74,10 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 		done(data, err)
 	}
 
-	result.SetAutostart = func(_ app.Autostart, enabled bool) error {
+	result.SetAutostart = func(entry app.Autostart, enabled bool) error {
+		if len(entry.Args) != 0 {
+			return fmt.Errorf("%w: startup arguments", app.ErrUnsupported)
+		}
 		if n, ok := a.session.Platform().(services.Autostart); ok {
 			return vivaError(n.SetAutostart(enabled))
 		}
@@ -111,6 +114,13 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 
 	if e, ok := a.session.Platform().(services.Environment); ok {
 		result.PreferredLanguages = func() []string {
+			if native, ok := a.session.Platform().(services.PreferredLanguages); ok {
+				values, err := native.PreferredLanguages()
+				if err == nil {
+					return values
+				}
+				a.serviceError = err
+			}
 			c := e.Configuration()
 			if c.Language != "" {
 				return []string{c.Language}
@@ -158,6 +168,9 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 			return "", app.ErrCanceled
 		}
 		return paths[0], nil
+	}
+	result.SaveFileWithCheckbox = func(app.SaveFileOptions, app.SaveFileCheckbox) (app.SaveFileSelection, error) {
+		return app.SaveFileSelection{}, fmt.Errorf("%w: native save picker checkbox", app.ErrUnsupported)
 	}
 	result.SaveFile = func(o app.SaveFileOptions) (string, error) {
 		paths, err := system.ChooseFiles(services.FileDialog{Kind: "save-file", SuggestedName: o.SuggestedName, Filters: filters(o.Filters)})
@@ -216,7 +229,7 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 		factor := scale / float64(v.Scale())
 		target := image.NewNRGBA(image.Rect(0, 0, max(1, int(math.Round(float64(w)*factor))), max(1, int(math.Round(float64(h)*factor)))))
 		filter.ApproxBiLinear.Scale(target, target.Bounds(), rgba, rgba.Bounds(), draw.Src, nil)
-		img := services.CursorImage{RGBA: target.Pix, Width: target.Bounds().Dx(), Height: target.Bounds().Dy(), HotX: int(math.Round(float64(x) * factor)), HotY: int(math.Round(float64(y) * factor))}
+		img := services.CursorImage{WindowID: max(0, a.id), RGBA: target.Pix, Width: target.Bounds().Dx(), Height: target.Bounds().Dy(), HotX: int(math.Round(float64(x) * factor)), HotY: int(math.Round(float64(y) * factor))}
 		return a.session.Post(func() { a.serviceError = system.SetCursorImage(img) })
 	}
 	return result

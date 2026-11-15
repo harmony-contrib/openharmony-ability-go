@@ -4,6 +4,7 @@ package mygo
 
 import (
 	"errors"
+	"fmt"
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/backend"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
@@ -231,7 +232,29 @@ func (s screen) Displays() []backend.Display {
 	}
 	return out
 }
-func (s screen) CursorPoint() backend.Point { return s.a.pointer }
+func (s screen) CursorPoint() backend.Point {
+	n, ok := s.a.session.Platform().(services.SystemPointer)
+	if !ok {
+		s.a.serviceError = backend.ErrUnsupported
+		return backend.Point{}
+	}
+	point, err := n.PointerLocation()
+	if err != nil {
+		s.a.serviceError = err
+		return backend.Point{}
+	}
+	for _, display := range s.Displays() {
+		if display.ID == point.DisplayID {
+			scale := display.ScaleFactor
+			if scale <= 0 {
+				scale = 1
+			}
+			return backend.Point{X: int(math.Round(point.X / scale)), Y: int(math.Round(point.Y / scale))}
+		}
+	}
+	s.a.serviceError = fmt.Errorf("mygo: pointer display unavailable")
+	return backend.Point{}
+}
 
 type theme struct {
 	backend.Theme
@@ -384,10 +407,12 @@ func (a *Adapter) ShowNotification(n *backend.Notification, done func(error)) {
 			body = n.Subtitle + "\n" + body
 		}
 		sender := ""
+		var avatar []byte
 		if n.Sender != nil {
 			sender = n.Sender.Name
+			avatar = append([]byte(nil), n.Sender.Avatar...)
 		}
-		err := s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body, Silent: n.Silent, Group: n.Group, Image: append([]byte(nil), n.Image...), SenderName: sender})
+		err := s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body, Silent: n.Silent, Group: n.Group, Image: append([]byte(nil), n.Image...), SenderName: sender, SenderAvatar: avatar})
 		done(err)
 		if err != nil {
 			return
@@ -516,8 +541,36 @@ func (w *window) FlashFrame(on bool) {
 	}
 }
 func (w *window) SetCursor(cursor backend.Cursor) {
-	icons := map[backend.Cursor]int{backend.CursorDefault: 0, backend.CursorPointer: 19, backend.CursorText: 26, backend.CursorMove: 21, backend.CursorResizeEW: 5, backend.CursorResizeNS: 6, backend.CursorResizeNWSE: 12, backend.CursorResizeNESW: 11, backend.CursorNotAllowed: 15, backend.CursorCrosshair: 13, backend.CursorGrab: 18, backend.CursorGrabbing: 17, backend.CursorResizeN: 4, backend.CursorResizeE: 1, backend.CursorResizeS: 3, backend.CursorResizeW: 2, backend.CursorResizeColumn: 22, backend.CursorResizeRow: 23, backend.CursorVerticalText: 39, backend.CursorCopy: 14, backend.CursorAlias: 0, backend.CursorContextMenu: 0}
+	icons := map[backend.Cursor]int{backend.CursorDefault: 0, backend.CursorPointer: 19, backend.CursorText: 26, backend.CursorMove: 21, backend.CursorResizeEW: 5, backend.CursorResizeNS: 6, backend.CursorResizeNWSE: 12, backend.CursorResizeNESW: 11, backend.CursorNotAllowed: 15, backend.CursorCrosshair: 13, backend.CursorGrab: 18, backend.CursorGrabbing: 17, backend.CursorResizeN: 4, backend.CursorResizeE: 1, backend.CursorResizeS: 3, backend.CursorResizeW: 2, backend.CursorResizeColumn: 22, backend.CursorResizeRow: 23, backend.CursorVerticalText: 39, backend.CursorCopy: 14}
 	_ = w.a.session.Post(func() {
+		if w.closed || w.a.closed {
+			return
+		}
+		if cursor == backend.CursorAlias || cursor == backend.CursorContextMenu {
+			image := fallbackCursor(cursor == backend.CursorContextMenu, w.currentSurface().Scale)
+			if w.customCursor == cursor && w.customCursorSize == image.Width {
+				return
+			}
+			w.customCursorSize = 0
+			if err := w.cursorState.Apply(w, false, 0); err != nil {
+				w.a.serviceError = err
+				return
+			}
+			native, err := w.a.system()
+			if err != nil {
+				w.a.serviceError = err
+				return
+			}
+			image.WindowID = max(0, w.id)
+			err = native.SetCursorImage(image)
+			w.a.serviceError = err
+			if err == nil {
+				w.customCursor, w.customCursorSize = cursor, image.Width
+				w.cursorState.InvalidateStyle()
+			}
+			return
+		}
+		w.customCursorSize = 0
 		err := w.cursorState.Apply(w, cursor == backend.CursorNone, icons[cursor])
 		if err != nil {
 			w.a.serviceError = err
@@ -577,3 +630,12 @@ func (s shell) Beep() {
 }
 
 func (w *window) IgnoresMouseEvents() bool { return w.ignoresMouse }
+
+func (c appController) SetBadge(label string) {
+	if err := services.SetBadgeLabel(c.a.session.Platform(), label); err != nil {
+		c.a.serviceError = err
+		return
+	}
+	c.a.badge = label
+}
+func (c appController) Badge() string { return c.a.badge }
