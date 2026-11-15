@@ -99,9 +99,23 @@ type WebViewCookie struct {
 	MaxAge                              int // seconds; negative deletes the cookie
 }
 
+// WebViewPointer describes a passive press in component-local DIPs. Modifiers
+// use Shift=1, Ctrl=2, Alt=4; the public ArkUI pointer API does not report Super.
+type WebViewPointer struct {
+	X, Y      float64
+	Button    int
+	Modifiers uint32
+}
+
+// WebViewPointerInput opts into pointer notifications without changing creation.
+type WebViewPointerInput interface {
+	SetWebViewPointerEvents(id string, enabled bool) error
+}
+
 // Callbacks are notifications on the session executor. Navigation is allowed;
 // native new-window and download decisions retain their conservative defaults.
 type WebViewCallbacks struct {
+	PointerDown                          func(WebViewPointer)
 	PageBegin, PageEnd                   func(url string)
 	TitleChange                          func(title string)
 	Navigation, NewWindow, DownloadStart func(url string)

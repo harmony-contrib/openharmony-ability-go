@@ -100,6 +100,7 @@ int og_Webview_DefaultClearWebStorage(uint64_t);
 int og_Webview_DefaultClearResourceCache(uint64_t);
 int og_Webview_DefaultSetCookie(
     uint64_t, const OHAbility_WebviewDefaultSetCookieRequest *);
+int og_Webview_SetPointerEvents(uint64_t, const OHAbility_WebviewPointerEventsRequest *);
 int og_Webview_Focus(uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_StopLoading(uint64_t,
                            const OHAbility_WebviewControllerRequest *);

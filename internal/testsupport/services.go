@@ -341,6 +341,11 @@ func (p *Platform) SetWebViewViewport(id string, v services.WebViewViewport) err
 	return p.call("viewport", id, "")
 }
 
+func (p *Platform) SetWebViewPointerEvents(id string, enabled bool) error {
+	p.Calls = append(p.Calls, Call{Name: "web-pointer", ID: id})
+	return p.Err
+}
+
 func (p *Platform) FocusWebView(id string) error {
 	p.Calls = append(p.Calls, Call{Name: "web-focus", ID: id})
 	return p.Err

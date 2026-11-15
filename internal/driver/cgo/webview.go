@@ -365,6 +365,39 @@ func (p *Platform) WebViewCanGoForward(id string) (bool, error) {
 	return r.value != 0, err
 }
 
+func (p *Platform) SetWebViewPointerEvents(id string, enabled bool) error {
+	if err := p.webview(id); err != nil {
+		return err
+	}
+	a := new(cArena)
+	defer a.free()
+	r := C.OHAbility_WebviewPointerEventsRequest{id: a.str(id), enabled: C.bool(enabled)}
+	if a.err != nil {
+		return a.err
+	}
+	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Webview_SetPointerEvents(t, &r) })
+}
+
+//export GoAbilityWebViewPointer
+func GoAbilityWebViewPointer(id *C.char, x, y C.double, button C.int, modifiers C.uint32_t) C.int {
+	// All values are copied inside the native callback; no borrowed storage is queued.
+	key := C.GoString(id)
+	event := services.WebViewPointer{X: float64(x), Y: float64(y), Button: int(button), Modifiers: uint32(modifiers)}
+	s := current.Load()
+	if s == nil {
+		return 0
+	}
+	if err := s.Post(func() {
+		p := s.Platform().(*Platform)
+		if callback := p.webCallbacks[key].PointerDown; callback != nil {
+			callback(event)
+		}
+	}); err != nil {
+		return 0
+	}
+	return 1
+}
+
 func (p *Platform) FocusWebView(id string) error {
 	return webAccepted(p.webRequest(id, nil, func(t C.uint64_t, r *C.OHAbility_WebviewControllerRequest) C.int { return C.og_Webview_Focus(t, r) }))
 }

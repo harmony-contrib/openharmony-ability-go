@@ -28,6 +28,8 @@ type webView struct {
 	handler                   backend.WindowHandler
 	closed, loading, devtools bool
 	url, title, userAgent     string
+	frame                     backend.RectF
+	placed                    bool
 }
 
 func (a *Adapter) WebViewAvailable() bool {
@@ -90,12 +92,30 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 		})
 	}
 	n.WatchWebView(v.id, services.WebViewCallbacks{
+		PointerDown: func(event services.WebViewPointer) {
+			_ = w.a.session.Post(func() {
+				if v.closed || w.closed || w.a.closed || !v.placed || v == w.page || w.handler == nil {
+					return
+				}
+				if math.IsNaN(event.X) || math.IsInf(event.X, 0) || math.IsNaN(event.Y) || math.IsInf(event.Y, 0) || event.Button < 0 || event.Button > 4 || event.Modifiers > 7 {
+					return
+				}
+				w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.WebViewPress, WebView: v,
+					X: v.frame.X + event.X, Y: v.frame.Y + event.Y, Button: event.Button, Mods: backend.Modifiers(event.Modifiers)})
+			})
+		},
 		PageBegin: func(u string) { dispatch(func() { v.url = u; v.loading = true; h.NavigationStarted(u) }) },
 		PageEnd: func(u string) {
 			dispatch(func() { v.url = u; v.loading = false; h.NavigationCommitted(u); h.LoadFinished() })
 		},
 		TitleChange: func(title string) { dispatch(func() { v.title = title; h.TitleChanged(title) }) },
 	})
+	if pointer, ok := n.(services.WebViewPointerInput); ok {
+		if err := pointer.SetWebViewPointerEvents(v.id, true); err != nil {
+			v.Close()
+			return nil, err
+		}
+	}
 	if o.Zoom > 0 {
 		if err := n.SetWebViewZoom(v.id, o.Zoom); err != nil {
 			v.Close()
@@ -131,15 +151,21 @@ func (w *window) PlaceWebViews(items []backend.WebViewPlacement) {
 				w.a.serviceError = err
 				continue
 			}
-
+			v.frame = p.Frame
 		}
 		seen[v.id] = true
-		w.a.serviceError = v.native.SetWebViewVisible(v.id, visible)
+		if err := v.native.SetWebViewVisible(v.id, visible); err != nil {
+			w.a.serviceError = err
+		} else {
+			v.placed = visible
+		}
 	}
 	for id, v := range w.webViews {
 		if v != w.page && !seen[id] {
 			if err := v.native.SetWebViewVisible(id, false); err != nil {
 				w.a.serviceError = err
+			} else {
+				v.placed = false
 			}
 		}
 	}

@@ -17,13 +17,13 @@
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "c40d15e6ed389983a9a63791ae8bc79e24977922",
+    "revision": "f9da56dbeed21b62e57350aa7691f3a6301c0750",
     "baselineRevision": "093d60fd34b0542449b625ca6399953c2133ad34"
   },
   "arktsHost": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability",
-    "revision": "c4e28e8e590e51b5ab0dac54b3dbd295b1defb6c",
-    "note": "Default Web cleanup, explicit-display window actions, social notifications, visible sender/image presentation and the API 26 tray guard depend on PR #128, not merged main. All 14 original BuildProfile.ets edits are preserved.",
+    "revision": "e6418b0b86abe2218a481e8af0b4cee04ceacdea",
+    "note": "Passive WebView pointer events, default Web cleanup, explicit-display window actions, social notifications, visible sender/image presentation and the API 26 tray guard depend on PR #128, not merged main. All 14 original BuildProfile.ets edits are preserved.",
     "pullRequest": "https://github.com/harmony-contrib/openharmony-ability/pull/128",
     "status": "OPEN; local cargo check, three-architecture Clippy, ArkTS lint/compile and hooks passed. Host Rust unit tests cannot link OHOS libraries on macOS; device runtime pending.",
     "baseMainRevision": "b8259a44a267a4df9ec2a19ab6e12a97458b67f3"
@@ -31,5 +31,5 @@
   "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
   "runtime": "Pending on selected USB device 2LQ0223A26006180 (ALN-AL00, API 26): remaining-capabilities representative-1 HAP f6009e3d027fa97219714ecb7231100784917302f288a07f1e0bbd3c4ce715e0 rejected with 9568320 (no signature file). No runtime pass is claimed.",
   "exactSources": "These revisions pin published source dependencies, including the explicitly identified open Ability PR. Each runtime artifact retains the actual build-time HEAD and working-tree digest in validation-followup-20261115.json; later documentation commits do not change its identity.",
-  "sourceOnlyValidation": "validation-notification-presentation-20261116.json: MyGo sender eligibility matches its public contract, names use visible content and images use picture notifications; 23 plugin host tests, MyGo race/vet, ArkTS compile and arm64 native link passed. Earlier C/Rust/tray and HDR checks remain in their respective records. No new HAP/device/emulator runtime pass; signing is absent."
+  "sourceOnlyValidation": "validation-webview-pointer-20261116.json: WebViewPress connected through passive named pointer events; 28 plugin/observer host tests, C generated facade/ASAN, Go root and both adapters race/vet, Ability workspace check/three-architecture Clippy, ArkTS compile and arm64 native link passed. Rust host tests cannot link OHOS libraries. No HAP/device/emulator runtime pass; signing is absent."
 }

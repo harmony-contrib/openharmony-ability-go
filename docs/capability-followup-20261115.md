@@ -304,3 +304,31 @@ Ability 改动追加到 PR #128，未合并；原有 14 个 BuildProfile.ets 全
 的链接限制继续保留。原生库 SHA-256：
 `be41b2bc3945f3df32a02f9b394e4bedb7c375ae95a2f24dae1ac87ca29b47f6`。
 原有 14 个 BuildProfile.ets 不变，Ability PR #128 未合并，签名／设备回归仍未完成。
+
+
+## 追加补齐：嵌入式 WebView 点击通知（2026-11-16）
+
+本阶段证据见 [WebView 输入验证](validation-webview-pointer-20261116.json)。
+
+- Ability 新增独立的 `set-pointer-events`／`PointerEventsRequest`，保持 create 和旧
+  CallbackOptions ABI。`pointer-down` 使用具名 `PointerEvent`，携带控制器代次、组件内
+  vp 坐标、鼠标按钮及 Shift／Ctrl／Alt。鼠标转发的 touch 不重复通知；触屏仅报告首指
+  按下；不拦截 ArkWeb 默认输入。关闭订阅、移除或替换视图、会话销毁后停止通知。
+- C facade 从 Rust AST 重新生成，反向事件沿用控制器代次保护。Go 在原生回调内复制
+  值，交给串行执行器；MyGo 转为父 surface 的 `WebViewPress`，将局部坐标加上视图
+  placement 偏移。即使子页面无 handler，父 surface 仍收到点击通知；整窗口页面、
+  隐藏视图及关闭后的迟到事件不产生嵌入式点击。订阅失败会清理已创建的视图。
+- 公共 ArkUI 指针回调只提供 Shift／Ctrl／Alt，不能承诺 Super 修饰键。此次补齐不
+  包含 `WebViewTabOut`、`WebViewKey`，跨源 iframe／封闭 shadow tree 的完整焦点
+  进入也仍需处理。
+
+28 项实际 ArkTS helper／插件宿主回归、C 插件生成校验／ASAN（150 action、33 event）、
+Go 根模块及两个适配器 race／vet、Ability cargo check、三个 OHOS 架构 Clippy、ArkTS
+lint／CompileArkTS、prek 和 arm64 集成原生链接通过。首次 ArkTS 编译发现构造器
+参数属性不受支持，已集中改为显式字段并重测通过，原始失败日志保留。Rust 宿主单测
+仍因 macOS 无 `deviceinfo_ndk.z` 链接失败，不能宣称运行通过。
+
+原生库 SHA-256：`37a344cb3c5e84d43f2135756e413bfa7591cc5d193c2c661b691d5be2e8e8a6`。
+源码构建身份及日志哈希保存在机器记录；没有新 HAP 打包或真机／模拟器运行。已选手机
+在线，但签名配置仍为空。Ability 原有 14 个 BuildProfile.ets 全部保持原字节，改动
+追加到 PR #128；Ability C／Go 提交到 main。其余能力缺口继续保留。

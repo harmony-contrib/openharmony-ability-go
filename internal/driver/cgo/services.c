@@ -5,6 +5,7 @@
 #include <string.h>
 extern void GoAbilityPluginResult(uint64_t, int, int, char *, char *);
 extern void GoAbilityPluginNumber(uint64_t, int, double, char *);
+extern int GoAbilityWebViewPointer(char *, double, double, int, uint32_t);
 extern int GoAbilityServiceEvent(int, char *, char *, char *, int);
 static void og_Accessibility_GetFontScale_done(
     int s, const OHAbility_AccessibilityGetFontScaleResponse *r, const char *e,
@@ -439,6 +440,13 @@ shortcut_trigger(const OHAbility_ShortcutTriggeredEvent *r,
       GoAbilityServiceEvent(6, (char *)r->state, NULL, NULL, (int)r->id) != 0;
   (void)reply(&ok, ctx);
 }
+static void web_pointer(const OHAbility_WebviewPointerEvent *r,
+                        OHAbility_Webview_PointerDownReply reply, void *ctx, void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityWebViewPointer((char *)r->id, r->x, r->y, r->button, r->modifiers) != 0};
+  (void)reply(&out, ctx);
+}
 #define WEB_NOTIFY(name, type, reply_type, kind, field)                        \
   static void name(const type *r, reply_type reply, void *ctx, void *u) {      \
     (void)u;                                                                   \
@@ -527,7 +535,8 @@ int og_services_register(void) {
                                .on_menu_open = menu_open};
   OHAbility_Statusbar_Handlers s = {.on_icon_click = status_icon,
                                     .on_menu_click = status_menu};
-  OHAbility_Webview_Handlers w = {.on_page_begin = web_begin,
+  OHAbility_Webview_Handlers w = {.on_pointer_down = web_pointer,
+                                  .on_page_begin = web_begin,
                                   .on_page_end = web_end,
                                   .on_title_change = web_title,
                                   .on_navigation_request = web_navigation,
@@ -739,6 +748,11 @@ int og_drag_entries(uint64_t token, uint32_t window_id,
   return rc;
 }
 
+int og_Webview_SetPointerEvents(uint64_t token,
+                               const OHAbility_WebviewPointerEventsRequest *r) {
+  return OHAbility_Webview_SetPointerEvents(r, NULL, og_Webview_StopLoading_done,
+                                           (void *)(uintptr_t)token);
+}
 int og_Webview_Focus(uint64_t token,
                      const OHAbility_WebviewControllerRequest *r) {
   return OHAbility_Webview_Focus(r, NULL, og_Webview_StopLoading_done,
