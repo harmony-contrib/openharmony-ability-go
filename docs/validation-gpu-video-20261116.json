@@ -1,0 +1,260 @@
+{
+  "date": "2026-11-16",
+  "status": "SDR video representative gate passed on the selected DevEco emulator; broader capability and phone validation remain incomplete",
+  "target": "127.0.0.1:16110",
+  "environment": "DevEco OpenHarmony 7.0.0.105 arm64 2in1; SDK API 26; patched Go 1.27.3",
+  "phone": {
+    "target": "2LQ0223A26006180",
+    "online": true,
+    "runtime": "not run; valid local signing still absent"
+  },
+  "sources": {
+    "abilityC": {
+      "revision": "75e974332dc33794a546f67bbf31a1fa09c5d67a",
+      "status": " M ability/src/video_gl.c\n"
+    },
+    "abilityGo": {
+      "revision": "a24b7c5bfcb6e0e2172024dff0cb9231536b204e",
+      "status": " M adapters/mygo/internal/backend/mygo.go\n M adapters/mygo/internal/backend/video.go\n M internal/driver/cgo/video.go\n M internal/validation/services.go\n M internal/validation/video.go\n?? internal/driver/cgo/video_validation.go\n"
+    },
+    "mygo": {
+      "revision": "77382e793a7c76c92749be6be308eea39e445a2b",
+      "status": " M internal/gpu/gl/gl.go\n M internal/gpu/gl/video_default.go\n M internal/gpu/gl/video_sampler_custom.go\n M internal/gpu/gl/video_sampler_custom_test.go\n"
+    },
+    "viva": {
+      "revision": "ee506c7db1a5f79973ebf853d4873e21fa862e98",
+      "status": ""
+    },
+    "ability": {
+      "revision": "fe2a5360d276eb5ad1b036b54d3f29ad8238015b",
+      "status": " M native_ability/BuildProfile.ets\n M plugins/accessibility/BuildProfile.ets\n M plugins/app-control/BuildProfile.ets\n M plugins/autostart/BuildProfile.ets\n M plugins/deep-link/BuildProfile.ets\n M plugins/files/BuildProfile.ets\n M plugins/global-shortcut/BuildProfile.ets\n M plugins/menu/BuildProfile.ets\n M plugins/notification/BuildProfile.ets\n M plugins/statusbar/BuildProfile.ets\n M plugins/system-state/BuildProfile.ets\n M plugins/url/BuildProfile.ets\n M plugins/webview/BuildProfile.ets\n M plugins/window/BuildProfile.ets\n"
+    }
+  },
+  "artifacts": [
+    {
+      "path": "build/gpu-video-20261116/representative-9/integration-arm64.hap",
+      "sha256": "c20e988281f92b4224b8d27b154e4b0626f39a2e2005dd83d0470aae53acf57f",
+      "nativeSha256": "66e51ffd41178f632c3bae30d02da141c75aff1d1dfda84bba5e1cf3405fb4a3",
+      "manifest": "build/gpu-video-20261116/representative-9/manifest.json",
+      "observed": [
+        "GPU initialization and nonuniform color-mask preservation passed",
+        "MyGo video showed the red glyph atlas instead of decoded video",
+        "Pause/blue seek/red seek/close updated controls without adapter errors; visual output failed"
+      ],
+      "passed": false
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-10/integration-arm64.hap",
+      "sha256": "04a3d9ce5657e27a80b207a479f4ecfbf1bccc42c3da26f29c96dacf9cfe5d45",
+      "nativeSha256": "55b6ea7ebff4ae6e46dc9aa5e8d5cb640b7ae1c9fcc37a0ff6fe3c88bad22578",
+      "manifest": "build/gpu-video-20261116/representative-10/manifest.json",
+      "observed": [
+        "GPU initialization and nonuniform color-mask preservation passed",
+        "Clearing the reserved unit 2D binding removed the glyph atlas but video remained black",
+        "Paused blue at 1600 ms and red at 100 ms still had failed visual output",
+        "Direct imports were used; upload count stayed zero"
+      ],
+      "passed": false
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-11/integration-arm64.hap",
+      "sha256": "0ec57f0d245a5af10f7ff555e77c7e8d3dcbc3bf61eb82736d56924cd1a8f919",
+      "nativeSha256": "63e97b2a99709c5b4df23995221e62b0a1ac53cd4012a091b5248d52b0d6d75d",
+      "manifest": "build/gpu-video-20261116/representative-11/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-11",
+      "observed": [
+        "External sampling on unit 0 returned decoded red; unit 11 returned black or the green ordinary 2D texture bound on that unit. Sampler uniform values were correctly assigned."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-12/integration-arm64.hap",
+      "sha256": "577a289cf9704c50095a64bfed497e02869a53c5c417c2bb90e57662fb6a7352",
+      "nativeSha256": "072817d9e521930906413750d24abff0c56911b80bce8dbcbc79d881e5b13e34",
+      "manifest": "build/gpu-video-20261116/representative-12/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-12",
+      "observed": [
+        "Reordering external and ordinary sampler declarations did not change unit 0 versus unit 11 results."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-13/integration-arm64.hap",
+      "sha256": "3d551a4b7e61795d488a0ec3800a239320cdefc5a3ed5b4b35b6868686853555",
+      "nativeSha256": "2be4e169ba9394c74ca819678b52073031504e642dc0ef988a62cd0a9eb55bd8",
+      "manifest": "build/gpu-video-20261116/representative-13/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-13",
+      "observed": [
+        "Ordinary and instanced drawing had identical external sampling results. The first native attempt used stale input after a shell temporary-file failure; that terminal attempt is preserved separately and was not packaged."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-14/integration-arm64.hap",
+      "sha256": "07ee4c38d227180ea0cbb8709e9d2fc17a72ccccb1fc301c4282a640b6870bb5",
+      "nativeSha256": "67275fa86af189ca0d4cb6f45f8e57c3098ce4cb918e58f83cbb4984729737e2",
+      "manifest": "build/gpu-video-20261116/representative-14/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-14",
+      "observed": [
+        "Resolving core GL functions with dlsym first did not fix the visible black video. This diagnostic change was reverted. HDC connection loss and reconnect are recorded; a successful command exit alone is not a paused-video pass."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-15/integration-arm64.hap",
+      "sha256": "2d315a1524c0e54e9c4090a3a6694d98b4832eccd7ddd9e01073c7f32435d29c",
+      "nativeSha256": "23088f383ddf43a731263608288132839d1af2849c5a9a764eaf7ce154bc815d",
+      "manifest": "build/gpu-video-20261116/representative-15/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-15",
+      "observed": [
+        "Normalized texture sampling, texelFetch alone, and a shader containing both paths all returned red on unit 0."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-16/integration-arm64.hap",
+      "sha256": "19b195abfc2561770d767f9f2146b81012ef8975815fb8dea1322f17d9017d44",
+      "nativeSha256": "f66068f877299d2b752c6252f038177d6c4e883fe120e935100cca90a55c7a6d",
+      "manifest": "build/gpu-video-20261116/representative-16/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-16",
+      "observed": [
+        "Actual MyGo shader uniforms and external texture bindings were inspected. uVideo=0, crop=1,1, size=64,48, range=0,1, rotation/flip/transfer/gamut/wide=0. Visible video remained black."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-17/integration-arm64.hap",
+      "sha256": "2f4e959af65d4be5ff11b8c2f2173865f13f2ccc94d9080a530447aa8c8ed3bd",
+      "nativeSha256": "2634cc94f6e1d7b120a0b42050f9607a69639eefb7409e543711311c7033e333",
+      "manifest": "build/gpu-video-20261116/representative-17/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-17",
+      "observed": [
+        "Assigning uVideo to the unit numbered by its uniform location did not fix visible output. Diagnostic change was removed."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-18/integration-arm64.hap",
+      "sha256": "7e16c84e298459c61f31996853af5a74d5bdd3265ae4b6ec3f834af1457d55f4",
+      "nativeSha256": "2ed4f8dad982118efcb253c9823b613813269319907d5ca9f017a898b1a800e9",
+      "manifest": "build/gpu-video-20261116/representative-18/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-18",
+      "observed": [
+        "Rebinding external texture immediately before drawing and leaving that unit active did not fix visible output. Diagnostic change was removed."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-19/integration-arm64.hap",
+      "sha256": "40ee12a9ea6e6ff697021b33efc86e82c348acac87a9c4b58381c9dfdee38ffb",
+      "nativeSha256": "3d01edf933364c37d52ce4b9f37a9b9eb55cb236f1bf4924ad76b04fadc3183f",
+      "manifest": "build/gpu-video-20261116/representative-19/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-19",
+      "observed": [
+        "The exact live texture 79 drawn by MyGo returned RGBA 254,0,0,255 in both simple normalized sampling and texelFetch probes, while the scene remained black. Decoder import is therefore not sufficient to explain the scene failure."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-20/integration-arm64.hap",
+      "sha256": "04a29f363c2378138ed0cea72260804c8d05ca016d2ba16e3436b3fbeeb07f62",
+      "nativeSha256": "267a384317afed9a4382059f04846c8d97fe70ccfb5d5b47d3d1a669d224f5dd",
+      "manifest": "build/gpu-video-20261116/representative-20/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-20",
+      "observed": [
+        "Scalar glUniform1i and vector glUniform1iv setters produced identical sampling results. Diagnostic initialization intentionally reports the matrix instead of passing."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-21/integration-arm64.hap",
+      "sha256": "cb64e788952b21d9d1c1e479985ce3e4bf2cf444d11b3d1ddd5a23573ce0a4e5",
+      "nativeSha256": "55a4acd6fa0cccbbd8e64905b31ccef7bea5336de76cea41589eb495fa3a902c",
+      "manifest": "build/gpu-video-20261116/representative-21/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-21",
+      "observed": [
+        "Temporary scene diagnostic showed yellow fixed output, but both direct texture sampling and full video sampling were black. This diagnostic alters scene output and is not a completed video implementation."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-22/integration-arm64.hap",
+      "sha256": "4c5b82bddd797bf1e0031dc8291815de40c53aa8058c3422532b995589e3ca05",
+      "nativeSha256": "06d9b9647a6b4b989301366f5398f984490821afd1c227ff21903965978f7af3",
+      "manifest": "build/gpu-video-20261116/representative-22/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-22",
+      "observed": [
+        "Moving external declarations before all scene source did not fix visible black video; both binding orders were equivalent. Inactive extra main functions failed the minimal external shader."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-23/integration-arm64.hap",
+      "sha256": "b099ddb05d7b6af57ac61b0c70eb77ab5c7259a3f054f9453059e7c5d8a93313",
+      "nativeSha256": "0b61a9dca6375656a60b0c64dbc50c40d2e48aefaf209e5dedfe34611a477b0d",
+      "manifest": "build/gpu-video-20261116/representative-23/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-23",
+      "observed": [
+        "Restricting the external fragment shader to fragment-stage source restored visible scene video. Paused blue was 0,0,255 and red was 254,0,0; close succeeded. Temporary diagnostic logs remain in this artifact.",
+        "Inactive or commented extra main functions produced unexpected version 450 compilation errors; ordinary functions did not. This is emulator evidence, not a system-wide limitation."
+      ],
+      "passed": false,
+      "purpose": "sequential representative diagnostic; not remaining package matrix"
+    },
+    {
+      "path": "build/gpu-video-20261116/representative-24/integration-arm64.hap",
+      "sha256": "0815c01030cf6191e41ed06608bb071995bead380fe9a98a0e247a418e2a1071",
+      "nativeSha256": "e1d74590b135862c8f60eac60aa1ce168c98c6ed60859a31881d2024a9954c04",
+      "manifest": "build/gpu-video-20261116/representative-24/manifest.json",
+      "evidenceDirectory": "build/gpu-video-20261116/representative-24",
+      "purpose": "clean representative after removing shader matrix and temporary adapter diagnostics",
+      "observed": [
+        "Initialization: mainline-native=1 video-native=1 video-gpu=1, including CPU/GPU samples and retained frame after player close.",
+        "Visible playing video restored; paused blue center RGBA 0,0,255,255 and paused red 254,0,0,255.",
+        "Compact/expand and detach/reattach preserved the paused red frame; generation advanced from 4 through 9.",
+        "Close returned to the normal interface; reopening displayed video again.",
+        "Viva mode rendering was also inspected in this integration package; this is not all three standalone HAP examples."
+      ],
+      "passed": true,
+      "scope": "SDR video and component lifecycle regression on the selected emulator; not HDR or phone validation"
+    }
+  ],
+  "diagnosticEvidence": "build/gpu-video-20261116/representative-1 through representative-8 retain preceding failures and unit 0 versus units 1..15 sampling diagnostics; isolated sampling does not prove scene rendering",
+  "checks": {
+    "hostChecks": "build/gpu-video-20261116/checks-24.json: all 16 recorded exit codes 0; Go module stat-cache write warning due to internal disk space is retained in checks-24.log",
+    "sceneANGLE": "build/gpu-video-20261116/mygo-gpu-24.log: uncached backend/GPU/scene/audio tests passed, including real host ANGLE; external sampler stand-in remains separate from emulator evidence",
+    "cVideo": "build/gpu-video-20261116/c-video-sdk.log passed",
+    "cUploaderANGLE": "build/gpu-video-20261116/c-shader.log passed",
+    "cThreeArchitectures": "build/gpu-video-20261116/c-syntax.json",
+    "binarySizes": {
+      "counter-native": 9970226,
+      "hello": 9765058,
+      "changed": false
+    }
+  },
+  "commands": {
+    "native": "python3 scripts/build-native.py --example integration --arch arm64",
+    "package": "python3 scripts/build-hap.py --target 127.0.0.1:16110",
+    "host": "python3 build/gpu-video-20261116/checks-final.py",
+    "capture": "python3 build/gpu-video-20261116/capture.py representative-10 PHASE"
+  },
+  "remaining": "WebView TabOut/Key and full opaque focus boundaries, DataStore/SiteData parity, high-contrast preference and desktop/service semantic gaps, HDR device verification, all three standalone examples on emulator and selected phone. Ability PR #128 remains open.",
+  "releasedSources": {
+    "abilityC": "acf510f1aafe73c3c5b058f07a3b8f84d7089994",
+    "abilityGoImplementation": "28f9ba8c4978dc292e973fd3913d4ef5688bace5",
+    "mygo": "87afb020be065c005a55d709e9baefc4fe6e5fd8"
+  },
+  "sourceIdentityNote": "Every artifact keeps its original build-time revision and tree digest. Final candidate code was committed after validation; subsequent gofmt-only alignment and documentation/pin updates do not change the preserved artifact identity."
+}

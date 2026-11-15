@@ -364,3 +364,75 @@ HAP 已验收，当前 integration HAP 未链接 Ability 模式。
 尽管 ready、尺寸、进度和 CPU 解码探针正常。GLES 导入／采样／呈现链路需继续定位，
 不能依据 `video-native=1` 宣称视频显示或 HDR 通过。未展开其他包矩阵；所选手机
 仍在线，但有效调试签名未配置。Ability 改动进入 PR #128，未合并；C／Go 发往 main。
+
+
+## 阶段缺口复核与 GPU 设备诊断（2026-11-16）
+
+本次重新核对各仓库远端 main，版本与 source-pins.json 一致；Ability 的补齐仍在
+[PR #128](https://github.com/harmony-contrib/openharmony-ability/pull/128)，没有合入 main。
+本轮 C／Go／MyGo 视频候选尚未提交，不应算入主线已完成项。
+
+[本轮设备证据](validation-gpu-video-20261116.json) 保留代表包、输入摘要、检查及失败。
+新增探针比较同一个 owned decoder frame 的 CPU、GPU upload、external texture 和
+texelFetch 像素，并检查非均匀颜色写入掩码的恢复。整数状态查询修复后，画布颜色及
+探针恢复正常；Pause 在 Seek 之前执行后，文件／内存视频的暂停跳转探针通过。
+
+但简单 GPU 探针通过不能证明 MyGo 场景正确：代表包 9 改用纹理单元 0 后显示了字形
+图集；代表包 10 清除该单元的 2D 绑定后仍显示黑色。暂停蓝帧／红帧也未通过可见
+画面检查，尽管 native import 成功、无 GL 错误且没有走上传回退。代表包门槛仍失败，
+没有展开其他示例或架构包。根因仍须继续定位，不能称直接采样已经设备验收完成。
+
+当前未完成项按性质区分：
+
+- 具体运行缺陷：MyGo GPU 视频可见画面。
+- 输入语义缺失：WebViewTabOut、WebViewKey、跨源 iframe／封闭 Shadow DOM 的完整焦点边界；Super 指针修饰键也没有等价回传。
+- WebView 存储语义缺失：独立 DataStore，以及完整／选择性 SiteData 删除。已有默认 Cookie 和资源缓存／JS 存储／HTTP 认证清理原语不等于全量删除。
+- 系统偏好／桌面语义缺失：高对比度偏好读取，完整托盘多实例／菜单层级／禁用项／快捷键／标题／bounds，任意文字角标、任务栏进度、保存框 checkbox、自启动参数、concealed 剪贴板、强制取消原生拖放、通知联系人／会话身份、网络级 response drain 背压。
+- 已接线待验收：HDR 真实显示、键盘／跨应用／多屏等交互；三套 HAP 示例的模拟器与真机回归。手机在线但有效签名仍缺失。
+- 主线发布差异：Ability PR #128 尚未合入，依赖它的实现不能宣称已经全部落到各仓库 main。
+
+这些条目没有一概归为系统不支持；需区分普通应用权限、设备类别、公开 SDK 契约与
+适配实现问题。已有宿主检查和三平台 build／vet 通过，默认两个示例体积未增加，
+仍不能替代上述运行验收。
+
+## MyGo 视频黑屏修复与新包回归（2026-11-16）
+
+本节更新上节的视频状态；其他未完成能力继续保留。完整证据见
+[GPU 视频验收记录](validation-gpu-video-20261116.json)。
+
+- Ability C main `acf510f1`：以整数数组查询并恢复颜色写入掩码，修复模拟器上的
+  `glGetBooleanv` 数组状态恢复问题。非均匀掩码、实际 C 上传及宿主 GLES 检查通过。
+- Ability Go main `28f9ba8c`：合并的 Pause／Seek 先暂停后跳转；新增仅验收构建使用的
+  owned-frame CPU／GPU 对照探针，检查 external texture、texelFetch、UploadGL、状态
+  恢复及播放器关闭后保留帧。临时采样器矩阵和适配器计数代码均已移除。
+- MyGo main `87afb020`：external sampler 使用独立的纹理单元 0，mask atlas 移至
+  单元 11，保存并恢复关联绑定；视频片段着色器只包含片段阶段源码，排除未使用的
+  顶点及 backdrop pass 入口。裁剪、旋转、透明度、效果与 HDR 数学保留。
+
+定位证据：代表包 19 的同一实际 decoder texture 在简单探针中正确返回红色，而完整
+场景仍黑屏。代表包 21 的固定颜色正常，但简单／完整视频采样都黑；代表包 22／23
+进一步发现，未启用条件块或注释中的额外 `main` 会使模拟器的 external shader
+处理异常，最小探针报告非预期的 GLSL 450 版本错误。只移动声明无效，排除不相关
+阶段后完整场景恢复。上述结论限定于已测模拟器，不能泛化为系统没有视频能力。
+
+清理后的代表包：
+
+- `build/gpu-video-20261116/representative-24/integration-arm64.hap`
+- SHA-256：`0815c01030cf6191e41ed06608bb071995bead380fe9a98a0e247a418e2a1071`
+- 环境：DevEco `127.0.0.1:16110`、arm64 2in1、OpenHarmony 7.0.0.105。
+- 初始化实际报告 `mainline-native=1 video-native=1 video-gpu=1`；可见视频播放、暂停
+  跳转蓝／红帧通过，中心像素分别为 RGBA `(0,0,255,255)`／`(254,0,0,255)`。
+- 缩小／恢复、detach／reattach 后仍保持红帧；关闭恢复普通界面，重开再次显示视频。
+  同包 Viva 模式的初始化和可见界面也通过。这不是三套独立 HAP 的全部回归。
+
+Go 根模块及两个适配器 race／vet、MyGo 三平台 build／vet、production／wasm vet
+共 16 项检查退出码均为 0。非缓存 custom backend／GPU／scene／audio 检查通过，
+包含宿主 ANGLE 的视频／宽色域回归。默认 counter-native 仍为 9,970,226 bytes、
+hello 仍为 9,765,058 bytes。模块 stat-cache 的内置磁盘空间警告保留在日志中。
+这次没有重跑完整框架套件，先前的 Xcode／Cargo／CLI 限制也不以这些检查替代。
+
+**当前状态：模拟器的 SDR 视频显示缺陷已修复并进入主线。** HDR 真实显示、WebView
+输入／焦点与数据隔离／清理、其余桌面及服务语义、三套独立示例及已选真机回归仍未
+完成。真机有效签名仍缺失，Ability PR #128 未合并；14 个原有 BuildProfile.ets 的
+哈希均保持不变。保留包记录其真实构建时的 HEAD／工作树摘要，后续提交、gofmt 和
+依赖 pin 更新不会被冒充为另一个新包的运行证据。
