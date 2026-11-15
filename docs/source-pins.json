@@ -12,12 +12,12 @@
   },
   "mygo": {
     "repository": "https://github.com/richerfu/mygo",
-    "revision": "344a1380304f1a68e4ea1b9a3798ae668324e704",
+    "revision": "77382e793a7c76c92749be6be308eea39e445a2b",
     "baselineRevision": "3737de09d8a7481580f528f5dd774ca462478aa2"
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "7967dd421529159e0c9cd9d71062849faa5b8a73",
+    "revision": "18166e1e70daece3e958bce522c62d889703027e",
     "baselineRevision": "093d60fd34b0542449b625ca6399953c2133ad34"
   },
   "arktsHost": {
@@ -31,5 +31,5 @@
   "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
   "runtime": "Pending on selected USB device 2LQ0223A26006180 (ALN-AL00, API 26): remaining-capabilities representative-1 HAP f6009e3d027fa97219714ecb7231100784917302f288a07f1e0bbd3c4ce715e0 rejected with 9568320 (no signature file). No runtime pass is claimed.",
   "exactSources": "These revisions pin published source dependencies, including the explicitly identified open Ability PR. Each runtime artifact retains the actual build-time HEAD and working-tree digest in validation-followup-20261115.json; later documentation commits do not change its identity.",
-  "sourceOnlyValidation": "validation-mygo-wide-20261116.json: MyGo opt-in float GLES renderer and P3/PQ shader presentation; arm64 native build passed. OHOS window color negotiation and adapter output selection are still pending; no new HAP/runtime pass."
+  "sourceOnlyValidation": "validation-window-color-20261116.json: OHOS EGL format/color negotiation, MyGo P3/PQ selection, explicit SDR fallback and offscreen SDR capture are wired; host checks and arm64 native build passed. No new HAP/device/emulator runtime pass; signing is still absent."
 }

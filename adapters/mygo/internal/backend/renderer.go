@@ -35,92 +35,174 @@ func (w *window) currentSurface() host.Surface {
 // synchronously close its own window. Creation, drawing and release each own
 // only the native context needed for their actual GPU work.
 type leasedRenderer struct {
-	readFramebuffer func(gles.Context, int, int) ([]byte, error)
-	w               *window
-	a               *Adapter
-	inner           render.Renderer
-	create          func() (render.Renderer, error)
+	readFramebuffer          func(gles.Context, int, int) ([]byte, error)
+	w                        *window
+	a                        *Adapter
+	inner                    render.Renderer
+	create                   func() (render.Renderer, error)
+	contextID                uintptr
+	colorAware, wide, closed bool
 }
 
+type colorRenderer interface{ SetOutput(gles.ColorOutput) error }
+
 func newLeasedRenderer(w *window, create func() (render.Renderer, error)) (render.Renderer, error) {
-	a := w.a
-	if err := a.device.BeginGLES(w.currentSurface()); err != nil {
+	r := &leasedRenderer{w: w, a: w.a, create: create}
+	if err := r.begin(gpu.ColorSRGB); err != nil {
 		if errors.Is(err, host.ErrSurfaceLost) {
-			return &leasedRenderer{w: w, a: a, create: create}, nil
+			return r, nil
 		}
 		return nil, err
 	}
-	inner, err := create()
-	endErr := a.device.EndGLES(false)
-	if err != nil {
-		return nil, err
-	}
-	r := &leasedRenderer{w: w, a: a, inner: inner}
-	if endErr != nil {
+	err := r.ensureInner()
+	endErr := r.a.device.EndGLES(false)
+	if err != nil || endErr != nil {
 		r.Release()
-		return nil, endErr
+		return nil, errors.Join(err, endErr)
 	}
-	if inner == nil {
-		return nil, fmt.Errorf("mygo ability: empty renderer")
-	}
+	_, r.colorAware = r.inner.(colorRenderer)
 	return r, nil
 }
-func (r *leasedRenderer) Render(scene *render.Scene) error {
-	if r.inner == nil && r.create == nil {
+
+func (r *leasedRenderer) ensureInner() error {
+	if r.inner != nil {
+		return nil
+	}
+	if r.create == nil {
 		return host.ErrClosed
 	}
-	if err := r.a.device.BeginGLES(r.w.currentSurface()); err != nil {
-		// Native detachment precedes delivery of its queued Go event. Preserve the
-		// renderer while unavailable; SurfaceCreated schedules the real next swap.
-		if errors.Is(err, host.ErrSurfaceLost) {
-			return nil
+	inner, err := r.create()
+	if err != nil {
+		if inner != nil {
+			inner.Release()
 		}
 		return err
 	}
-	var err error
-	if r.inner == nil {
-		r.inner, err = r.create()
-		if err == nil && r.inner == nil {
-			err = fmt.Errorf("mygo ability: empty renderer")
+	if inner == nil {
+		return fmt.Errorf("mygo ability: empty renderer")
+	}
+	r.inner, r.contextID = inner, r.a.device.GLESIdentity()
+	return nil
+}
+
+// begin returns with one window lease on success and none on failure. If the
+// format uses another context, dispose the old renderer in its own context
+// before creating any objects in the replacement. No services run under a lease.
+func (r *leasedRenderer) begin(color gpu.ColorSpace) error {
+	acquire := func() error {
+		if d, ok := r.a.device.(gpu.ColorGLES); ok {
+			return d.BeginColorGLES(r.w.currentSurface(), color)
+		}
+		return r.a.device.BeginGLES(r.w.currentSurface())
+	}
+	if err := acquire(); err != nil {
+		return err
+	}
+	id := r.a.device.GLESIdentity()
+	if old, ok := r.a.device.(gpu.ContextGLES); ok && r.inner != nil && r.contextID != 0 && id != r.contextID {
+		if err := r.a.device.EndGLES(false); err != nil {
+			return err
+		}
+		if err := old.BeginGLESContext(r.contextID); err != nil {
+			return err
+		}
+		r.inner.Release()
+		r.inner, r.contextID = nil, 0
+		if err := r.a.device.EndGLES(false); err != nil {
+			return err
+		}
+		return acquire()
+	}
+	return nil
+}
+
+func (r *leasedRenderer) SetWide(on bool) bool {
+	r.wide = on && r.colorAware && r.w.WideGamut()
+	return r.wide
+}
+
+func (r *leasedRenderer) Render(scene *render.Scene) error {
+	if r.closed || (r.inner == nil && r.create == nil) {
+		return host.ErrClosed
+	}
+	color := gpu.ColorSRGB
+	if r.colorAware {
+		color = r.w.outputColor(scene, r.wide)
+	}
+	for {
+		if err := r.begin(color); err != nil {
+			// Native detachment precedes its queued event. SurfaceCreated requests
+			// the next frame; do not make the framework replace a live GPU renderer.
+			if errors.Is(err, host.ErrSurfaceLost) {
+				return nil
+			}
+			if color != gpu.ColorSRGB && errors.Is(err, gpu.ErrColorUnavailable) {
+				r.w.colorUnavailable |= 1 << color
+				r.a.serviceError = err
+				color = gpu.ColorSRGB
+				continue
+			}
+			return err
+		}
+		err := r.ensureInner()
+		if err == nil {
+			if c, ok := r.inner.(colorRenderer); ok {
+				output := gles.ColorSRGB
+				if color == gpu.ColorDisplayP3 {
+					output = gles.ColorDisplayP3
+				}
+				if color == gpu.ColorBT2020PQ {
+					output = gles.ColorBT2020PQ
+				}
+				err = c.SetOutput(gles.ColorOutput{Encoding: output})
+			}
 		}
 		if err == nil {
-			r.create = nil
+			err = r.inner.Render(scene)
 		}
-	}
-	if err == nil {
-		err = r.inner.Render(scene)
-	}
-	if err == nil && r.a.fonts != nil {
-		err = r.a.fonts.Error()
-	}
-	endErr := r.a.device.EndGLES(err == nil)
-	if err != nil {
+		if err == nil && r.a.fonts != nil {
+			err = r.a.fonts.Error()
+		}
+		endErr := r.a.device.EndGLES(err == nil)
+		// An unbind or swap failure cannot be retried as though the lease ended
+		// successfully. Only a completed, unpresented wide draw can fall back.
+		if endErr != nil {
+			return errors.Join(err, endErr)
+		}
+		if err != nil && color != gpu.ColorSRGB {
+			r.a.serviceError = err
+			color = gpu.ColorSRGB
+			continue
+		}
+		if err == nil {
+			r.a.framed++
+		}
 		return err
 	}
-	if endErr == nil {
-		r.a.framed++
+}
+
+func (r *leasedRenderer) beginResources() error {
+	if exact, ok := r.a.device.(gpu.ContextGLES); ok && r.contextID != 0 {
+		return exact.BeginGLESContext(r.contextID)
 	}
-	return endErr
+	if resources, ok := r.a.device.(gpu.ResourceGLES); ok {
+		return resources.BeginGLESResources()
+	}
+	return r.a.device.BeginGLES(r.w.currentSurface())
 }
 func (r *leasedRenderer) Release() {
+	r.closed = true
 	r.create = nil
 	if r.inner == nil {
 		return
 	}
-	inner := r.inner
-	r.inner = nil
-	var err error
-	if resources, ok := r.a.device.(gpu.ResourceGLES); ok {
-		err = resources.BeginGLESResources()
-	} else {
-		err = r.a.device.BeginGLES(r.w.currentSurface())
-	}
-	if err != nil {
+	if err := r.beginResources(); err != nil {
 		r.a.serviceError = fmt.Errorf("mygo release GLES resources: %w", err)
-		return
+		return // Retain ownership so a later release can retry.
 	}
-	inner.Release()
-	if err = r.a.device.EndGLES(false); err != nil {
+	r.inner.Release()
+	r.inner, r.contextID = nil, 0
+	if err := r.a.device.EndGLES(false); err != nil {
 		r.a.serviceError = err
 	}
 }
@@ -140,12 +222,18 @@ func (r *leasedRenderer) FrameInfo() string {
 	return ""
 }
 
-// Capture owns a draw-only lease and never swaps a frame into the live window.
+// Capture uses a retained resource context for renderers with an offscreen
+// snapshot. It never reconfigures an HDR window to obtain SDR screenshot bytes.
 func (r *leasedRenderer) Capture(scene *render.Scene) (width, height int, rgba []byte, err error) {
-	if r.inner == nil && r.create == nil {
+	if r.closed || (r.inner == nil && r.create == nil) {
 		return 0, 0, nil, host.ErrClosed
 	}
-	if err = r.a.device.BeginGLES(r.w.currentSurface()); err != nil {
+	if _, ok := r.inner.(render.Capturer); ok {
+		err = r.beginResources()
+	} else {
+		err = r.begin(gpu.ColorSRGB)
+	}
+	if err != nil {
 		return
 	}
 	defer func() {
@@ -154,18 +242,29 @@ func (r *leasedRenderer) Capture(scene *render.Scene) (width, height int, rgba [
 			width, height, rgba = 0, 0, nil
 		}
 	}()
-	if r.inner == nil {
-		r.inner, err = r.create()
+	if err = r.ensureInner(); err != nil {
+		return
+	}
+	if capture, ok := r.inner.(render.Capturer); ok {
+		width, height, rgba, err = capture.Capture(scene)
+	} else {
+		if err = r.inner.Render(scene); err != nil {
+			return
+		}
+		width, height = r.w.currentSurface().Width, r.w.currentSurface().Height
+		read := r.readFramebuffer
+		if read == nil {
+			read = gles.ReadFramebuffer
+		}
+		rgba, err = read(glContext{r.a.device}, width, height)
 		if err != nil {
 			return
 		}
-		if r.inner == nil {
-			err = fmt.Errorf("mygo ability: empty renderer")
-			return
+		for i := 0; i+3 < len(rgba); i += 4 {
+			rgba[i], rgba[i+2] = rgba[i+2], rgba[i]
 		}
-		r.create = nil
 	}
-	if err = r.inner.Render(scene); err != nil {
+	if err != nil {
 		return
 	}
 	if r.a.fonts != nil {
@@ -173,21 +272,8 @@ func (r *leasedRenderer) Capture(scene *render.Scene) (width, height int, rgba [
 			return
 		}
 	}
-	width, height = r.w.currentSurface().Width, r.w.currentSurface().Height
-	read := r.readFramebuffer
-	if read == nil {
-		read = gles.ReadFramebuffer
-	}
-	rgba, err = read(glContext{r.a.device}, width, height)
-	if err != nil {
-		return
-	}
 	if width <= 0 || height <= 0 || width > len(rgba)/4 || height > len(rgba)/(width*4) || len(rgba) != width*height*4 {
 		err = fmt.Errorf("mygo: invalid framebuffer readback")
-		return
-	}
-	for i := 0; i < len(rgba); i += 4 {
-		rgba[i], rgba[i+2] = rgba[i+2], rgba[i]
 	}
 	return
 }

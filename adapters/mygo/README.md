@@ -10,6 +10,10 @@
 
 已接通 native Content、多窗口、WebView、拖放及无障碍接口，平台限制与实际验收状态见
 [主线对齐记录](../../docs/mainline-alignment.md)。可选 `backend/media` 工厂将 `ui/video`
-连接到 Ability C AVPlayer；当前使用 CPU RGBA 帧，不是 GPU 零复制，真机解码验收尚待签名。
+连接到 Ability C AVPlayer；普通视频可直接采样解码纹理，模糊／shader 输入按需转换。
+支持根据屏幕及视频元数据选择 SDR、Display P3 或 BT.2020 PQ；宽色域／HDR 使用浮点
+场景，窗口配置或绘制失败明确回退 SDR。截图使用独立 SDR 缓冲，不更改实际窗口颜色。
+源码及宿主验证见[窗口颜色记录](../../docs/validation-window-color-20261116.json)；
+真实解码器导入、HDR 显示及新 HAP 回归尚待有效签名和设备验收。
 Hosted Run 注册后返回，App / 字体是进程单例，退出后重开需重启进程。
 详情见根目录 [README](../../README.md) 和 [验证记录](../../docs/validation.md)。

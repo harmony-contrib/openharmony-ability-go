@@ -185,7 +185,7 @@ func (a *Adapter) removeWindow(w *window) {
 func (a *Adapter) Event(s *host.Session, e host.Event) error {
 	if e.Kind == host.DisplaysChanged || e.Kind == host.ConfigurationChanged || e.Kind == host.Foreground {
 		for _, w := range a.windows {
-			w.refreshRateKnown = false
+			w.invalidateDisplay()
 		}
 	}
 	if e.Kind == host.DisplaysChanged {
@@ -259,7 +259,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		return nil
 	case host.SurfaceMoved:
-		w.refreshRateKnown = false
+		w.invalidateDisplay()
 		w.surface = e.Surface
 		w.surface.WindowID = w.id
 		w.handler.Moved()
@@ -269,7 +269,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		return a.err
 	case host.SurfaceCreated, host.SurfaceChanged:
-		w.refreshRateKnown = false
+		w.invalidateDisplay()
 		if w.id == 0 {
 			for _, sub := range append([]*window(nil), a.windows...) {
 				if sub.id < 0 {
@@ -297,7 +297,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		w.RequestFrame()
 	case host.SurfaceDestroyed, host.Background:
 		if e.Kind == host.SurfaceDestroyed {
-			w.refreshRateKnown = false
+			w.invalidateDisplay()
 			w.surface = host.Surface{WindowID: w.id}
 		}
 		w.mods = 0
@@ -546,6 +546,9 @@ type window struct {
 	id                  int
 	surface             host.Surface
 	created             bool
+	colorKnown          bool
+	colorCapabilities   services.DisplayColorInfo
+	colorUnavailable    uint8
 	refreshRateKnown    bool
 	refreshRate         float64
 	wantShow, wantFocus bool
@@ -700,7 +703,26 @@ func (w *window) Handle() uintptr {
 }
 func (w *window) Native() backend.SurfaceNative { return backend.SurfaceNative{} }
 func (w *window) NewRenderer() (render.Renderer, error) {
-	return newLeasedRenderer(w, func() (render.Renderer, error) { return gles.New(glContext{w.a.device}, false) })
+	if _, ok := w.a.device.(gpu.ColorGLES); !ok {
+		return newLeasedRenderer(w, func() (render.Renderer, error) { return gles.New(glContext{w.a.device}, false) })
+	}
+	r, err := newLeasedRenderer(w, func() (render.Renderer, error) {
+		c, err := gles.NewColor(glContext{w.a.device}, false)
+		if err != nil {
+			return nil, err
+		}
+		if err = c.SetExtendedVideoUpload(func(token uintptr, texture uint32, white, peak float32) error {
+			return w.a.videos.uploadExtended(token, texture, white, peak)
+		}); err != nil {
+			c.Release()
+			return nil, err
+		}
+		return c, nil
+	})
+	if err == nil {
+		r.(*leasedRenderer).colorAware = true
+	}
+	return r, err
 }
 
 type glContext struct{ device gpu.NativeGLES }

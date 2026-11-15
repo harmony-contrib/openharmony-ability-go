@@ -1,7 +1,8 @@
 //go:build openharmony && cgo
 
-#include "bridge.h"
+#include "gles.h"
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <dlfcn.h>
 #include <math.h>
@@ -15,18 +16,29 @@
  * can synchronously destroy an EGL surface before disposing XComponent. */
 extern void og_unlock_window(void);
 static EGLDisplay display = EGL_NO_DISPLAY;
-static EGLContext context = EGL_NO_CONTEXT;
+typedef struct {
+  EGLContext context;
+  uintptr_t identity;
+} RenderContext;
+/* SDR/P3, float HDR, fixed 10-bit HDR, or a no-config context shared by all. */
+static RenderContext contexts[4];
+static RenderContext *active_context;
+static uintptr_t next_context_identity;
+static EGLConfig configs[3];
+static bool config_checked[3], no_config, no_config_checked;
+
 static EGLSurface active_surface = EGL_NO_SURFACE;
 typedef struct {
   uint32_t window_id;
   EGLSurface surface;
   OHNativeWindow *native_window;
   uint64_t generation;
-  int width, height;
+  int width, height, color, format;
+  RenderContext *context;
   bool in_use;
 } WindowSurface;
 static WindowSurface windows[33];
-static EGLConfig config;
+
 static int current;
 static _Thread_local bool leased;
 static char gpu_description[512], gpu_error[1024];
@@ -41,7 +53,11 @@ static void counted_draw(GLenum mode, GLint first, GLsizei count,
   glDrawArraysInstanced(mode, first, count, instances);
   atomic_fetch_add(&gpu_draws, 1);
 }
-uintptr_t og_gl_context(void) { return (uintptr_t)eglGetCurrentContext(); }
+uintptr_t og_gl_context(void) {
+  return active_context && eglGetCurrentContext() == active_context->context
+             ? active_context->identity
+             : 0;
+}
 uintptr_t og_gl_proc(const char *name) {
   if (!name)
     return 0;
@@ -87,20 +103,195 @@ static WindowSurface *surface_for(uint32_t window_id) {
   }
   return free_entry;
 }
+static bool extension(const char *name) {
+  const char *list = eglQueryString(display, EGL_EXTENSIONS);
+  if (!list)
+    return false;
+  size_t n = strlen(name);
+  const char *p = list;
+  while ((p = strstr(p, name))) {
+    if ((p == list || p[-1] == ' ') && (p[n] == ' ' || !p[n]))
+      return true;
+    p += n;
+  }
+  return false;
+}
+
+static bool initialize(void) {
+  if (display != EGL_NO_DISPLAY)
+    return true;
+  display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+  EGLint major, minor;
+  if (display == EGL_NO_DISPLAY || !eglInitialize(display, &major, &minor) ||
+      !eglBindAPI(EGL_OPENGL_ES_API)) {
+    if (display != EGL_NO_DISPLAY)
+      eglTerminate(display);
+    display = EGL_NO_DISPLAY;
+    return false;
+  }
+  no_config = extension("EGL_KHR_no_config_context");
+  return true;
+}
+
+static EGLConfig configuration(int format) {
+  if (config_checked[format])
+    return configs[format];
+  config_checked[format] = true;
+  bool floating = extension("EGL_EXT_pixel_format_float");
+  if (format == 1 && !floating)
+    return NULL;
+  int bits = format == 1 ? 16 : format == 2 ? 10 : 8;
+  int alpha = format == 1 ? 16 : format == 2 ? 2 : 8;
+  EGLint attrs[] = {EGL_SURFACE_TYPE,
+                    EGL_WINDOW_BIT,
+                    EGL_RENDERABLE_TYPE,
+                    EGL_OPENGL_ES3_BIT,
+                    EGL_RED_SIZE,
+                    bits,
+                    EGL_GREEN_SIZE,
+                    bits,
+                    EGL_BLUE_SIZE,
+                    bits,
+                    EGL_ALPHA_SIZE,
+                    alpha,
+                    EGL_DEPTH_SIZE,
+                    0,
+                    EGL_STENCIL_SIZE,
+                    0,
+                    EGL_SAMPLE_BUFFERS,
+                    0,
+                    EGL_NONE,
+                    EGL_NONE,
+                    EGL_NONE};
+  if (floating) {
+    attrs[18] = EGL_COLOR_COMPONENT_TYPE_EXT;
+    attrs[19] = format == 1 ? EGL_COLOR_COMPONENT_TYPE_FLOAT_EXT
+                            : EGL_COLOR_COMPONENT_TYPE_FIXED_EXT;
+  }
+  EGLint count = 0;
+  if (!eglChooseConfig(display, attrs, &configs[format], 1, &count) ||
+      count != 1) {
+    configs[format] = NULL;
+    return NULL;
+  }
+  return configs[format];
+}
+
+static RenderContext *context_for(int format) {
+  const EGLint attrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+  if (no_config) {
+    RenderContext *c = &contexts[3];
+    if (!no_config_checked) {
+      no_config_checked = true;
+      c->context =
+          eglCreateContext(display, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, attrs);
+      if (c->context == EGL_NO_CONTEXT) {
+        no_config = false;
+        (void)eglGetError();
+      } else {
+        c->identity = ++next_context_identity;
+      }
+    }
+    if (no_config)
+      return c;
+  }
+  RenderContext *c = &contexts[format];
+  if (c->context == EGL_NO_CONTEXT) {
+    c->context =
+        eglCreateContext(display, configs[format], EGL_NO_CONTEXT, attrs);
+    if (c->context == EGL_NO_CONTEXT)
+      return NULL;
+    c->identity = ++next_context_identity;
+  }
+  return c;
+}
+
 void og_gl_shutdown(void) {
   /* Called only once the native application thread has stopped rendering. */
   if (display != EGL_NO_DISPLAY) {
     og_gl_detach_locked();
-    if (context != EGL_NO_CONTEXT)
-      eglDestroyContext(display, context);
-    context = EGL_NO_CONTEXT;
+    for (size_t i = 0; i < 4; i++) {
+      if (contexts[i].context != EGL_NO_CONTEXT)
+        eglDestroyContext(display, contexts[i].context);
+    }
     eglTerminate(display);
-    display = EGL_NO_DISPLAY;
   }
+  memset(contexts, 0, sizeof(contexts));
+  memset(configs, 0, sizeof(configs));
+  memset(config_checked, 0, sizeof(config_checked));
+  no_config = no_config_checked = false;
+  active_context = NULL;
+  display = EGL_NO_DISPLAY;
+  /* Identities never repeat when an EGL implementation reuses a handle. */
 }
-int og_gl_begin_window(uint32_t window_id, uint64_t generation, int w, int h,
-                       double pixel_scale) {
-  if (leased)
+
+static bool make_surface(WindowSurface *entry, OHNativeWindow *window,
+                         uint32_t id, uint64_t generation, int w, int h,
+                         int color, int format) {
+  EGLConfig cfg = configuration(format);
+  if (!cfg)
+    return false;
+  RenderContext *ctx = context_for(format);
+  if (!ctx)
+    return false;
+  EGLint visual = 0;
+  if (!eglGetConfigAttrib(display, cfg, EGL_NATIVE_VISUAL_ID, &visual) ||
+      visual <= 0 ||
+      OH_NativeWindow_NativeWindowHandleOpt(window, SET_BUFFER_GEOMETRY, w,
+                                            h) ||
+      OH_NativeWindow_NativeWindowHandleOpt(window, SET_FORMAT, visual) ||
+      OHAbility_NativeWindowSetColorSpace(window,
+                                          (OHAbility_WindowColorSpace)color))
+    return false;
+  /* The renderer writes encoded values. Keep the GL attachment linear;
+   * native-window metadata communicates their meaning to the compositor. */
+  EGLint attrs[] = {EGL_GL_COLORSPACE_KHR, EGL_GL_COLORSPACE_LINEAR_KHR,
+                    EGL_NONE};
+  EGLSurface surface =
+      eglCreateWindowSurface(display, cfg, (EGLNativeWindowType)window,
+                             extension("EGL_KHR_gl_colorspace") ? attrs : NULL);
+  if (surface == EGL_NO_SURFACE)
+    return false;
+  /* EGL surface setup may itself set window metadata; restore our encoding
+   * before the first back buffer is rendered/presented. */
+  if (OHAbility_NativeWindowSetColorSpace(window,
+                                          (OHAbility_WindowColorSpace)color) ||
+      !eglMakeCurrent(display, surface, surface, ctx->context)) {
+    eglDestroySurface(display, surface);
+    return false;
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  GLint encoding = 0, sizes[3] = {0};
+  glGetFramebufferAttachmentParameteriv(
+      GL_DRAW_FRAMEBUFFER, GL_BACK, GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING,
+      &encoding);
+  for (int i = 0; i < 3; i++)
+    glGetFramebufferAttachmentParameteriv(
+        GL_DRAW_FRAMEBUFFER, GL_BACK, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE + i,
+        &sizes[i]);
+  int bits = color == OH_ABILITY_WINDOW_COLOR_BT2020_PQ ? 10 : 8;
+  if (glGetError() != GL_NO_ERROR || encoding != GL_LINEAR || sizes[0] < bits ||
+      sizes[1] < bits || sizes[2] < bits) {
+    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroySurface(display, surface);
+    return false;
+  }
+  *entry = (WindowSurface){.window_id = id,
+                           .surface = surface,
+                           .native_window = window,
+                           .generation = generation,
+                           .width = w,
+                           .height = h,
+                           .color = color,
+                           .format = format,
+                           .context = ctx,
+                           .in_use = true};
+  return true;
+}
+
+int og_gl_begin_window_color(uint32_t window_id, uint64_t generation, int w,
+                             int h, double pixel_scale, int color) {
+  if (leased || color < 0 || color > OH_ABILITY_WINDOW_COLOR_BT2020_PQ)
     return -3;
   OHNativeWindow *window = og_lock_window_for(window_id);
   if (!window)
@@ -118,72 +309,36 @@ int og_gl_begin_window(uint32_t window_id, uint64_t generation, int w, int h,
     return -2;
   }
   WindowSurface *entry = surface_for(window_id);
-  if (!entry)
+  if (!entry || !initialize())
     goto error;
-  if (context == EGL_NO_CONTEXT) {
-    display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    EGLint major, minor;
-    if (display == EGL_NO_DISPLAY || !eglInitialize(display, &major, &minor))
-      goto error;
-    const EGLint attrs[] = {EGL_SURFACE_TYPE,
-                            EGL_WINDOW_BIT,
-                            EGL_RENDERABLE_TYPE,
-                            EGL_OPENGL_ES3_BIT,
-                            EGL_RED_SIZE,
-                            8,
-                            EGL_GREEN_SIZE,
-                            8,
-                            EGL_BLUE_SIZE,
-                            8,
-                            EGL_ALPHA_SIZE,
-                            8,
-                            EGL_DEPTH_SIZE,
-                            0,
-                            EGL_STENCIL_SIZE,
-                            0,
-                            EGL_NONE};
-    EGLint n = 0;
-    if (!eglChooseConfig(display, attrs, &config, 1, &n) || n == 0)
-      goto error;
-    if (!eglBindAPI(EGL_OPENGL_ES_API))
-      goto error;
-    const EGLint ctx[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-    context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx);
-    if (context == EGL_NO_CONTEXT)
-      goto error;
-  }
   if (entry->in_use &&
       (window != entry->native_window || entry->generation != generation ||
-       entry->width != w || entry->height != h))
+       entry->width != w || entry->height != h || entry->color != color))
     detach(entry);
   if (!entry->in_use) {
-    EGLint format = 0;
-    eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &format);
-    if (OH_NativeWindow_NativeWindowHandleOpt(window, SET_BUFFER_GEOMETRY, w,
-                                              h))
+    bool made = false;
+    if (color == OH_ABILITY_WINDOW_COLOR_BT2020_PQ) {
+      made = make_surface(entry, window, window_id, generation, w, h, color, 1);
+      if (!made) {
+        (void)eglGetError();
+        (void)glGetError();
+        made =
+            make_surface(entry, window, window_id, generation, w, h, color, 2);
+      }
+    } else {
+      made = make_surface(entry, window, window_id, generation, w, h, color, 0);
+    }
+    if (!made)
       goto error;
-    if (format > 0 &&
-        OH_NativeWindow_NativeWindowHandleOpt(window, SET_FORMAT, format))
-      goto error;
-    EGLSurface surface = eglCreateWindowSurface(
-        display, config, (EGLNativeWindowType)window, NULL);
-    if (surface == EGL_NO_SURFACE)
-      goto error;
-    *entry = (WindowSurface){.window_id = window_id,
-                             .surface = surface,
-                             .native_window = window,
-                             .generation = generation,
-                             .width = w,
-                             .height = h,
-                             .in_use = true};
-    window = NULL;
+    window = NULL; // The entry now owns this acquired reference.
+  } else if (!eglMakeCurrent(display, entry->surface, entry->surface,
+                             entry->context->context)) {
+    goto error;
   }
   active_surface = entry->surface;
+  active_context = entry->context;
   if (window)
     OHAbility_ReleaseNativeWindow(window);
-  window = NULL;
-  if (!eglMakeCurrent(display, entry->surface, entry->surface, context))
-    goto error;
   current = 1;
   leased = true;
   (void)pixel_scale;
@@ -203,39 +358,54 @@ int og_gl_begin_window(uint32_t window_id, uint64_t generation, int w, int h,
 error:
   if (window)
     OHAbility_ReleaseNativeWindow(window);
-  fail("begin GLES surface");
+  fail("negotiate GLES window color/buffer");
   if (display != EGL_NO_DISPLAY) {
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     if (entry && entry->in_use)
       detach(entry);
-    if (context == EGL_NO_CONTEXT) {
-      eglTerminate(display);
-      display = EGL_NO_DISPLAY;
-    }
   }
   current = 0;
   leased = false;
   active_surface = EGL_NO_SURFACE;
+  active_context = NULL;
   og_unlock_window();
-  return -3;
+  return color == OH_ABILITY_WINDOW_COLOR_SRGB ? -3 : -4;
 }
-int og_gl_begin_resources(void) {
+
+int og_gl_begin_window(uint32_t id, uint64_t generation, int w, int h,
+                       double scale) {
+  return og_gl_begin_window_color(id, generation, w, h, scale,
+                                  OH_ABILITY_WINDOW_COLOR_SRGB);
+}
+
+int og_gl_begin_context(uintptr_t identity) {
   if (leased)
     return -3;
-  extern void og_lock_presentation(void);
   og_lock_presentation();
-  if (current || display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT) {
+  RenderContext *ctx = NULL;
+  for (size_t i = 0; i < 4; i++) {
+    if (contexts[i].identity == identity && identity)
+      ctx = &contexts[i];
+  }
+  if (current || display == EGL_NO_DISPLAY || !ctx ||
+      ctx->context == EGL_NO_CONTEXT) {
     og_unlock_window();
     return -2;
   }
-  if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context)) {
+  if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx->context)) {
     og_unlock_window();
     return fail("lease retained GLES context");
   }
   active_surface = EGL_NO_SURFACE;
+  active_context = ctx;
   current = 1;
   leased = true;
   return 0;
+}
+
+int og_gl_begin_resources(void) {
+  uintptr_t identity = no_config ? contexts[3].identity : contexts[0].identity;
+  return og_gl_begin_context(identity);
 }
 int og_gl_end(int present) {
   if (!leased || !current)
@@ -254,6 +424,7 @@ int og_gl_end(int present) {
   current = 0;
   leased = false;
   active_surface = EGL_NO_SURFACE;
+  active_context = NULL;
   og_unlock_window();
   return result;
 }

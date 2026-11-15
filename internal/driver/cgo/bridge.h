@@ -1,6 +1,7 @@
 #ifndef ABILITY_GO_BRIDGE_H
 #define ABILITY_GO_BRIDGE_H
 #include "shaping.h"
+#include "gles.h"
 #include <oh_ability.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -37,20 +38,7 @@ int og_raster(const char *text, OGStyle style, double scale,
               unsigned char *pixels, int width, int height);
 void og_log(const char *text);
 int og_register(napi_env env, napi_value exports);
-int og_gl_begin_window(uint32_t window_id, uint64_t generation, int w, int h,
-                       double pixel_scale);
-int og_gl_end(int present);
-int og_gl_begin_resources(void);
-void og_gl_detach_locked(void);
-void og_gl_detach_window_locked(uint32_t window_id);
-void og_gl_shutdown(void);
-const char *og_gl_info(void);
-const char *og_gl_error(void);
-uint64_t og_gl_presents(void);
-uint64_t og_gl_draws(void);
 int og_is_application_thread(void);
-uintptr_t og_gl_proc(const char *name);
-uintptr_t og_gl_context(void);
 
 napi_value og_set_exit_handler(napi_env, napi_callback_info);
 int og_terminate(void);

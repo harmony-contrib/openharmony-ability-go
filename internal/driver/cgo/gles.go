@@ -21,9 +21,18 @@ func glStatus(code C.int) error {
 	if code == -2 {
 		return host.ErrSurfaceLost
 	}
+	if code == -4 {
+		return fmt.Errorf("%w: %s", gpu.ErrColorUnavailable, C.GoString(C.og_gl_error()))
+	}
 	return fmt.Errorf("ability GLES: %s", C.GoString(C.og_gl_error()))
 }
 func (p *Platform) BeginGLES(s host.Surface) error {
+	return p.BeginColorGLES(s, gpu.ColorSRGB)
+}
+func (p *Platform) BeginColorGLES(s host.Surface, color gpu.ColorSpace) error {
+	if color > gpu.ColorBT2020PQ {
+		return fmt.Errorf("ability: invalid window color encoding")
+	}
 	if s.WindowID < 0 || uint64(s.WindowID) > 1<<32-1 || !s.Valid() {
 		return host.ErrSurfaceLost
 	}
@@ -33,7 +42,10 @@ func (p *Platform) BeginGLES(s host.Surface) error {
 			return host.ErrSurfaceLost
 		}
 	}
-	return glStatus(C.og_gl_begin_window(C.uint32_t(s.WindowID), C.uint64_t(s.Generation), C.int(s.Width), C.int(s.Height), C.double(s.Scale)))
+	return glStatus(C.og_gl_begin_window_color(C.uint32_t(s.WindowID), C.uint64_t(s.Generation), C.int(s.Width), C.int(s.Height), C.double(s.Scale), C.int(color)))
+}
+func (p *Platform) BeginGLESContext(identity uintptr) error {
+	return glStatus(C.og_gl_begin_context(C.uintptr_t(identity)))
 }
 func (p *Platform) BeginGLESResources() error { return glStatus(C.og_gl_begin_resources()) }
 func (p *Platform) EndGLES(present bool) error {

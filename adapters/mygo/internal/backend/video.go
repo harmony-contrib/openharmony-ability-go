@@ -119,13 +119,49 @@ func (v *videoEngine) Frame(time.Time) (media.Picture, bool, bool) {
 	return picture, changed, true
 }
 
-func (g *videoGroup) upload(token uintptr, texture uint32) bool {
-	g.mu.Lock()
-	frame := g.frames[token]
-	if frame != nil {
-		frame = frame.Retain()
+// retainFrame protects lookups against player replacement/close; the caller
+// owns the returned lease and does all decoder work outside the group lock.
+func (g *videoGroup) retainFrame(token uintptr) services.VideoNativeFrame {
+	if g == nil {
+		return nil
 	}
-	g.mu.Unlock()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return nil
+	}
+	if frame := g.frames[token]; frame != nil {
+		return frame.Retain()
+	}
+	return nil
+}
+
+func (g *videoGroup) colorInfo(token uintptr) (services.VideoColorInfo, error) {
+	frame := g.retainFrame(token)
+	if frame == nil {
+		return services.VideoColorInfo{}, host.ErrClosed
+	}
+	defer frame.Release()
+	if color, ok := frame.(services.VideoColorMetadata); ok {
+		return color.ColorInfo()
+	}
+	return services.VideoColorInfo{}, host.ErrUnsupported
+}
+
+func (g *videoGroup) uploadExtended(token uintptr, texture uint32, white, peak float32) error {
+	frame := g.retainFrame(token)
+	if frame == nil {
+		return host.ErrClosed
+	}
+	defer frame.Release()
+	if upload, ok := frame.(services.VideoExtendedUploader); ok {
+		return upload.UploadExtendedGL(texture, white, peak)
+	}
+	return host.ErrUnsupported
+}
+
+func (g *videoGroup) upload(token uintptr, texture uint32) bool {
+	frame := g.retainFrame(token)
 	if frame == nil {
 		return false
 	}
@@ -134,12 +170,7 @@ func (g *videoGroup) upload(token uintptr, texture uint32) bool {
 }
 
 func (g *videoGroup) sample(token uintptr) *gles.VideoTexture {
-	g.mu.Lock()
-	frame := g.frames[token]
-	if frame != nil {
-		frame = frame.Retain()
-	}
-	g.mu.Unlock()
+	frame := g.retainFrame(token)
 	if frame == nil {
 		return nil
 	}

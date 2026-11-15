@@ -223,3 +223,38 @@ arm64 integration 原生编译／链接通过，库 SHA-256：
 `429b1e5dcfea2ab0425ff9769e3c6a9b9f1a556a2945290c616d57c2150f2fe7`。
 构建时 HEAD 和源文件摘要保存在机器记录；未另起 HAP 打包／安装，签名及设备回归
 阻塞保持独立记录。Ability 原有 14 个 BuildProfile.ets 的哈希不变。
+
+## 追加补齐：鸿蒙窗口色彩协商与 MyGo 输出接线（2026-11-16）
+
+本阶段证据见[窗口色彩验证](validation-window-color-20261116.json)，日志及原生库保存在
+`build/window-color-20261116/`。窗口与渲染器的源码链路已接通，**真实 HDR 显示仍待新包验收**。
+
+- Ability C 新增 `NativeWindowSetColorSpace`，设置 sRGB／Display P3／BT.2020 PQ 的
+  NativeWindow 色彩标记及 HDR 类型；切回 SDR／P3 时清除旧 HDR 标记，原生错误原样返回。
+- Ability Go 按请求选择普通、浮点或 10-bit EGL 配置，校验真实默认帧缓冲的 RGB 位数
+  和线性 attachment，避免 8-bit 冒充 HDR 或重复编码。优先使用无配置上下文；不支持时
+  保留独立格式上下文，MyGo 在原上下文释放资源后再创建新渲染器。
+- MyGo 适配器在获取 GL lease 前查询窗口所在显示器和视频元数据。显示器能力未知或
+  断开时使用 SDR；HDR 视频要求 PQ／HDR10 支持，不能仅因屏幕支持 P3 就直接裁掉高光。
+  配置失败和宽色域绘制失败均明确重画 SDR，失败帧不提交；原生配置失败缓存随跨屏、
+  显示器／配置变化、前台恢复及 surface 事件失效。视频浮点上传保留 owned frame lease。
+- MyGo `ColorRenderer.Capture` 在独立 RGBA8 目标生成 SDR RGBA 截图，保持窗口格式、
+  输出配置及读写 framebuffer 绑定；截图后使保留场景失效，下一帧恢复原 HDR 输出。
+
+验证：C helper／实际 EGL 状态机的 ASAN+UBSAN、C core ASAN、三架构 SDK 语法检查通过；
+Go 根模块及两个适配器 race／vet 通过。新增检查覆盖共享／独立上下文、浮点到 10-bit
+回退、错误精度／编码拒绝、多窗口、旧上下文释放、跨屏缓存、HDR 视频选择、失败重试
+和不改变窗口的截图。ANGLE 使用真实浮点目标验证连续 SDR 截图及 HDR 恢复；原有
+135 组宽色彩组合、12 种方向及 SDR 的 52 次导入／释放回归通过。
+
+MyGo 三平台 build／vet、production／wasm vet、custom backend／GPU／scene／audio 检查通过。
+首次三平台构建因内置磁盘临时目录空间不足失败，移至本轮 PSSD 临时目录后重跑通过，
+失败日志保留。默认 macOS counter-native 为 9,970,226 bytes，hello 为 9,765,058 bytes，
+修改前后相同。全框架套件此前的 Xcode、Cargo 与 CLI 超时记录未被这些检查替代。
+
+arm64 integration 原生编译／链接通过，SHA-256：
+`32ada408f43472f8e034941374f2d300a5aafcaa4d3999c03dbc31bd6a3bc71f`。
+构建时 HEAD／工作树摘要单独保留；后续文档提交不改变该产物身份。Ability 原有 14 个
+BuildProfile.ets 哈希全部保持不变，PR #128 未合并。项目签名配置仍为空，未重试未签名
+包安装，未启动 HAP 包矩阵；宿主替身和 ANGLE 不能证明鸿蒙 compositor、allocator 或
+设备 EGL 扩展行为。其他能力缺口仍按前文保留。
