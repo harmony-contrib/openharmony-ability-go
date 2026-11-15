@@ -408,10 +408,13 @@ func (p *Platform) ShowNotification(options services.Notification) error {
 	if a.err != nil {
 		return a.err
 	}
-	if len(options.SenderAvatar) > 0 {
+	if options.Social || len(options.SenderAvatar) > 0 {
 		request := C.OHAbility_ShowNotificationAvatarRequest{options: native, avatar: a.bytes(options.SenderAvatar)}
 		if a.err != nil {
 			return a.err
+		}
+		if options.Social {
+			return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification_social(t, &request) })
 		}
 		return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification_avatar(t, &request) })
 	}

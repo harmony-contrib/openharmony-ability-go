@@ -470,3 +470,8 @@ int og_plugin_notification_avatar(
   return OHAbility_Notification_ShowWithAvatar(r, NULL, notification_done,
                                                (void *)(uintptr_t)token);
 }
+int og_plugin_notification_social(
+    uint64_t token, const OHAbility_ShowNotificationAvatarRequest *r) {
+  return OHAbility_Notification_ShowSocial(r, NULL, notification_done,
+                                         (void *)(uintptr_t)token);
+}

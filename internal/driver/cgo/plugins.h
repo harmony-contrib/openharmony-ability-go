@@ -26,6 +26,8 @@ int og_plugin_prompt_choice(uint64_t,
 int og_plugin_prompt(uint64_t, const OHAbility_WindowPromptRequest *);
 int og_plugin_notification_avatar(
     uint64_t, const OHAbility_ShowNotificationAvatarRequest *);
+int og_plugin_notification_social(
+    uint64_t, const OHAbility_ShowNotificationAvatarRequest *);
 int og_plugin_notification(uint64_t,
                            const OHAbility_ShowNotificationOptionsRequest *,
                            const char *);

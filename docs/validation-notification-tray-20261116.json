@@ -1,0 +1,340 @@
+{
+  "stage": "Social notification category and status bar capability guard",
+  "date": "2026-11-16",
+  "evidenceDirectory": "/Volumes/PSSD/code/go/openharmony-ability-go/build/notification-tray-20261116",
+  "build": {
+    "sources": {
+      "abilityGo": {
+        "revision": "520334488a9a8322cf8eff1846f529a97276e485",
+        "sourceSha256": "3508a76459759e3ae82cd2a7c903b8f68c52185915ec9001ac99b9014d6836d2"
+      },
+      "abilityC": {
+        "revision": "18166e1e70daece3e958bce522c62d889703027e",
+        "sourceSha256": "14daa2ce5646edb17671b2cc5634783f099a2b88d190c57ed74b77bdc6e09558"
+      },
+      "viva": {
+        "revision": "ee506c7db1a5f79973ebf853d4873e21fa862e98",
+        "sourceSha256": "840c971163f547f2604de71603d9ea6483945fc33a1e7d4733ef9d2d6b2546a5"
+      },
+      "mygo": {
+        "revision": "77382e793a7c76c92749be6be308eea39e445a2b",
+        "sourceSha256": "e67b5766fc16f6bfbb86cfede6e4ee6788c62934145852b7ecc8d478f8b467a3"
+      }
+    },
+    "example": "integration",
+    "arch": "arm64",
+    "go": "go version go1.27.3 darwin/arm64",
+    "toolchain": {
+      "target": {
+        "name": "darwin-arm64",
+        "goos": "darwin",
+        "goarch": "arm64"
+      },
+      "upstream": "go1.27.3",
+      "patch_sha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
+    },
+    "archiveSha256": "6ec2a1d2e83f48e40ffbb7fa34dc5a8132581555e745ffa7bbe672eaf162ec6c",
+    "librarySha256": "d5a310073b06e94d3f031f14a298932f2b3ff0256fb4c0adf5d9026ea7fec177",
+    "library": "/Volumes/PSSD/code/go/openharmony-ability-go/build/integration/arm64-v8a/native/libentry.so",
+    "abilityCRevision": "18166e1e70daece3e958bce522c62d889703027e",
+    "abilityCDiffSha256": "b7b36c0c93e557096de09b4798bd34654bda251861720fc681a6d48e1abb4d6f"
+  },
+  "arkts": {
+    "command": [
+      "/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw",
+      "default@CompileArkTS",
+      "--mode",
+      "module",
+      "-p",
+      "product=default",
+      "-p",
+      "module=entry@default",
+      "-p",
+      "buildMode=debug",
+      "--no-daemon"
+    ],
+    "sourceSha256": "c942d16e7a944ed31626dd3f50e9c8068854c8c0e23c5713413b3c9b922e3dd5",
+    "exitCode": 0,
+    "scope": "ArkTS compile only; no HAP assembly, signing or installation",
+    "failedCommands": [
+      [
+        "/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw",
+        "CompileArkTS",
+        "--mode",
+        "module",
+        "-p",
+        "product=default",
+        "-p",
+        "module=entry@default",
+        "-p",
+        "buildMode=debug",
+        "--no-daemon"
+      ],
+      [
+        "/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw",
+        ":entry:default@CompileArkTS",
+        "--mode",
+        "module",
+        "-p",
+        "product=default",
+        "-p",
+        "module=entry@default",
+        "-p",
+        "buildMode=debug",
+        "--no-daemon"
+      ]
+    ],
+    "log": "arkts-compile-3.log",
+    "note": "First two commands failed before compilation due to task addressing; taskTree confirmed target-qualified module task."
+  },
+  "checks": [
+    {
+      "name": "cargo-check",
+      "command": [
+        "cargo",
+        "check",
+        "--workspace"
+      ],
+      "cwd": "/Volumes/PSSD/code/southorange/openharmony-ability",
+      "exitCode": 0
+    },
+    {
+      "name": "cargo-notification-test",
+      "command": [
+        "cargo",
+        "test",
+        "-p",
+        "openharmony-ability-plugin-notification",
+        "--lib"
+      ],
+      "cwd": "/Volumes/PSSD/code/southorange/openharmony-ability",
+      "exitCode": 101
+    },
+    {
+      "name": "cargo-statusbar-test",
+      "command": [
+        "cargo",
+        "test",
+        "-p",
+        "openharmony-ability-plugin-statusbar",
+        "--lib"
+      ],
+      "cwd": "/Volumes/PSSD/code/southorange/openharmony-ability",
+      "exitCode": 101
+    },
+    {
+      "name": "ability-lint",
+      "command": [
+        "pnpm",
+        "run",
+        "lint"
+      ],
+      "cwd": "/Volumes/PSSD/code/southorange/openharmony-ability",
+      "exitCode": 0
+    },
+    {
+      "name": "ability-prek",
+      "command": [
+        "pnpm",
+        "run",
+        "prek",
+        "--all-files"
+      ],
+      "cwd": "/Volumes/PSSD/code/southorange/openharmony-ability",
+      "exitCode": 1
+    },
+    {
+      "name": "c-generated",
+      "command": [
+        "python3",
+        "tools/generate-plugins.py",
+        "/Volumes/PSSD/code/go/openharmony-ability-go/build/notification-tray-20261116/inventory.json",
+        "--clang-format",
+        "/opt/homebrew/opt/llvm/bin/clang-format",
+        "--check"
+      ],
+      "cwd": "/Volumes/PSSD/code/go/openharmony-ability-c",
+      "exitCode": 0
+    },
+    {
+      "name": "c-plugins-asan",
+      "command": [
+        "bash",
+        "scripts/test-plugins.sh",
+        "--asan"
+      ],
+      "cwd": "/Volumes/PSSD/code/go/openharmony-ability-c",
+      "exitCode": 0
+    },
+    {
+      "name": "root-test",
+      "command": [
+        "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+        "test",
+        "-race",
+        "./..."
+      ],
+      "cwd": "/Volumes/PSSD/code/go/openharmony-ability-go",
+      "exitCode": 0
+    },
+    {
+      "name": "root-vet",
+      "command": [
+        "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+        "vet",
+        "./..."
+      ],
+      "cwd": "/Volumes/PSSD/code/go/openharmony-ability-go",
+      "exitCode": 0
+    },
+    {
+      "name": "adapters-mygo-test",
+      "command": [
+        "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+        "test",
+        "-race",
+        "-tags",
+        "mygo_custom_backend",
+        "./..."
+      ],
+      "cwd": "/Volumes/PSSD/code/go/openharmony-ability-go/adapters/mygo",
+      "exitCode": 0
+    },
+    {
+      "name": "adapters-mygo-vet",
+      "command": [
+        "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+        "vet",
+        "-tags",
+        "mygo_custom_backend",
+        "./..."
+      ],
+      "cwd": "/Volumes/PSSD/code/go/openharmony-ability-go/adapters/mygo",
+      "exitCode": 0
+    },
+    {
+      "name": "adapters-viva-test",
+      "command": [
+        "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+        "test",
+        "-race",
+        "-tags",
+        "viva_custom_backend",
+        "./..."
+      ],
+      "cwd": "/Volumes/PSSD/code/go/openharmony-ability-go/adapters/viva",
+      "exitCode": 0
+    },
+    {
+      "name": "adapters-viva-vet",
+      "command": [
+        "/Users/ranger/.gemini/antigravity-cli/brain/83d2dc3c-d3dc-4b78-9e07-60324bba0098/scratch/ohos-go/go/bin/go",
+        "vet",
+        "-tags",
+        "viva_custom_backend",
+        "./..."
+      ],
+      "cwd": "/Volumes/PSSD/code/go/openharmony-ability-go/adapters/viva",
+      "exitCode": 0
+    }
+  ],
+  "prekRetries": [
+    {
+      "name": "ability-prek-2",
+      "exitCode": 1
+    },
+    {
+      "name": "ability-prek-3",
+      "exitCode": 0
+    }
+  ],
+  "pluginHostTests": {
+    "command": [
+      "node",
+      "--test",
+      "scripts/platform-presentation.test.cjs"
+    ],
+    "typescript": "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript",
+    "passed": 17,
+    "failed": 0,
+    "log": "plugin-host-1.log",
+    "scope": "Actual ArkTS plugin execution with SDK doubles; not device UI validation"
+  },
+  "nativeLibrary": {
+    "path": "/Volumes/PSSD/code/go/openharmony-ability-go/build/notification-tray-20261116/libentry.so",
+    "sha256": "d5a310073b06e94d3f031f14a298932f2b3ff0256fb4c0adf5d9026ea7fec177"
+  },
+  "runtime": {
+    "newHAPBuilt": false,
+    "newDeviceRun": false,
+    "newEmulatorRun": false,
+    "selectedDevice": "2LQ0223A26006180",
+    "observedHDCTargets": [
+      "127.0.0.1:16110",
+      "127.0.0.1:16112",
+      "2LQ0223A26006180"
+    ],
+    "signingConfigs": [],
+    "previousInstallError": "9568320: no signature file"
+  },
+  "knownFailures": [
+    "Rust notification and statusbar host tests cannot link OHOS library deviceinfo_ndk.z on macOS; they did not execute. Cargo workspace check and three OHOS architecture Clippy checks passed.",
+    "Initial prek runs formatted existing local BuildProfile files. The next run passed; all 14 originals were restored byte for byte.",
+    "Initial ArkTS commands did not address the target task. hvigor taskTree identified default@CompileArkTS; its compile succeeded."
+  ],
+  "abilityUserMetadata": {
+    "native_ability/BuildProfile.ets": true,
+    "plugins/accessibility/BuildProfile.ets": true,
+    "plugins/app-control/BuildProfile.ets": true,
+    "plugins/autostart/BuildProfile.ets": true,
+    "plugins/deep-link/BuildProfile.ets": true,
+    "plugins/files/BuildProfile.ets": true,
+    "plugins/global-shortcut/BuildProfile.ets": true,
+    "plugins/menu/BuildProfile.ets": true,
+    "plugins/notification/BuildProfile.ets": true,
+    "plugins/statusbar/BuildProfile.ets": true,
+    "plugins/system-state/BuildProfile.ets": true,
+    "plugins/url/BuildProfile.ets": true,
+    "plugins/webview/BuildProfile.ets": true,
+    "plugins/window/BuildProfile.ets": true
+  },
+  "remaining": [
+    "Ability PR #128 is open; matched ArkTS implementation is required for the new social action.",
+    "System sender/contact/conversation identity remains separate from social category.",
+    "Named Web stores, full/selective SiteData, opaque WebView focus, ordinary-app high-contrast preference, advanced tray contracts and other documented SDK differences remain unresolved.",
+    "Signed representative runtime and all three HAP examples on selected device/emulator remain pending."
+  ],
+  "logSha256": {
+    "ability-commit.log": "dfd8641ab3645f80bc2c07b0e956ae5e29f6663cdab891258eb394cc33446038",
+    "ability-lint.log": "90c18c8aee38329b961a597ce63ef758da55765d9d6ff6e0a9ee12cf1c0396a7",
+    "ability-prek-2.log": "0e240cadb1b62001ad22515940eb7f4972ccbe745db5806cbe1754a07fcae797",
+    "ability-prek-3.log": "a9d394353828fc71cc82bdd5df6e5931d75dff998bc6486583a7ba620a8b2bdb",
+    "ability-prek.log": "d4775468a9b6bce7323f15887f4d17b09e110a7613d810c9ac7cf027be63f8e1",
+    "adapters-mygo-test.log": "24a10c83859d114825621a29f7bfdf023334d696d987e4a5651a13247c2a0b41",
+    "adapters-mygo-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "adapters-viva-test.log": "346c927f899177984a2bc4b42bed0e09cbedb3ffe1f951e1aef182ba4dbc38aa",
+    "adapters-viva-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "arkts-compile-1.log": "cf6a03be8c271da8d711a22d144a4261b28b0cbd7e8ad1ec5f7e7819affc8d74",
+    "arkts-compile-2.log": "54e235f961d3fa011bbfa35364c2035e69ea078dd1715c94c249422b226ab90f",
+    "arkts-compile-3.log": "c8319617f9301d4629b0a8b980f414cd9675a1868196ceb6b66a8894d9ef0df3",
+    "arkts-format.log": "63371befa98fcd34045fce1aa445798e8c68a5d0ce77f737b5d48263e3e2f351",
+    "c-commit.log": "6fae917bd062083ed9c03a0af6d6ee0139bc19fa80a48c9e5cf7e753a8db2a72",
+    "c-generated.log": "898f8f7cdadc900fc41bfa2d16cfe466f923711e906ef69d473d42245b24f99f",
+    "c-plugins-asan.log": "8018135af2da2598babbac11b60f8d2b6bd9056e0978f4a1ec9eb7a71171066a",
+    "cargo-check.log": "b999a84145eabe351cd7a0aef2a2a829360740c28a10ba94260a9d2a3daf3b9c",
+    "cargo-notification-test.log": "2ec93616f0acb9c1dae99916061ffc3f5c151ef61a0f0577731d523c1d42ca3b",
+    "cargo-statusbar-test.log": "17b0c7d5b98d918e151b9fdb868e8128168ff759fc1d3929aee9022bdfe9b47d",
+    "generate.log": "898f8f7cdadc900fc41bfa2d16cfe466f923711e906ef69d473d42245b24f99f",
+    "go-format.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "hvigor-help.log": "2cc39a03c32e25778bcf3863d969775896b3e6c0fff187dbc9ef768beb7948ec",
+    "hvigor-tasks-2.log": "53637f168a7506f5f145d945a450bb858af911b23b1f7e29b918723dda1e839e",
+    "hvigor-tasks.log": "b7131a4a45c9447362b72f19384b5bae6bf8b01312e95d8b48dbe52baa9cd1db",
+    "hvigor-tree.log": "3d8c223697d7537c80eca24ccd4a456df13801cc85a051ba48e6a242007b7169",
+    "inventory.log": "2f7d5b95a4ebe1943ecd9ad7e62056a8c432309622319fc630d3f97bc034ddfc",
+    "native-1.log": "59f2b2a0a814debde0f14b4840100efab8042e837f2ee55d2d8a8d0c566eeaab",
+    "plugin-host-1.log": "cb0a317347cb821c107a4ac49ea0cee2f8a8881117035d031a6fba8ba36efdce",
+    "root-test.log": "de5eb2a47d04cfc6b23b3c4a37693097ece3cca9d7e6435cb9e9e1034a96f4f1",
+    "root-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "rust-format.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

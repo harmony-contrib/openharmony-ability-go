@@ -258,3 +258,28 @@ arm64 integration 原生编译／链接通过，SHA-256：
 BuildProfile.ets 哈希全部保持不变，PR #128 未合并。项目签名配置仍为空，未重试未签名
 包安装，未启动 HAP 包矩阵；宿主替身和 ANGLE 不能证明鸿蒙 compositor、allocator 或
 设备 EGL 扩展行为。其他能力缺口仍按前文保留。
+
+
+## 追加补齐：社交通信通知与托盘支持检测（2026-11-16）
+
+验证见 [通知与托盘记录](validation-notification-tray-20261116.json)。
+
+- Ability 新增 `show-social`，复用具名 `ShowAvatarRequest`；头像可为空，设置
+  `SOCIAL_COMMUNICATION` 槽位，保留分组、静默标记、图片和响应动作。旧 show action
+  的分类行为不变。C facade 由 Rust AST 重新生成，120 秒交互期限保持一致。
+- MyGo 根据 `Sender != nil` 选择该 action，只有 ID、没有姓名／头像的发送者也会使用
+  社交通信分类。系统联系人和会话身份仍未提供，不能把分类当成 Sender ID 适配。
+- Ability 的托盘 add／add-items 在 API 26 支持查询可用时先检查当前设备状态。查询
+  不支持、失败或会话中途销毁时，不分配图标、不注册回调、不发起添加；旧系统没有
+  查询接口时保持原有调用路径。
+
+17 项实际插件宿主回归通过，覆盖旧 action、可空头像、分类与静默并存、发布失败资源
+释放、授权／支持查询期间会话结束及旧系统兼容。C 生成结果校验与插件 ASAN、Go 根模块
+及两个适配器 race／vet、Ability cargo check、三架构 Clippy、ArkTS lint／编译与 prek
+通过。Rust 宿主单测因 macOS 缺少 `deviceinfo_ndk.z` 未能链接，不能宣称单测运行通过。
+
+arm64 integration 原生库 SHA-256：
+`d5a310073b06e94d3f031f14a298932f2b3ff0256fb4c0adf5d9026ea7fec177`。
+Ability 改动追加到 PR #128，未合并；原有 14 个 BuildProfile.ets 全部保持原字节。
+真机仍在线，签名配置仍为空；本轮仅编译 ArkTS／原生库，没有新 HAP 打包或运行验收。
+其他能力边界继续保留，不能据本轮结果宣称全量对齐。

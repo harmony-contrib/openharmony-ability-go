@@ -34,6 +34,9 @@ type Prompt struct {
 	CancelIndex     int
 }
 type Notification struct {
+	// Social selects the system communication category, independent of avatar
+	// or display name. It does not establish a contact/conversation identity.
+	Social            bool
 	Tag, Title, Body  string
 	Silent            bool
 	Group, SenderName string

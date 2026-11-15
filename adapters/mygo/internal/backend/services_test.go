@@ -963,6 +963,40 @@ func (p *optionPlatform) PopupMenu(id int, v []services.MenuItem, x, y int, pos 
 	p.popupIDs = append(p.popupIDs, id)
 	return p.Platform.PopupMenu(id, v, x, y, pos)
 }
+func TestNotificationSenderSelectsSocialCategory(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		sender *backend.NotificationSender
+	}{
+		{"ordinary", nil},
+		{"sender-id-only", &backend.NotificationSender{ID: "sender"}},
+		{"sender-display", &backend.NotificationSender{Name: "Sender", Avatar: []byte{1, 2}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &optionPlatform{Platform: testsupport.New()}
+			a := &Adapter{session: host.New(p)}
+			calls := 0
+			a.ShowNotification(&backend.Notification{ID: "n", Title: "Title", Body: "Body", Group: "chat", Silent: true, Sender: tc.sender}, func(err error) {
+				calls++
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+			drain(t, a)
+			if calls != 1 || len(p.notifications) != 1 {
+				t.Fatal(calls, p.notifications)
+			}
+			got := p.notifications[0]
+			if got.Social != (tc.sender != nil) || !got.Silent || got.Group != "chat" {
+				t.Fatal(got)
+			}
+			if tc.sender != nil && (got.SenderName != tc.sender.Name || !bytes.Equal(got.SenderAvatar, tc.sender.Avatar)) {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
 func TestServiceOptionFallbacks(t *testing.T) {
 	p := &optionPlatform{Platform: testsupport.New()}
 	a := &Adapter{session: host.New(p)}

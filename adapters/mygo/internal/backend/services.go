@@ -413,7 +413,7 @@ func (a *Adapter) ShowNotification(n *backend.Notification, done func(error)) {
 			sender = n.Sender.Name
 			avatar = append([]byte(nil), n.Sender.Avatar...)
 		}
-		err := s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body, Silent: n.Silent, Group: n.Group, Image: append([]byte(nil), n.Image...), SenderName: sender, SenderAvatar: avatar})
+		err := s.ShowNotification(services.Notification{Tag: n.ID, Title: n.Title, Body: body, Silent: n.Silent, Group: n.Group, Image: append([]byte(nil), n.Image...), SenderName: sender, SenderAvatar: avatar, Social: n.Sender != nil})
 		done(err)
 		if err != nil {
 			return
