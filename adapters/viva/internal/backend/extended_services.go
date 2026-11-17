@@ -89,7 +89,13 @@ func (a *Adapter) capabilities() app.Capabilities {
 		c |= app.CapabilityPreventSleep
 	}
 	if _, ok := p.(services.System); ok {
-		c |= app.CapabilityOpenURL | app.CapabilityFileDialogs | app.CapabilityFileDialogsAsync | app.CapabilityDirectoryDialogs | app.CapabilityNotifications | app.CapabilityFullscreen | app.CapabilityWindowFrame | app.CapabilityWindowMinimize | app.CapabilityWindowMaximize
+		c |= app.CapabilityOpenURL | app.CapabilityFileDialogs | app.CapabilityFileDialogsAsync | app.CapabilityDirectoryDialogs | app.CapabilityNotifications | app.CapabilityFullscreen | app.CapabilityWindowFrame | app.CapabilityWindowMinimize | app.CapabilityWindowMaximize | app.CapabilityPageVisibility
+	}
+	if _, ok := p.(services.Drag); ok {
+		c |= app.CapabilityFileDrop
+	}
+	if _, ok := p.(services.NetworkProxy); ok {
+		c |= app.CapabilitySystemProxy
 	}
 	if _, ok := p.(services.MultiWindow); ok {
 		c |= app.CapabilityMultiWindow

@@ -62,7 +62,7 @@ func (a *Adapter) refreshDesktopFrame() {
 	a.frameMu.Unlock()
 }
 
-func (a *Adapter) placeDesktopContent(c app.BackendConfig) error {
+func (a *Adapter) placeDesktopBounds(origin *gfx.Point, width, height int, resize bool) error {
 	native := a.session.Platform().(services.DesktopWindows)
 	g, err := native.WindowGeometry(a.id)
 	if err != nil {
@@ -81,11 +81,22 @@ func (a *Adapter) placeDesktopContent(c app.BackendConfig) error {
 		content = g.ComponentBounds
 	}
 	inner, _ := space.RectOnDisplay(g.DisplayID, content)
-	r := services.Bounds{X: int(math.Round(float64(c.Origin.X))) - (inner.X - outer.X), Y: int(math.Round(float64(c.Origin.Y))) - (inner.Y - outer.Y),
-		Width: c.Width + outer.Width - inner.Width, Height: c.Height + outer.Height - inner.Height}
+	r := outer
+	if origin != nil {
+		r.X = int(math.Round(float64(origin.X))) - (inner.X - outer.X)
+		r.Y = int(math.Round(float64(origin.Y))) - (inner.Y - outer.Y)
+	}
+	if resize {
+		r.Width = width + outer.Width - inner.Width
+		r.Height = height + outer.Height - inner.Height
+	}
 	id, pixels, ok := space.Place(r, false)
 	if !ok {
 		return fmt.Errorf("viva: invalid window bounds")
 	}
 	return native.SetWindowBoundsOnDisplay(a.id, id, pixels)
+}
+
+func (a *Adapter) placeDesktopContent(c app.BackendConfig) error {
+	return a.placeDesktopBounds(&c.Origin, c.Width, c.Height, true)
 }

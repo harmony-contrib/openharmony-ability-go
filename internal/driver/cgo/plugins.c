@@ -161,15 +161,32 @@ static void window_move_requested(const OHAbility_WindowMoveRequested *request,
   (void)reply(&response, context);
 }
 extern void GoAbilityDisplaysChanged(void);
+extern void GoAbilitySystemStateChanged(char *);
+extern void GoAbilityMediaCommand(char *, int64_t);
 static void
 system_state_changed(const OHAbility_SystemStateChangedEvent *request,
                      OHAbility_SystemState_StateChangedReply reply,
                      void *context, void *userdata) {
   (void)userdata;
-  if (request && request->kind &&
-      (!strcmp(request->kind, "displays") ||
-       !strcmp(request->kind, "available-area")))
-    GoAbilityDisplaysChanged();
+  if (request && request->kind) {
+    if (!strcmp(request->kind, "displays") ||
+        !strcmp(request->kind, "available-area")) {
+      GoAbilityDisplaysChanged();
+    } else {
+      GoAbilitySystemStateChanged((char *)request->kind);
+    }
+  }
+  const bool accepted = true;
+  (void)reply(&accepted, context);
+}
+static void
+media_command(const OHAbility_MediaCommandEvent *request,
+              OHAbility_SystemState_MediaCommandReply reply,
+              void *context, void *userdata) {
+  (void)userdata;
+  if (request && request->command) {
+    GoAbilityMediaCommand((char *)request->command, request->position_ms);
+  }
   const bool accepted = true;
   (void)reply(&accepted, context);
 }
@@ -178,8 +195,9 @@ int og_plugins_register(void) {
   OHAbility_Window_Handlers window_handlers = {
       .on_close_requested = window_close_requested,
       .on_move_requested = window_move_requested};
-  OHAbility_SystemState_Handlers system_handlers = {.on_state_changed =
-                                                        system_state_changed};
+  OHAbility_SystemState_Handlers system_handlers = {
+      .on_state_changed = system_state_changed,
+      .on_media_command = media_command};
   if (!s)
     s = OHAbility_Window_RegisterPlugin(&window_handlers, NULL);
   if (!s)

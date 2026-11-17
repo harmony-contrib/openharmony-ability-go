@@ -196,7 +196,7 @@ func (p *Platform) WatchClipboard(notify func()) error {
 
 //export GoAbilityClipboardChanged
 func GoAbilityClipboardChanged() {
-	if s := current.Load(); s != nil {
+	if s := activeSession(); s != nil {
 		_ = s.Post(func() {
 			p, ok := s.Platform().(*Platform)
 			if !ok {

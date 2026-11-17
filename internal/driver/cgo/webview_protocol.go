@@ -168,7 +168,7 @@ func GoAbilityWebDuplex(binding, token C.uint64_t, url, method *C.char, headers 
 		name := textproto.CanonicalMIMEHeaderKey(C.GoString(h.name))
 		request.Header[name] = append(request.Header[name], C.GoString(h.value))
 	}
-	s := current.Load()
+	s := activeSession()
 	if s == nil {
 		return 0
 	}

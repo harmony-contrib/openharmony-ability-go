@@ -78,7 +78,10 @@ func mainlineProbe(s *host.Session) (err error) {
 	}
 	web := p.(services.WebView)
 	const id = "ability-go-mainline-probe"
-	if err = web.CreateWebView(services.WebViewSpec{ID: id, URL: "about:blank", Bounds: services.Bounds{Width: 160, Height: 90}}); err != nil {
+	loaded, timedOut := false, false
+	web.WatchWebView(id, services.WebViewCallbacks{PageEnd: func(string) { loaded = true }})
+	defer web.WatchWebView(id, services.WebViewCallbacks{})
+	if err = web.CreateWebView(services.WebViewSpec{ID: id, URL: "about:blank", Visible: true, JavaScriptEnabled: true, Bounds: services.Bounds{Width: 160, Height: 90}}); err != nil {
 		return fmt.Errorf("mainline web create: %w", err)
 	}
 	defer func() {
@@ -86,6 +89,39 @@ func mainlineProbe(s *host.Session) (err error) {
 			err = fmt.Errorf("mainline web remove: %w", remove)
 		}
 	}()
+	// Creation resolves when the controller attaches, before its initial
+	// navigation finishes. Wait for the real page event on the serial executor;
+	// focusing the old document cannot establish the new document's focus.
+	deadline := time.AfterFunc(10*time.Second, func() { s.Post(func() { timedOut = true }) })
+	defer deadline.Stop()
+	for !loaded && !timedOut {
+		if err = s.StepPosted(); err != nil {
+			return fmt.Errorf("mainline web page wait: %w", err)
+		}
+	}
+	if !loaded {
+		return fmt.Errorf("mainline web page did not finish loading")
+	}
+	webFocus, ok := p.(services.WebViewFocus)
+	if !ok {
+		return fmt.Errorf("mainline web focus interface missing")
+	}
+	surfaceFocus, ok := p.(services.SurfaceFocus)
+	if !ok {
+		return fmt.Errorf("mainline surface focus interface missing")
+	}
+	if err = webFocus.FocusWebView(id); err != nil {
+		return fmt.Errorf("mainline web focus: %w", err)
+	}
+	if focused, evalErr := waitWebFocusState(s, web, id, "true"); evalErr != nil || focused != "true" {
+		return fmt.Errorf("mainline web focus state: %q %v", focused, evalErr)
+	}
+	if err = surfaceFocus.FocusSurface(0); err != nil {
+		return fmt.Errorf("mainline surface focus: %w", err)
+	}
+	if focused, evalErr := waitWebFocusState(s, web, id, "false"); evalErr != nil || focused != "false" {
+		return fmt.Errorf("mainline surface focus state: %q %v", focused, evalErr)
+	}
 	frame := services.WebViewRect{X: 2, Y: 4, Width: 160, Height: 90}
 	viewport, err := services.ComposeWebView(frame, services.WebViewRect{X: 12, Y: 14, Width: 100, Height: 60}, []services.WebViewRect{{X: 30, Y: 20, Width: 20, Height: 20}})
 	if err != nil {
@@ -126,5 +162,47 @@ func mainlineProbe(s *host.Session) (err error) {
 			return fmt.Errorf("mainline cookie path boundary ignored")
 		}
 	}
+	controls, ok := p.(services.WebViewControls)
+	if !ok {
+		return fmt.Errorf("mainline web controls interface missing")
+	}
+	asyncVal, err := controls.WebViewEvaluateAsyncScript(id, "return await Promise.resolve('async-ok')")
+	if err != nil || asyncVal != "async-ok" {
+		return fmt.Errorf("mainline async eval: %q %v", asyncVal, err)
+	}
+	if err = controls.SetWebViewAudioMuted(id, true); err != nil {
+		return fmt.Errorf("mainline audio mute: %w", err)
+	}
+	if err = controls.SetWebViewAudioMuted(id, false); err != nil {
+		return fmt.Errorf("mainline audio unmute: %w", err)
+	}
+	state, err := controls.WebViewSerializeState(id)
+	if err != nil {
+		return fmt.Errorf("mainline serialize state: %w", err)
+	}
+	if len(state) > 0 {
+		if _, err = controls.WebViewRestoreState(id, state); err != nil {
+			return fmt.Errorf("mainline restore state: %w", err)
+		}
+	}
 	return nil
+}
+
+func waitWebFocusState(s *host.Session, web services.WebView, id string, want string) (string, error) {
+	deadline := time.Now().Add(time.Second)
+	var last string
+	var evalErr error
+	for {
+		last, evalErr = web.WebViewEvaluateScript(id, "document.hasFocus()")
+		if evalErr == nil && last == want {
+			return last, nil
+		}
+		if time.Now().After(deadline) {
+			return last, evalErr
+		}
+		if stepErr := s.StepPosted(); stepErr != nil {
+			return last, stepErr
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }

@@ -3,8 +3,11 @@ package viva
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
@@ -18,35 +21,188 @@ func vivaError(err error) error {
 	return err
 }
 
+func (a *Adapter) SupportsDragPreview() {}
+
+func (a *Adapter) SetQuitRequestHandler(handler func()) { a.quitRequest = handler }
+func (a *Adapter) SetReopenHandler(handler func())      { a.reopenHandler = handler }
+
+func classifyOpenTarget(target string) (isFile bool, value string) {
+	if strings.HasPrefix(target, "file://") {
+		if parsed, err := url.Parse(target); err == nil && parsed.Host == "" && parsed.Path != "" {
+			return true, parsed.Path
+		}
+		return true, target
+	}
+	if strings.HasPrefix(target, "/") {
+		return true, target
+	}
+	return false, target
+}
+
+func (a *Adapter) deliverDeepLinkTarget(target string) {
+	if target == "" {
+		return
+	}
+	isFile, value := classifyOpenTarget(target)
+	_ = a.session.Post(func() {
+		if a.closed {
+			return
+		}
+		if isFile {
+			if a.openFile != nil {
+				a.openFile(value)
+				return
+			}
+			if len(a.pendingOpenFiles) < 32 {
+				a.pendingOpenFiles = append(a.pendingOpenFiles, value)
+			}
+			return
+		}
+		if a.openURL != nil {
+			a.openURL(value)
+			return
+		}
+		if len(a.pendingOpenURLs) < 32 {
+			a.pendingOpenURLs = append(a.pendingOpenURLs, value)
+		}
+	})
+}
+
+func (a *Adapter) syncDeepLinkHandlers() {
+	native, ok := a.session.Platform().(services.DeepLink)
+	if !ok {
+		return
+	}
+	if a.openURL == nil && a.openFile == nil {
+		native.WatchOpenURL(nil)
+		return
+	}
+	if !a.initialURLRead {
+		if initial, err := native.InitialURL(); err != nil {
+			a.serviceError = err
+		} else {
+			a.initialURLRead = true
+			a.deliverDeepLinkTarget(initial)
+		}
+	}
+	if a.openFile != nil && len(a.pendingOpenFiles) > 0 {
+		queued := append([]string(nil), a.pendingOpenFiles...)
+		a.pendingOpenFiles = nil
+		_ = a.session.Post(func() {
+			if a.closed || a.openFile == nil {
+				return
+			}
+			for _, p := range queued {
+				a.openFile(p)
+			}
+		})
+	}
+	if a.openURL != nil && len(a.pendingOpenURLs) > 0 {
+		queued := append([]string(nil), a.pendingOpenURLs...)
+		a.pendingOpenURLs = nil
+		_ = a.session.Post(func() {
+			if a.closed || a.openURL == nil {
+				return
+			}
+			for _, u := range queued {
+				a.openURL(u)
+			}
+		})
+	}
+	native.WatchOpenURL(a.deliverDeepLinkTarget)
+}
+
 func (a *Adapter) SetOpenURLHandler(handler func(string)) {
 	// app installs this on the UI thread. Native watchers already execute there;
 	// post delivery so launch registration finishes before application callbacks.
 	a.openURL = handler
-	if native, ok := a.session.Platform().(services.DeepLink); ok {
-		if handler == nil {
-			native.WatchOpenURL(nil)
-			return
-		}
-		deliver := func(url string) {
-			if url != "" {
-				_ = a.session.Post(func() {
-					if !a.closed && a.openURL != nil {
-						a.openURL(url)
-					}
-				})
-			}
-		}
-		if !a.initialURLRead {
-			url, err := native.InitialURL()
-			if err != nil {
-				a.serviceError = err
-			} else {
-				a.initialURLRead = true
-				deliver(url)
-			}
-		}
-		native.WatchOpenURL(deliver)
+	a.syncDeepLinkHandlers()
+}
+
+func (a *Adapter) SetOpenFileHandler(handler func(string)) {
+	a.openFile = handler
+	a.syncDeepLinkHandlers()
+}
+
+func vivaMenuShortcut(key string, modifiers uint32) string {
+	if key == "" {
+		return ""
 	}
+	var parts []string
+	if modifiers&(1<<18) != 0 {
+		parts = append(parts, "Ctrl")
+	}
+	if modifiers&(1<<19) != 0 {
+		parts = append(parts, "Alt")
+	}
+	if modifiers&(1<<17) != 0 {
+		parts = append(parts, "Shift")
+	}
+	if modifiers&(1<<20) != 0 {
+		parts = append(parts, "Super")
+	}
+	parts = append(parts, strings.ToUpper(key))
+	return strings.Join(parts, "+")
+}
+
+func (a *Adapter) SetMenuBar(menus []app.BackendMenuBarMenu) error {
+	native, ok := a.session.Platform().(services.Menu)
+	if !ok {
+		return fmt.Errorf("%w: the application menu bar", app.ErrUnsupported)
+	}
+	if a.closed {
+		return host.ErrClosed
+	}
+	actions := map[string]func(){}
+	next := 0
+	var convert func([]app.BackendMenuBarItem, bool) []services.MenuItem
+	convert = func(items []app.BackendMenuBarItem, enabled bool) []services.MenuItem {
+		out := make([]services.MenuItem, 0, len(items))
+		for _, item := range items {
+			next++
+			id := "menubar-" + strconv.Itoa(next)
+			active := enabled && !item.Disabled && !item.Separator
+			if active && len(item.Items) == 0 && item.OnSelect != nil {
+				actions[id] = item.OnSelect
+			}
+			out = append(out, services.MenuItem{
+				ID:        id,
+				Title:     item.Title,
+				Enabled:   active,
+				Checked:   item.Checked,
+				Checkable: item.Checked,
+				Separator: item.Separator,
+				Shortcut:  vivaMenuShortcut(item.Key, item.Modifiers),
+				Children:  convert(item.Items, active),
+			})
+		}
+		return out
+	}
+	top := make([]services.MenuItem, 0, len(menus))
+	for _, menu := range menus {
+		next++
+		top = append(top, services.MenuItem{
+			ID:       "menubar-" + strconv.Itoa(next),
+			Title:    menu.Title,
+			Enabled:  true,
+			Children: convert(menu.Items, true),
+		})
+	}
+	a.menubarActions = actions
+	native.WatchMenu(func(id string) {
+		_ = a.session.Post(func() {
+			if a.closed {
+				return
+			}
+			if fn := a.menubarActions[id]; fn != nil {
+				fn()
+			}
+		})
+	}, nil)
+	if err := native.SetMenubarItems(max(0, a.id), top); err != nil {
+		return vivaError(err)
+	}
+	return vivaError(native.SetMenubarVisible(max(0, a.id), len(top) > 0))
 }
 
 func (a *Adapter) initialWindow(c app.BackendConfig) {
@@ -79,6 +235,15 @@ func (a *Adapter) initialWindow(c app.BackendConfig) {
 	case app.BackendWindowCustomTitlebar:
 		apply(services.WindowRequest{Action: services.WindowHeaderVisible, On: false})
 		apply(services.WindowRequest{Action: services.WindowTitlebarButtonsVisible, On: true})
+	case app.BackendWindowPanel:
+		apply(services.WindowRequest{Action: services.WindowDecorations, On: false})
+		apply(services.WindowRequest{Action: services.WindowTopmost, On: true})
+		apply(services.WindowRequest{Action: services.WindowFocusable, On: true})
+	case app.BackendWindowPreview:
+		apply(services.WindowRequest{Action: services.WindowDecorations, On: false})
+		apply(services.WindowRequest{Action: services.WindowTopmost, On: true})
+		apply(services.WindowRequest{Action: services.WindowFocusable, On: false})
+		apply(services.WindowRequest{Action: services.WindowTouchable, On: false})
 	}
 	if c.Icon.Size != 0 || len(c.Icon.RGBA) != 0 {
 		pixels := append([]byte(nil), c.Icon.RGBA...)
@@ -90,6 +255,7 @@ func (a *Adapter) initialWindow(c app.BackendConfig) {
 			}
 		})
 	}
+	a.syncBackdrop()
 }
 
 type statusItem struct {
@@ -153,7 +319,11 @@ func (a *Adapter) AddStatusItem(c app.BackendStatusItemConfig) (app.BackendStatu
 				a.serviceError = native.UpdateStatusItemMenu(id, s.menu())
 			}
 			if s.config.OnClick != nil {
-				s.config.OnClick(app.BackendStatusClick{Button: 1})
+				dismissed := !a.panelDismissedAt.IsZero() && time.Since(a.panelDismissedAt) < 300*time.Millisecond
+				if dismissed {
+					a.panelDismissedAt = time.Time{}
+				}
+				s.config.OnClick(app.BackendStatusClick{Button: 1, PanelDismissed: dismissed})
 			}
 		})
 	}, func(id, menuID string) {

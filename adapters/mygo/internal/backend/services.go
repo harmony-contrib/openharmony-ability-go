@@ -207,6 +207,28 @@ func (s shell) ShowItemInFolder(path string) {
 		s.a.serviceError = system.RevealFile(path)
 	}
 }
+func (s shell) TrashItem(path string) error {
+	fm, ok := s.a.session.Platform().(services.FileManager)
+	if !ok {
+		return backend.ErrUnsupported
+	}
+	_, err := fm.TrashItem(path)
+	return err
+}
+func (s shell) FileIcon(path string, size int) ([]byte, error) {
+	fm, ok := s.a.session.Platform().(services.FileManager)
+	if !ok {
+		return nil, backend.ErrUnsupported
+	}
+	return fm.FileIcon(path, "", size)
+}
+func (s shell) TypeIcon(ext string, size int) ([]byte, error) {
+	fm, ok := s.a.session.Platform().(services.FileManager)
+	if !ok {
+		return nil, backend.ErrUnsupported
+	}
+	return fm.FileIcon("", strings.TrimPrefix(ext, "."), size)
+}
 
 type screen struct{ a *Adapter }
 
@@ -317,6 +339,11 @@ func (c appController) Unhide() {
 func (c appController) IsHidden() bool { return c.a.mainWindow() != nil && !c.a.mainWindow().visible }
 func (c appController) IsActive() bool { return c.a.mainWindow() != nil && c.a.mainWindow().focused }
 func (c appController) PreferredLanguages() []string {
+	if sd, ok := c.a.session.Platform().(services.SystemDetails); ok {
+		if info, err := sd.LocaleRegion(); err == nil && info.Locale != "" {
+			return []string{info.Locale}
+		}
+	}
 	if e, ok := c.a.session.Platform().(services.Environment); ok {
 		v := e.Configuration().Language
 		if v != "" {
@@ -326,12 +353,65 @@ func (c appController) PreferredLanguages() []string {
 	return nil
 }
 func (c appController) Region() backend.Region {
+	if sd, ok := c.a.session.Platform().(services.SystemDetails); ok {
+		if info, err := sd.LocaleRegion(); err == nil {
+			first := info.FirstWeekday
+			if first < 0 || first > 6 {
+				first = -1
+			}
+			hc := info.HourCycle
+			if hc != 12 && hc != 24 {
+				hc = 0
+			}
+			return backend.Region{Locale: info.Locale, FirstWeekday: first, HourCycle: hc}
+		}
+	}
 	v := c.PreferredLanguages()
 	locale := ""
 	if len(v) > 0 {
 		locale = v[0]
 	}
 	return backend.Region{Locale: locale, FirstWeekday: -1}
+}
+func (c appController) SavedLocale() (string, bool) {
+	sd, ok := c.a.session.Platform().(services.SystemDetails)
+	if !ok {
+		return "", false
+	}
+	info, err := sd.LocaleRegion()
+	if err != nil {
+		return "", false
+	}
+	if info.PreferredLanguage != "" {
+		return info.PreferredLanguage, true
+	}
+	if c.a.savedLocale != "" {
+		return c.a.savedLocale, true
+	}
+	return "", true
+}
+func (c appController) SaveLocale(tag string) bool {
+	sd, ok := c.a.session.Platform().(services.SystemDetails)
+	if !ok {
+		return false
+	}
+	kept, err := sd.SetAppPreferredLanguage(tag)
+	if err != nil || !kept {
+		return false
+	}
+	c.a.savedLocale = tag
+	return true
+}
+func (c appController) Package() (backend.PackageInfo, bool) {
+	sd, ok := c.a.session.Platform().(services.SystemDetails)
+	if !ok {
+		return backend.PackageInfo{}, false
+	}
+	info, err := sd.PackageInfo()
+	if err != nil || (info.Identifier == "" && info.Name == "") {
+		return backend.PackageInfo{}, false
+	}
+	return backend.PackageInfo{Name: info.Name, Version: info.Version, Identifier: info.Identifier}, true
 }
 func (c appController) IsURLSchemeRegistered(scheme, _, _ string) bool {
 	s, e := c.a.system()
@@ -356,6 +436,46 @@ type power struct {
 }
 
 func (a *Adapter) Power() backend.Power { return power{Power: a.Base.Power(), a: a} }
+func (p power) Watch() {
+	p.a.powerWatched = true
+	p.a.watchSystemEvents()
+}
+func (p power) OnBattery() bool {
+	sd, ok := p.a.session.Platform().(services.SystemDetails)
+	if !ok {
+		return false
+	}
+	st, err := sd.PowerStatus()
+	if err != nil {
+		p.a.serviceError = err
+		return false
+	}
+	return st.OnBattery
+}
+func (p power) KeepRunning(reason string) func() {
+	sd, ok := p.a.session.Platform().(services.SystemDetails)
+	if !ok {
+		p.a.serviceError = backend.ErrUnsupported
+		return func() {}
+	}
+	id, err := sd.RequestSuspendDelay(reason)
+	if err != nil {
+		p.a.serviceError = err
+		return func() {}
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = p.a.session.Post(func() {
+				if !p.a.closed {
+					if err := sd.CancelSuspendDelay(id); err != nil {
+						p.a.serviceError = err
+					}
+				}
+			})
+		})
+	}
+}
 func (p power) KeepAwake(display bool, reason string) func() {
 	if !display {
 		native, ok := p.a.session.Platform().(services.SleepPrevention)
@@ -394,6 +514,139 @@ func (p power) KeepAwake(display bool, reason string) func() {
 			})
 		})
 	}
+}
+
+type network struct {
+	backend.Network
+	a *Adapter
+}
+
+func (a *Adapter) Network() backend.Network { return network{Network: a.Base.Network(), a: a} }
+func (n network) Watch() {
+	n.a.networkWatched = true
+	n.a.watchSystemEvents()
+}
+func (n network) Status() backend.NetworkStatus {
+	sd, ok := n.a.session.Platform().(services.SystemDetails)
+	if !ok {
+		return n.Network.Status()
+	}
+	st, err := sd.NetworkStatus()
+	if err != nil {
+		n.a.serviceError = err
+		return backend.NetworkStatus{}
+	}
+	return backend.NetworkStatus{Online: st.Online, Metered: st.Metered}
+}
+
+type nowPlaying struct {
+	backend.NowPlaying
+	a *Adapter
+}
+
+func (a *Adapter) NowPlaying() backend.NowPlaying {
+	return nowPlaying{NowPlaying: a.Base.NowPlaying(), a: a}
+}
+func (n nowPlaying) Set(info *backend.NowPlayingInfo) {
+	sd, ok := n.a.session.Platform().(services.SystemDetails)
+	if !ok {
+		return
+	}
+	n.a.watchSystemEvents()
+	if info == nil {
+		if err := sd.SetNowPlaying(services.NowPlayingSpec{Active: false}); err != nil {
+			n.a.serviceError = err
+		} else {
+			n.a.nowPlayingActive = false
+		}
+		return
+	}
+	spec := services.NowPlayingSpec{
+		Active:     true,
+		Title:      info.Title,
+		Artist:     info.Artist,
+		Album:      info.Album,
+		Artwork:    info.Artwork,
+		DurationMS: info.Duration.Milliseconds(),
+		PositionMS: info.Position.Milliseconds(),
+		Rate:       info.Rate,
+		State:      info.State,
+		Commands:   uint32(info.Commands),
+	}
+	if err := sd.SetNowPlaying(spec); err != nil {
+		n.a.serviceError = err
+	} else {
+		n.a.nowPlayingActive = true
+	}
+}
+
+func (a *Adapter) watchSystemEvents() {
+	if a.systemWatched || a.session == nil {
+		return
+	}
+	sd, ok := a.session.Platform().(services.SystemDetails)
+	if !ok {
+		return
+	}
+	a.systemWatched = true
+	sd.WatchSystemEvents(services.SystemEventCallbacks{
+		StateChanged: func(kind string) {
+			if a.closed || a.handler == nil {
+				return
+			}
+			switch kind {
+			case "locale":
+				a.handler.LocaleChanged()
+			case "network":
+				if a.networkWatched {
+					if st, err := sd.NetworkStatus(); err == nil {
+						a.handler.NetworkChanged(backend.NetworkStatus{Online: st.Online, Metered: st.Metered})
+					}
+				}
+			case "sleep":
+				if a.powerWatched {
+					a.handler.PowerEvent("suspend")
+				}
+			case "wake":
+				if a.powerWatched {
+					a.handler.PowerEvent("resume")
+				}
+			case "lock-screen":
+				if a.powerWatched {
+					a.handler.PowerEvent("lock-screen")
+				}
+			case "unlock-screen":
+				if a.powerWatched {
+					a.handler.PowerEvent("unlock-screen")
+				}
+			}
+		},
+		MediaCommand: func(cmd string, posMS int64) {
+			if a.closed || a.handler == nil || !a.nowPlayingActive {
+				return
+			}
+			var mc backend.MediaCommand
+			switch cmd {
+			case "play":
+				mc = backend.MediaPlay
+			case "pause":
+				mc = backend.MediaPause
+			case "toggle":
+				mc = backend.MediaTogglePlayPause
+			case "stop":
+				mc = backend.MediaStop
+			case "next":
+				mc = backend.MediaNext
+			case "previous":
+				mc = backend.MediaPrevious
+			case "seek":
+				mc = backend.MediaSeek
+			default:
+				return
+			}
+			a.handler.MediaCommand(mc, time.Duration(posMS)*time.Millisecond)
+		},
+	})
 }
 func (a *Adapter) NotificationsSupported() bool { _, e := a.system(); return e == nil }
 func (a *Adapter) ShowNotification(n *backend.Notification, done func(error)) {

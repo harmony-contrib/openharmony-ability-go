@@ -461,20 +461,35 @@ WEB_NOTIFY(web_end, OHAbility_WebviewPageEvent, OHAbility_Webview_PageEndReply,
            11, url)
 WEB_NOTIFY(web_title, OHAbility_WebviewTitleChangeEvent,
            OHAbility_Webview_TitleChangeReply, 12, title)
+extern int GoAbilityWebViewWillNavigate(char *, char *);
+extern int GoAbilityWebViewNewWindow(char *, char *, bool, bool);
+extern int GoAbilityWebViewDownloadStart(char *, char *, char *, char *, char *);
+extern int GoAbilityWebViewLoadError(char *, char *, int32_t, char *);
+extern int GoAbilityWebViewKeyEvent(char *, char *, char *, char *, int32_t,
+                                    bool, bool, bool, bool, bool);
+extern int GoAbilityWebViewDrop(char *, double, double, char **, size_t);
+extern int GoAbilityWebViewPermissionRequest(char *, char *, char *, char **,
+                                             size_t);
+extern int GoAbilityWebViewHTTPAuthRequest(char *, char *, char *, char *);
+extern int GoAbilityWebViewSSLError(char *, char *, char *, int32_t, char *,
+                                    bool, char *);
+extern void GoAbilityWebViewAsyncScript(uint64_t, int, bool, bool, char *,
+                                        char *, char *);
+
 static void web_navigation(const OHAbility_WebviewNavigationRequest *r,
                            OHAbility_Webview_NavigationRequestReply reply,
                            void *ctx, void *u) {
   (void)u;
-  (void)GoAbilityServiceEvent(13, (char *)r->id, (char *)r->url, NULL, 0);
-  OHAbility_WebviewNavigationResponse out = {0};
+  int intercept = GoAbilityWebViewWillNavigate((char *)r->id, (char *)r->url);
+  OHAbility_WebviewNavigationResponse out = {.intercept = intercept != 0};
   (void)reply(&out, ctx);
 }
 static void web_new_window(const OHAbility_WebviewNewWindowRequest *r,
                            OHAbility_Webview_NewWindowRequestReply reply,
                            void *ctx, void *u) {
   (void)u;
-  (void)GoAbilityServiceEvent(14, (char *)r->id, (char *)r->target_url, NULL,
-                              0);
+  (void)GoAbilityWebViewNewWindow((char *)r->id, (char *)r->target_url,
+                                  r->is_alert, r->is_user_trigger);
   OHAbility_WebviewNewWindowResponse out = {0};
   (void)reply(&out, ctx);
 }
@@ -482,8 +497,12 @@ static void web_download_start(const OHAbility_WebviewDownloadStartRequest *r,
                                OHAbility_Webview_DownloadStartReply reply,
                                void *ctx, void *u) {
   (void)u;
-  (void)GoAbilityServiceEvent(15, (char *)r->id, (char *)r->url, NULL, 0);
-  OHAbility_WebviewDownloadStartResponse out = {0};
+  int defer = GoAbilityWebViewDownloadStart(
+      (char *)r->id, (char *)r->url, r->has_temp_path ? (char *)r->temp_path : NULL,
+      r->has_suggested_name ? (char *)r->suggested_name : NULL,
+      r->has_download_id ? (char *)r->download_id : NULL);
+  OHAbility_WebviewDownloadStartResponse out = {
+      .allow = defer != 0, .has_defer_start = defer != 0, .defer_start = defer != 0};
   (void)reply(&out, ctx);
 }
 static void web_download_end(const OHAbility_WebviewDownloadEndEvent *r,
@@ -502,6 +521,94 @@ static void web_print(const OHAbility_WebviewPrintStateEvent *r,
   OHAbility_WebviewEventAcknowledgement out = {
       .accepted = GoAbilityServiceEvent(17, (char *)r->id, (char *)r->state,
                                         (char *)r->error, 0) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_load_error(const OHAbility_WebviewLoadErrorEvent *r,
+                           OHAbility_Webview_LoadErrorReply reply, void *ctx,
+                           void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityWebViewLoadError((char *)r->id, (char *)r->url,
+                                            r->code, (char *)r->description) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_key_event(const OHAbility_NativeWebviewKeyEvent *r,
+                          OHAbility_Webview_NativeKeyEventReply reply,
+                          void *ctx, void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityWebViewKeyEvent((char *)r->id, (char *)r->kind,
+                                           (char *)r->key, (char *)r->code,
+                                           r->key_code, r->shift, r->ctrl,
+                                           r->alt, r->meta, r->repeat) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_drag_drop(const OHAbility_WebviewDropEvent *r,
+                          OHAbility_Webview_DragDropReply reply, void *ctx,
+                          void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityWebViewDrop((char *)r->id, r->x, r->y,
+                                       (char **)r->paths.data,
+                                       r->paths.length) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_audio_state(const OHAbility_WebviewAudioStateEvent *r,
+                            OHAbility_Webview_AudioStateChangedReply reply,
+                            void *ctx, void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted =
+          GoAbilityServiceEvent(18, (char *)r->id, NULL, NULL, r->playing) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_window_exit(const OHAbility_WebviewControllerEvent *r,
+                            OHAbility_Webview_WindowExitReply reply, void *ctx,
+                            void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityServiceEvent(19, (char *)r->id, NULL, NULL, 0) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_render_exited(const OHAbility_WebviewRenderExitedEvent *r,
+                              OHAbility_Webview_RenderExitedReply reply,
+                              void *ctx, void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityServiceEvent(20, (char *)r->id, (char *)r->reason,
+                                        NULL, r->reason_code) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_permission(const OHAbility_WebviewPermissionRequestEvent *r,
+                           OHAbility_Webview_PermissionRequestReply reply,
+                           void *ctx, void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityWebViewPermissionRequest(
+                      (char *)r->id, (char *)r->request_id, (char *)r->origin,
+                      (char **)r->resources.data, r->resources.length) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_http_auth(const OHAbility_WebviewHttpAuthRequestEvent *r,
+                          OHAbility_Webview_HttpAuthRequestReply reply,
+                          void *ctx, void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityWebViewHTTPAuthRequest(
+                      (char *)r->id, (char *)r->request_id, (char *)r->host,
+                      (char *)r->realm) != 0};
+  (void)reply(&out, ctx);
+}
+static void web_ssl_error(const OHAbility_WebviewSslErrorEvent *r,
+                          OHAbility_Webview_SslErrorReply reply, void *ctx,
+                          void *u) {
+  (void)u;
+  OHAbility_WebviewEventAcknowledgement out = {
+      .accepted = GoAbilityWebViewSSLError(
+                      (char *)r->id, (char *)r->request_id, (char *)r->url,
+                      r->error_code, (char *)r->error_name, r->is_main_frame,
+                      r->has_cert_der_base64 ? (char *)r->cert_der_base64
+                                             : NULL) != 0};
   (void)reply(&out, ctx);
 }
 static void accessibility_subscriptions(
@@ -535,15 +642,25 @@ int og_services_register(void) {
                                .on_menu_open = menu_open};
   OHAbility_Statusbar_Handlers s = {.on_icon_click = status_icon,
                                     .on_menu_click = status_menu};
-  OHAbility_Webview_Handlers w = {.on_pointer_down = web_pointer,
-                                  .on_page_begin = web_begin,
-                                  .on_page_end = web_end,
-                                  .on_title_change = web_title,
-                                  .on_navigation_request = web_navigation,
-                                  .on_new_window_request = web_new_window,
-                                  .on_download_start = web_download_start,
-                                  .on_download_end = web_download_end,
-                                  .on_print_state = web_print};
+  OHAbility_Webview_Handlers w = {
+      .on_native_key_event = web_key_event,
+      .on_drag_drop = web_drag_drop,
+      .on_pointer_down = web_pointer,
+      .on_page_begin = web_begin,
+      .on_page_end = web_end,
+      .on_load_error = web_load_error,
+      .on_title_change = web_title,
+      .on_navigation_request = web_navigation,
+      .on_new_window_request = web_new_window,
+      .on_download_start = web_download_start,
+      .on_download_end = web_download_end,
+      .on_print_state = web_print,
+      .on_audio_state_changed = web_audio_state,
+      .on_window_exit = web_window_exit,
+      .on_render_exited = web_render_exited,
+      .on_permission_request = web_permission,
+      .on_http_auth_request = web_http_auth,
+      .on_ssl_error = web_ssl_error};
   int rc = OHAbility_Accessibility_RegisterPlugin(&a, NULL);
   if (!rc)
     rc = OHAbility_Autostart_RegisterPlugin(NULL, NULL);
@@ -790,5 +907,103 @@ int og_Webview_DefaultClearWebStorage(uint64_t token) {
 int og_Webview_DefaultClearHttpAuth(uint64_t token) {
   OHAbility_WebviewDefaultStoreRequest r = {0};
   return OHAbility_Webview_DefaultClearHttpAuth(
+      &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+
+static void evaluate_async_done(int status,
+                                const OHAbility_WebviewAsyncScriptResponse *r,
+                                const char *error, void *u) {
+  GoAbilityWebViewAsyncScript(
+      (uintptr_t)u, status, r && r->ok, r && r->is_syntax_error,
+      r && r->has_value ? (char *)r->value : NULL,
+      r && r->has_error ? (char *)r->error : NULL, (char *)error);
+}
+int og_Webview_EvaluateAsyncScript(uint64_t token,
+                                   const OHAbility_WebviewScriptRequest *r) {
+  return OHAbility_Webview_EvaluateAsyncScript(r, NULL, evaluate_async_done,
+                                               (void *)(uintptr_t)token);
+}
+int og_Webview_ReloadIgnoreCache(uint64_t token,
+                                 const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_ReloadIgnoreCache(r, NULL, og_Webview_StopLoading_done,
+                                             (void *)(uintptr_t)token);
+}
+static void serialize_state_done(int status,
+                                 const OHAbility_WebviewStateResponse *r,
+                                 const char *error, void *u) {
+  GoAbilityPluginResult((uintptr_t)u, status, r && r->has_state_base64,
+                        r && r->has_state_base64 ? (char *)r->state_base64
+                                                 : NULL,
+                        (char *)error);
+}
+int og_Webview_SerializeState(uint64_t token,
+                              const OHAbility_WebviewControllerRequest *r) {
+  return OHAbility_Webview_SerializeState(r, NULL, serialize_state_done,
+                                          (void *)(uintptr_t)token);
+}
+static void restore_state_done(int status,
+                               const OHAbility_WebviewBooleanResponse *r,
+                               const char *error, void *u) {
+  GoAbilityPluginResult((uintptr_t)u, status, r && r->value, NULL,
+                        (char *)error);
+}
+int og_Webview_RestoreState(uint64_t token,
+                            const OHAbility_WebviewRestoreStateRequest *r) {
+  return OHAbility_Webview_RestoreState(r, NULL, restore_state_done,
+                                        (void *)(uintptr_t)token);
+}
+int og_Webview_SetAudioMuted(uint64_t token,
+                             const OHAbility_WebviewAudioMutedRequest *r) {
+  return OHAbility_Webview_SetAudioMuted(r, NULL, og_Webview_StopLoading_done,
+                                         (void *)(uintptr_t)token);
+}
+int og_Webview_UpdateDocumentOptions(
+    uint64_t token, const OHAbility_WebviewDocumentOptionsRequest *r) {
+  return OHAbility_Webview_UpdateDocumentOptions(
+      r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+int og_Webview_ResolveDownload(
+    uint64_t token, const OHAbility_WebviewResolveDownloadRequest *r) {
+  return OHAbility_Webview_ResolveDownload(r, NULL, og_Webview_StopLoading_done,
+                                           (void *)(uintptr_t)token);
+}
+int og_Webview_ResolvePermissionRequest(
+    uint64_t token, const OHAbility_WebviewResolvePermissionRequest *r) {
+  return OHAbility_Webview_ResolvePermissionRequest(
+      r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+int og_Webview_ResolveHttpAuth(
+    uint64_t token, const OHAbility_WebviewResolveHttpAuthRequest *r) {
+  return OHAbility_Webview_ResolveHttpAuth(r, NULL, og_Webview_StopLoading_done,
+                                           (void *)(uintptr_t)token);
+}
+int og_Webview_ResolveSslError(
+    uint64_t token, const OHAbility_WebviewResolveSslErrorRequest *r) {
+  return OHAbility_Webview_ResolveSslError(r, NULL, og_Webview_StopLoading_done,
+                                           (void *)(uintptr_t)token);
+}
+int og_Webview_EphemeralCookies(uint64_t token) {
+  OHAbility_WebviewDefaultStoreRequest r = {.has_incognito = true,
+                                            .incognito = true};
+  return OHAbility_Webview_DefaultCookies(&r, NULL, cookies_details_done,
+                                          (void *)(uintptr_t)token);
+}
+int og_Webview_EphemeralClearCookies(uint64_t token) {
+  OHAbility_WebviewDefaultStoreRequest r = {.has_incognito = true,
+                                            .incognito = true};
+  return OHAbility_Webview_DefaultClearCookies(
+      &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+int og_Webview_EphemeralClearWebStorage(uint64_t token) {
+  OHAbility_WebviewDefaultStoreRequest r = {.has_incognito = true,
+                                            .incognito = true};
+  return OHAbility_Webview_DefaultClearWebStorage(
+      &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+int og_Webview_EphemeralSetCookie(uint64_t token, const char *url,
+                                  const char *value) {
+  OHAbility_WebviewDefaultSetCookieRequest r = {
+      .url = url, .value = value, .has_incognito = true, .incognito = true};
+  return OHAbility_Webview_DefaultSetCookie(
       &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
 }

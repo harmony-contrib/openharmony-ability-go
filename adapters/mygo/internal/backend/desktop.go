@@ -218,3 +218,81 @@ func (w *window) initialDisplayPlacement() (int64, services.Bounds, bool, error)
 	}
 	return id, pixels, true, nil
 }
+
+func (w *window) PlaceFlyout(f backend.Flyout, size backend.Size) {
+	if w.closed || w.flyout == nil {
+		return
+	}
+	displays := w.a.Screen().Displays()
+	if len(displays) == 0 {
+		return
+	}
+	var anchor backend.Rect
+	hasAnchor := false
+	if w.opts.Parent != nil {
+		parentContent := w.opts.Parent.ContentBounds()
+		anchor = backend.Rect{
+			X:      parentContent.X + f.Anchor.X,
+			Y:      parentContent.Y + f.Anchor.Y,
+			Width:  f.Anchor.Width,
+			Height: f.Anchor.Height,
+		}
+		hasAnchor = f.Anchor.Width > 0 || f.Anchor.Height > 0
+	} else if f.Tray != nil {
+		if tb := f.Tray.Bounds(); tb.Width > 0 || tb.Height > 0 {
+			anchor = tb
+			hasAnchor = true
+		}
+	}
+	work := primaryDisplayWorkArea(displays)
+	if hasAnchor {
+		work = displayWorkAreaFor(anchor, displays)
+		placed, _, _ := f.Place(anchor, size, work)
+		w.SetBounds(placed)
+		return
+	}
+	w.SetBounds(centerRectInWork(size, work))
+}
+
+func primaryDisplayWorkArea(displays []backend.Display) backend.Rect {
+	for _, d := range displays {
+		if d.Primary {
+			return d.WorkArea
+		}
+	}
+	return displays[0].WorkArea
+}
+
+func displayWorkAreaFor(r backend.Rect, displays []backend.Display) backend.Rect {
+	best, bestArea := -1, 0
+	for i, d := range displays {
+		ow := min(d.WorkArea.X+d.WorkArea.Width, r.X+r.Width) - max(d.WorkArea.X, r.X)
+		oh := min(d.WorkArea.Y+d.WorkArea.Height, r.Y+r.Height) - max(d.WorkArea.Y, r.Y)
+		if ow > 0 && oh > 0 && ow*oh > bestArea {
+			best, bestArea = i, ow*oh
+		}
+	}
+	if best >= 0 {
+		return displays[best].WorkArea
+	}
+	return primaryDisplayWorkArea(displays)
+}
+
+func centerRectInWork(size backend.Size, work backend.Rect) backend.Rect {
+	width := min(max(1, size.Width), max(1, work.Width))
+	height := min(max(1, size.Height), max(1, work.Height))
+	return backend.Rect{
+		X:      work.X + (work.Width-width)/2,
+		Y:      work.Y + (work.Height-height)/2,
+		Width:  width,
+		Height: height,
+	}
+}
+
+func (a *Adapter) WindowButtons() (start, end []string) {
+	return nil, []string{"minimize", "maximize", "close"}
+}
+
+var _ backend.WindowButtonsBackend = (*Adapter)(nil)
+var _ backend.MaterialSurface = (*window)(nil)
+var _ backend.InputRegionWindow = (*window)(nil)

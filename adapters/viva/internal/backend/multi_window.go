@@ -2,6 +2,7 @@ package viva
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
@@ -64,24 +65,85 @@ func (a *Adapter) openSubWindow(config app.BackendConfig) (app.BackendWindow, er
 	return value, err
 }
 
+func (a *Adapter) panelWorkArea(c app.BackendConfig, fallbackScale float64) (x, y, width, height float32) {
+	if system, ok := a.session.Platform().(services.System); ok {
+		if displays, err := system.Displays(); err == nil && len(displays) > 0 {
+			chosen := displays[0]
+			for _, d := range displays {
+				if d.Primary {
+					chosen = d
+					break
+				}
+			}
+			scale := chosen.Scale
+			if scale <= 0 {
+				scale = fallbackScale
+			}
+			if scale <= 0 {
+				scale = 1
+			}
+			area := chosen.WorkArea
+			if area.Width <= 0 || area.Height <= 0 {
+				area = services.Bounds{X: chosen.X, Y: chosen.Y, Width: chosen.Width, Height: chosen.Height}
+			}
+			if area.Width > 0 && area.Height > 0 {
+				return float32(float64(area.X) / scale), float32(float64(area.Y) / scale),
+					float32(float64(area.Width) / scale), float32(float64(area.Height) / scale)
+			}
+		}
+	}
+	return 0, 0, float32(max(c.Width+2*app.BackendPanelMargin, 1280)), float32(max(c.Height+2*app.BackendPanelMargin, 800))
+}
+
+func (a *Adapter) placePanel(c app.BackendConfig, scale float64) (x, y float32) {
+	areaX, areaY, areaW, areaH := a.panelWorkArea(c, scale)
+	w, h := float32(c.Width), float32(c.Height)
+	if !c.HasAnchor {
+		x = areaX + (areaW-w)/2
+		y = areaY + (areaH-h)/2
+	} else {
+		centerX := c.Anchor.X + c.Anchor.Width/2
+		centerY := c.Anchor.Y + c.Anchor.Height/2
+		x = centerX - w/2
+		if centerY > areaY+areaH/2 {
+			y = c.Anchor.Y - app.BackendPanelGap - h
+		} else {
+			y = c.Anchor.Y + c.Anchor.Height + app.BackendPanelGap
+		}
+	}
+	x = min(x, areaX+areaW-w-app.BackendPanelMargin)
+	x = max(x, areaX+app.BackendPanelMargin)
+	y = min(y, areaY+areaH-h-app.BackendPanelMargin)
+	y = max(y, areaY)
+	return x, y
+}
+
 func (a *Adapter) ensureSubWindow() error {
 	if a.closed || a.id >= 0 || !a.session.Surface().Valid() {
 		return nil
 	}
 	mw := a.session.Platform().(services.MultiWindow)
 	c, scale := a.config, a.session.Surface().Scale
+	decorations := c.WindowMode == app.BackendWindowTitled || c.WindowMode == app.BackendWindowCustomTitlebar
+	transparent := c.WindowMode == app.BackendWindowPanel || c.WindowMode == app.BackendWindowPreview
+	focus := a.visible && c.WindowMode != app.BackendWindowPreview
 	cfg := services.SubWindowConfig{Name: c.Title, Width: float64(c.Width) * scale,
-		Height: float64(c.Height) * scale, Decorations: c.WindowMode != app.BackendWindowFrameless,
-		Show: a.visible, Focus: a.visible, Independent: true}
+		Height: float64(c.Height) * scale, Decorations: decorations, Transparent: transparent,
+		Show: a.visible, Focus: focus, Independent: true}
+	originX, originY := int(math.Round(float64(c.Origin.X))), int(math.Round(float64(c.Origin.Y)))
 	if c.HasOrigin {
 		cfg.X, cfg.Y = float64(c.Origin.X)*scale, float64(c.Origin.Y)*scale
+	} else if c.WindowMode == app.BackendWindowPanel {
+		px, py := a.placePanel(*c, scale)
+		originX, originY = int(math.Round(float64(px))), int(math.Round(float64(py)))
+		cfg.X, cfg.Y = float64(px)*scale, float64(py)*scale
 	}
 	if _, ok := a.session.Platform().(services.DesktopWindows); ok {
 		space, err := a.desktopSpace()
 		if err != nil {
 			return err
 		}
-		id, pixels, ok := space.Place(services.Bounds{X: int(c.Origin.X), Y: int(c.Origin.Y), Width: c.Width, Height: c.Height}, false)
+		id, pixels, ok := space.Place(services.Bounds{X: originX, Y: originY, Width: c.Width, Height: c.Height}, false)
 		if !ok {
 			return fmt.Errorf("viva: invalid initial window bounds")
 		}

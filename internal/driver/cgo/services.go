@@ -34,9 +34,12 @@ type serviceState struct {
 	onShortcut              func(string)
 	statusID                string
 	shortcuts               map[string]uint32
+	webMu                   sync.RWMutex
 	webviews                map[string]float64
 	webCallbacks            map[string]services.WebViewCallbacks
 	protocols               map[string]services.WebViewProtocolHandler
+	sysMu                   sync.RWMutex
+	sysCallbacks            services.SystemEventCallbacks
 }
 
 var initialLink struct {
@@ -168,7 +171,7 @@ func GoAbilityOpenURL(uri *C.char) {
 	defer runtime.UnlockOSThread()
 	// Called on the application executor; copy even if the watcher posts work.
 	value := C.GoString(uri)
-	if s := current.Load(); s != nil {
+	if s := activeSession(); s != nil {
 		p := s.Platform().(*Platform)
 		if value != "" {
 			p.deliverURL(value, true)
@@ -183,7 +186,9 @@ func (p *Platform) WatchStatusItems(icon func(string), menu func(string, string)
 }
 func (p *Platform) WatchShortcuts(fn func(string)) { p.onShortcut = fn }
 func (p *Platform) WatchWebView(id string, callbacks services.WebViewCallbacks) {
+	p.webMu.Lock()
 	p.webCallbacks[id] = callbacks
+	p.webMu.Unlock()
 }
 
 //export GoAbilityPluginNumber
@@ -199,7 +204,7 @@ func GoAbilityServiceEvent(kind C.int, a, b, c *C.char, value C.int) C.int {
 	if motion {
 		observedReduceMotion.Store(n != 0)
 	}
-	s := current.Load()
+	s := activeSession()
 	if s == nil {
 		if motion {
 			return 1
@@ -246,7 +251,9 @@ func GoAbilityServiceEvent(kind C.int, a, b, c *C.char, value C.int) C.int {
 				}
 			}
 		default:
+			p.webMu.RLock()
 			cb := p.webCallbacks[x]
+			p.webMu.RUnlock()
 			switch int(kind) {
 			case 10:
 				if cb.PageBegin != nil {
@@ -279,6 +286,18 @@ func GoAbilityServiceEvent(kind C.int, a, b, c *C.char, value C.int) C.int {
 			case 17:
 				if cb.PrintState != nil {
 					cb.PrintState(y, z)
+				}
+			case 18:
+				if cb.AudioState != nil {
+					cb.AudioState(n != 0)
+				}
+			case 19:
+				if cb.WindowExit != nil {
+					cb.WindowExit()
+				}
+			case 20:
+				if cb.RenderExited != nil {
+					cb.RenderExited(y, n)
 				}
 			}
 		}

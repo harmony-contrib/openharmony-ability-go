@@ -18,11 +18,11 @@ func TestWebViewPointerPlacementAndLifetime(t *testing.T) {
 	w := &window{a: a, handler: h}
 	a.windows = []*window{w}
 	// A child without its own page handler must still report to the parent surface.
-	first, err := w.createWebView(&backend.WindowOptions{}, nil)
+	first, err := w.createWebView(&backend.WindowOptions{}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := w.createWebView(&backend.WindowOptions{}, nil)
+	second, err := w.createWebView(&backend.WindowOptions{}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestWebViewPointerEnableFailureRemovesView(t *testing.T) {
 	a := &Adapter{session: host.New(p)}
 	w := &window{a: a}
 	a.windows = []*window{w}
-	if _, err := w.createWebView(&backend.WindowOptions{}, nil); !errors.Is(err, sentinel) {
+	if _, err := w.createWebView(&backend.WindowOptions{}, nil, true); !errors.Is(err, sentinel) {
 		t.Fatal(err)
 	}
 	if len(p.Web) != 0 || len(w.webViews) != 0 {

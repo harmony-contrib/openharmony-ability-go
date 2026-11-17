@@ -151,3 +151,41 @@ func (w *window) PrintToPDF(o backend.PDFOptions, done func([]byte, error)) {
 		done(nil, backend.ErrUnsupported)
 	}
 }
+func (w *window) SetUserScripts(scripts []backend.UserScript) {
+	if w.page != nil {
+		w.page.SetUserScripts(scripts)
+	} else {
+		w.a.serviceError = backend.ErrUnsupported
+	}
+}
+func (w *window) IsAudible() bool {
+	return w.page != nil && w.page.IsAudible()
+}
+func (w *window) SetAudioMuted(muted bool) {
+	if w.page != nil {
+		w.page.SetAudioMuted(muted)
+	} else {
+		w.a.serviceError = backend.ErrUnsupported
+	}
+}
+func (w *window) IsAudioMuted() bool {
+	return w.page != nil && w.page.IsAudioMuted()
+}
+func (w *window) SessionState() []byte {
+	if w.page != nil {
+		return w.page.SessionState()
+	}
+	return nil
+}
+func (w *window) RestoreSessionState(state []byte) bool {
+	if w.page != nil {
+		return w.page.RestoreSessionState(state)
+	}
+	return false
+}
+func (w *window) DroppedFiles() []string {
+	if w.page != nil {
+		return w.page.DroppedFiles()
+	}
+	return nil
+}

@@ -39,11 +39,13 @@ var pluginCalls = struct {
 	pending map[uint64]chan pluginResult
 }{pending: map[uint64]chan pluginResult{}}
 
+var inPluginCall atomic.Int32
+
 func pluginError(status int, message string) error {
 	if status == 0 {
 		return nil
 	}
-	if status == int(C.OH_ABILITY_ERROR_NOT_FOUND) {
+	if status == int(C.OH_ABILITY_ERROR_NOT_FOUND) || status == int(C.OH_ABILITY_ERROR_UNSUPPORTED) {
 		return fmt.Errorf("%w: %s", host.ErrUnsupported, message)
 	}
 	return fmt.Errorf("ability plugin: status=%d %s", status, message)
@@ -58,6 +60,8 @@ func finishPlugin(token uint64, r pluginResult) {
 	}
 }
 func invokePlugin(start func(C.uint64_t) C.int) (pluginResult, error) {
+	inPluginCall.Add(1)
+	defer inPluginCall.Add(-1)
 	token := pluginCalls.next.Add(1)
 	done := make(chan pluginResult, 1)
 	pluginCalls.Lock()
@@ -120,11 +124,11 @@ func GoAbilityPluginDisplays(token C.uint64_t, status C.int, displays *C.OHAbili
 
 //export GoAbilityDisplaysChanged
 func GoAbilityDisplaysChanged() {
-	if s := current.Load(); s != nil {
+	if s := activeSession(); s != nil {
 		// Native plugin callbacks run on the ArkTS thread. No framework callback
 		// or synchronous native query may run until this callback has returned.
 		_ = s.Post(func() {
-			if current.Load() == s {
+			if current.Load() == s || activating.Load() == s {
 				report(s.Dispatch(host.Event{Kind: host.DisplaysChanged}))
 			}
 		})
@@ -516,7 +520,7 @@ func (p *Platform) SubWindowSurface(windowID int) (host.Surface, bool) {
 		return host.Surface{}, false
 	}
 	surface := host.Surface{WindowID: windowID, Generation: 1, Width: int(width), Height: int(height), OriginX: float64(x), OriginY: float64(y), Scale: float64(scale)}
-	if s := current.Load(); s != nil && s.Platform() == p {
+	if s := activeSession(); s != nil && s.Platform() == p {
 		if known := s.SurfaceFor(windowID); known.Generation > 0 {
 			surface.Generation = known.Generation
 		}

@@ -89,6 +89,8 @@ type WebViewSpec struct {
 	Bounds                                           Bounds
 	URL, HTML, UserAgent, BackgroundColor            string
 	Visible, JavaScriptEnabled, DevTools, DOMStorage bool
+	Incognito                                        bool
+	Embedded                                         bool
 }
 
 // WebViewCookie contains the attributes exposed by the native cookie store.
@@ -112,15 +114,51 @@ type WebViewPointerInput interface {
 	SetWebViewPointerEvents(id string, enabled bool) error
 }
 
+// SurfaceFocus returns keyboard focus to a window's mounted native surface.
+// Success means that the UI-thread focus operation has completed. It does not
+// raise the window, create a mount, or synthesize a keyboard event.
+type SurfaceFocus interface {
+	FocusSurface(windowID int) error
+}
+
+type WebViewKeyEvent struct {
+	Kind                   string
+	Key, Code              string
+	KeyCode                int32
+	Shift, Ctrl, Alt, Meta bool
+	Repeat                 bool
+}
+
+type WebViewSSLError struct {
+	RequestID   string
+	URL         string
+	ErrorName   string
+	ErrorCode   int32
+	IsMainFrame bool
+	CertDER     []byte
+}
+
 // Callbacks are notifications on the session executor. Navigation is allowed;
 // native new-window and download decisions retain their conservative defaults.
 type WebViewCallbacks struct {
 	PointerDown                          func(WebViewPointer)
 	PageBegin, PageEnd                   func(url string)
 	TitleChange                          func(title string)
+	LoadError                            func(url string, code int, description string)
+	KeyEvent                             func(WebViewKeyEvent)
+	Drop                                 func(x, y float64, paths []string)
 	Navigation, NewWindow, DownloadStart func(url string)
+	WillNavigate                         func(url string) bool
+	NewWindowFull                        func(targetURL string, isAlert, isUserTrigger bool)
+	DownloadStartFull                    func(url, tempPath, suggestedName, downloadID string) bool
 	DownloadEnd                          func(url, path string, success bool)
 	PrintState                           func(state, message string)
+	AudioState                           func(playing bool)
+	WindowExit                           func()
+	RenderExited                         func(reason string, code int)
+	PermissionRequest                    func(requestID, origin string, resources []string)
+	HTTPAuthRequest                      func(requestID, host, realm string)
+	SSLError                             func(WebViewSSLError)
 }
 
 // Requests own their copied headers. Upload is a pull reader, valid until the
@@ -264,4 +302,22 @@ type DefaultWebData interface {
 	ClearDefaultResourceCache() error
 	ClearDefaultWebStorage() error
 	ClearDefaultHTTPAuth() error
+}
+
+type EphemeralWebStore interface {
+	EphemeralCookieStore() CookieStore
+	ClearEphemeralWebStorage() error
+}
+
+type WebViewControls interface {
+	WebViewEvaluateAsyncScript(id, script string) (string, error)
+	WebViewReloadIgnoreCache(id string) error
+	WebViewSerializeState(id string) ([]byte, error)
+	WebViewRestoreState(id string, state []byte) (bool, error)
+	SetWebViewAudioMuted(id string, muted bool) error
+	UpdateWebViewDocumentOptions(id string, jsEnabled *bool, scripts []string) error
+	WebViewResolveDownload(id, downloadID string, allow bool, path string) error
+	WebViewResolvePermission(id, requestID string, allow bool, resources []string) error
+	WebViewResolveHTTPAuth(id, requestID, action, username, password string) error
+	WebViewResolveSSLError(id, requestID string, allow bool) error
 }

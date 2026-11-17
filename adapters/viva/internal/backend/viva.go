@@ -7,9 +7,11 @@ import (
 	"fmt"
 	nativegpu "github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	gpu "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
@@ -40,14 +42,35 @@ type Adapter struct {
 	accessIDs         services.AccessibilityIDs
 	accessNodes       []app.BackendAccessibilityNode
 
-	openURL         func(string)
-	initialURLRead  bool
-	declaredSchemes map[string]bool
-	statusID        uint64
-	webID           uint64
-	statusItems     map[string]*statusItem
-	webViews        map[uint32]*webView
-	nativeViews     []app.BackendNativeView
+	openURL          func(string)
+	openFile         func(string)
+	pendingOpenFiles []string
+	pendingOpenURLs  []string
+	initialURLRead   bool
+	declaredSchemes  map[string]bool
+	quitRequest      func()
+	reopenHandler    func()
+	menubarActions   map[string]func()
+	panelDismissedAt time.Time
+	statusID         uint64
+	webID            uint64
+	statusItems      map[string]*statusItem
+	webViews         map[uint32]*webView
+	nativeViews      []app.BackendNativeView
+
+	clicks             clickCounter
+	lastClickCount     int
+	pressDragCandidate bool
+	pressDragX         float64
+	pressDragY         float64
+	active             bool
+	hasForeground      bool
+	inBackground       bool
+	visibilityKnown    bool
+	lastVisibility     bool
+	backdropKnown      bool
+	backdropActive     bool
+	backdropRadius     float64
 
 	serviceError        error
 	proxyRelease        func()
@@ -262,11 +285,11 @@ type window struct{ *Adapter }
 func (w window) Close() { w.CloseWindow() }
 func (a *Adapter) Hide() {
 	_ = a.queueWindow(services.WindowRequest{Action: services.WindowHide})
-	_ = a.session.Post(func() { a.visible = false })
+	_ = a.session.Post(func() { a.visible = false; a.reportVisibility() })
 }
 func (a *Adapter) Show() {
 	_ = a.queueWindow(services.WindowRequest{Action: services.WindowShow})
-	_ = a.session.Post(func() { a.visible = true; _ = a.session.RequestFrame() })
+	_ = a.session.Post(func() { a.visible = true; a.reportVisibility(); _ = a.session.RequestFrame() })
 }
 func (a *Adapter) FrameBounds() (gfx.Rect, bool) {
 	a.frameMu.RLock()
@@ -377,6 +400,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			if c.OnMinimize != nil {
 				c.OnMinimize(minimized)
 			}
+			a.reportVisibility()
 		}
 		force = true
 	case host.ConfigurationChanged:
@@ -384,6 +408,10 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		a.refreshDesktopFrame()
 		force = true
 	case host.CloseRequested:
+		if a.parent == nil && a.quitRequest != nil && c.OnCloseRequest == nil {
+			a.quitRequest()
+			return nil
+		}
 		a.CloseWindow()
 		return nil
 	case host.SurfaceMoved:
@@ -419,51 +447,151 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 				return err
 			}
 		}
+		a.reportVisibility()
+		force = true
+	case host.Foreground:
+		if a.parent == nil {
+			reopen := a.hasForeground && (a.inBackground || !a.visible)
+			a.hasForeground = true
+			a.inBackground = false
+			if reopen {
+				if a.reopenHandler != nil {
+					a.reopenHandler()
+				} else if c.OnReopen != nil {
+					c.OnReopen()
+				} else if !a.visible {
+					a.Show()
+				}
+			}
+		}
+		a.reportVisibility()
 		force = true
 	case host.Background, host.SurfaceDestroyed:
 		if e.Kind == host.SurfaceDestroyed {
 			a.surface = host.Surface{WindowID: a.id}
 		}
+		if e.Kind == host.Background && a.parent == nil {
+			a.inBackground = true
+		}
+		a.active = false
+		a.pressDragCandidate = false
 		a.modifiers = 0
 		a.dragging = false
+		a.reportVisibility()
 		if c.OnFocusLost != nil {
 			f, err = c.OnFocusLost()
 		}
 	case host.FocusChanged:
+		a.pressDragCandidate = false
 		if e.Focused {
 			a.root().focusedWindow = a
-		} else if a.root().focusedWindow == a {
-			a.root().focusedWindow = nil
-		}
-		force = true
-		if !e.Focused {
+			if !a.active {
+				a.active = true
+				if c.OnActivate != nil {
+					c.OnActivate()
+				}
+			}
+			a.reportVisibility()
+		} else {
+			a.active = false
+			if a.root().focusedWindow == a {
+				a.root().focusedWindow = nil
+			}
 			a.modifiers = 0
 			a.dragging = false
+			if c.WindowMode == app.BackendWindowPanel {
+				a.root().panelDismissedAt = time.Now()
+				if a.parent != nil {
+					a.closeSubWindow(true)
+				} else {
+					a.CloseWindow()
+				}
+				return nil
+			}
+			if c.OnFocusLost != nil {
+				f, err = c.OnFocusLost()
+			}
 		}
-		if !e.Focused && c.OnFocusLost != nil {
-			f, err = c.OnFocusLost()
-		}
+		force = true
 	case host.PointerInput:
 		p := e.Pointer
 		k := app.BackendPointerMove
+		clickCount := 0
 		switch p.Action {
 		case host.PointerDown:
-			if p.Button == 1 && c.PressAt != nil && c.PressAt(float32(p.X), float32(p.Y)) == app.BackendPressMove {
+			if p.Button == 1 && c.PressAt != nil {
+				switch c.PressAt(float32(p.X), float32(p.Y)) {
+				case app.BackendPressMove:
+					a.pressDragCandidate = false
+					return a.queueWindow(services.WindowRequest{Action: services.WindowStartDrag})
+				case app.BackendPressMoveOnDrag:
+					a.pressDragCandidate = true
+					a.pressDragX, a.pressDragY = p.X, p.Y
+				default:
+					a.pressDragCandidate = false
+				}
+			} else {
+				a.pressDragCandidate = false
+			}
+			clickCount = e.ClickCount
+			if clickCount <= 0 {
+				clickCount = a.clicks.press(e.Time, p.Button, p.X, p.Y)
+			}
+			a.lastClickCount = clickCount
+			k = app.BackendPointerDown
+		case host.PointerMove:
+			if a.pressDragCandidate && math.Hypot(p.X-a.pressDragX, p.Y-a.pressDragY) > 4 {
+				a.pressDragCandidate = false
+				if c.OnPointer != nil {
+					f, err = c.OnPointer(app.BackendPointerEvent{
+						Kind:      app.BackendPointerCancel,
+						X:         float32(p.X),
+						Y:         float32(p.Y),
+						ScreenX:   float32(p.ScreenX),
+						ScreenY:   float32(p.ScreenY),
+						Button:    1,
+						Modifiers: a.modifiers,
+					})
+					_, _ = a.apply(f, err)
+				}
 				return a.queueWindow(services.WindowRequest{Action: services.WindowStartDrag})
 			}
-			k = app.BackendPointerDown
 		case host.PointerUp:
+			a.pressDragCandidate = false
+			clickCount = e.ClickCount
+			if clickCount <= 0 {
+				clickCount = max(1, a.lastClickCount)
+			}
 			k = app.BackendPointerUp
 		case host.PointerLeave:
+			a.pressDragCandidate = false
 			k = app.BackendPointerExit
 		case host.PointerCancel:
-			if c.OnFocusLost != nil {
-				f, err = c.OnFocusLost()
+			a.pressDragCandidate = false
+			if c.OnPointer != nil {
+				f, err = c.OnPointer(app.BackendPointerEvent{
+					Kind:      app.BackendPointerCancel,
+					X:         float32(p.X),
+					Y:         float32(p.Y),
+					ScreenX:   float32(p.ScreenX),
+					ScreenY:   float32(p.ScreenY),
+					Button:    gfx.PointerButton(p.Button),
+					Modifiers: a.modifiers,
+				})
 			}
 			goto applied
 		}
 		if c.OnPointer != nil {
-			f, err = c.OnPointer(app.BackendPointerEvent{Kind: k, X: float32(p.X), Y: float32(p.Y), Button: gfx.PointerButton(p.Button), ClickCount: 1, Modifiers: a.modifiers})
+			f, err = c.OnPointer(app.BackendPointerEvent{
+				Kind:       k,
+				X:          float32(p.X),
+				Y:          float32(p.Y),
+				ScreenX:    float32(p.ScreenX),
+				ScreenY:    float32(p.ScreenY),
+				Button:     gfx.PointerButton(p.Button),
+				ClickCount: clickCount,
+				Modifiers:  a.modifiers,
+			})
 		}
 	case host.ScrollInput:
 		if c.OnScroll != nil {
@@ -476,9 +604,19 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		} else {
 			a.modifiers &^= modifier
 		}
+		mods := a.modifiers | vivaEventModifiers(e.Modifiers)
 		key, character := vivaKey(e.Key)
-		event := app.BackendKeyEvent{Key: key, Text: character, Typed: character, Code: uint32(e.Key.Code), Release: !e.Key.Down, Modifiers: a.modifiers}
-		if a.input != nil && e.Key.Down && !a.input.Terminal && !a.input.State.Composing {
+		typed := ""
+		if e.Key.Down {
+			typed = character
+		}
+		if a.input != nil && a.input.Terminal && a.input.AltSendsEscape && mods&gfx.ModifierAlt != 0 {
+			if base := vivaBaseKeyText(e.Key.Code); base != "" {
+				character = base
+			}
+		}
+		event := app.BackendKeyEvent{Key: key, Text: character, Typed: typed, Code: uint32(e.Key.Code), Release: !e.Key.Down, Modifiers: mods}
+		if a.input != nil && e.Key.Down && !a.input.Terminal && !a.input.State.Composing && !rawRowOrNavigationKey(a.input, event) {
 			if action := app.BackendTextClipboardAction(event); action != 0 {
 				err = a.clipboardEdit(action)
 				force = true
@@ -663,6 +801,7 @@ func (a *Adapter) frameWindow(f host.Frame) (err error) {
 	err = a.device.EndGLES(true)
 	ended = true
 	if err == nil {
+		a.syncBackdrop()
 		err = a.syncInput()
 	}
 	return err
@@ -743,7 +882,16 @@ func (a *Adapter) Close(*host.Session) {
 		}
 		clear(a.statusItems)
 	}
+	if n, ok := a.session.Platform().(services.Menu); ok && a.parent == nil {
+		n.WatchMenu(nil, nil)
+	}
+	clear(a.menubarActions)
 	a.openURL = nil
+	a.openFile = nil
+	a.pendingOpenFiles = nil
+	a.pendingOpenURLs = nil
+	a.quitRequest = nil
+	a.reopenHandler = nil
 	for _, w := range slices.Clone(a.subWindows) {
 		w.closeSubWindow(true)
 	}
@@ -768,26 +916,150 @@ func (a *Adapter) Diagnostics() string {
 	return s
 }
 
+func vivaBaseKeyText(code int32) string {
+	switch {
+	case code >= 2017 && code <= 2042:
+		return string(rune('a' + (code - 2017)))
+	case code >= 2000 && code <= 2009:
+		return string(rune('0' + (code - 2000)))
+	case code == 2050:
+		return " "
+	default:
+		return ""
+	}
+}
+
 func vivaKey(k host.Key) (gfx.Key, string) {
 	keys := map[int32]gfx.Key{2012: gfx.KeyUp, 2013: gfx.KeyDown, 2014: gfx.KeyLeft, 2015: gfx.KeyRight, 2045: gfx.KeyAltLeft, 2046: gfx.KeyAltRight, 2047: gfx.KeyShiftLeft, 2048: gfx.KeyShiftRight, 2049: gfx.KeyTab, 2054: gfx.KeyEnter, 2055: gfx.KeyBackspace, 2068: gfx.KeyPageUp, 2069: gfx.KeyPageDown, 2070: gfx.KeyEscape, 2071: gfx.KeyDelete, 2072: gfx.KeyControlLeft, 2073: gfx.KeyControlRight, 2076: gfx.KeyMetaLeft, 2077: gfx.KeyMetaRight, 2081: gfx.KeyHome, 2082: gfx.KeyEnd}
 	if key, ok := keys[k.Code]; ok {
 		return key, ""
 	}
-	r := k.Rune
-	if r == 0 {
-		switch {
-		case k.Code >= 2017 && k.Code <= 2042:
-			r = 'a' + rune(k.Code-2017)
-		case k.Code >= 2000 && k.Code <= 2009:
-			r = '0' + rune(k.Code-2000)
-		case k.Code == 2050:
-			r = ' '
-		}
+	if k.Rune != 0 {
+		return gfx.KeyUnknown, string(k.Rune)
 	}
-	if r != 0 {
-		return gfx.KeyUnknown, string(r)
+	if base := vivaBaseKeyText(k.Code); base != "" {
+		return gfx.KeyUnknown, base
 	}
 	return gfx.KeyUnknown, ""
+}
+
+func vivaEventModifiers(m host.Modifiers) gfx.Modifiers {
+	var out gfx.Modifiers
+	if m&host.ModShift != 0 {
+		out |= gfx.ModifierShift
+	}
+	if m&host.ModCtrl != 0 {
+		out |= gfx.ModifierControl
+	}
+	if m&host.ModAlt != 0 {
+		out |= gfx.ModifierAlt
+	}
+	if m&host.ModSuper != 0 {
+		out |= gfx.ModifierMeta
+	}
+	return out
+}
+
+func rawRowOrNavigationKey(in *app.BackendTextInput, ev app.BackendKeyEvent) bool {
+	if in == nil || in.Terminal || in.State.Composing {
+		return false
+	}
+	if in.NavigationKeys {
+		switch ev.Key {
+		case gfx.KeyUp, gfx.KeyDown, gfx.KeyPageUp, gfx.KeyPageDown:
+			return true
+		}
+	}
+	if in.Placed {
+		switch ev.Key {
+		case gfx.KeyUp, gfx.KeyDown, gfx.KeyHome, gfx.KeyEnd, gfx.KeyPageUp, gfx.KeyPageDown:
+			return true
+		case gfx.KeyLeft, gfx.KeyRight:
+			return ev.Modifiers&gfx.ModifierMeta != 0
+		}
+	}
+	return false
+}
+
+type clickCounter struct {
+	count      int
+	lastTime   time.Time
+	lastX      float64
+	lastY      float64
+	lastButton uint8
+}
+
+func (c *clickCounter) press(now time.Time, button uint8, x, y float64) int {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if !c.lastTime.IsZero() && c.lastButton == button && now.Sub(c.lastTime) <= 400*time.Millisecond && math.Hypot(x-c.lastX, y-c.lastY) <= 4 {
+		c.count++
+	} else {
+		c.count = 1
+	}
+	c.lastTime, c.lastX, c.lastY, c.lastButton = now, x, y, button
+	return c.count
+}
+
+func (a *Adapter) reportVisibility() {
+	if a.closed || a.config == nil || a.config.OnVisibility == nil {
+		return
+	}
+	shown := a.visible && !a.minimized && !a.root().inBackground && a.currentSurface().Valid()
+	if !a.visibilityKnown || shown != a.lastVisibility {
+		a.visibilityKnown = true
+		a.lastVisibility = shown
+		a.config.OnVisibility(shown)
+	}
+}
+
+func (a *Adapter) syncBackdrop() {
+	if a.closed || a.config == nil || a.config.WindowBackdrop == nil {
+		return
+	}
+	radius := 0.0
+	switch a.config.WindowBackdrop().Kind {
+	case app.BackendBackdropMica, app.BackendBackdropMicaAlt:
+		radius = 24
+	case app.BackendBackdropAcrylic:
+		radius = 40
+	}
+	if env, ok := a.session.Platform().(services.Environment); ok && env.Configuration().HighContrast {
+		radius = 0
+	}
+	controls, ok := a.session.Platform().(services.WindowControls)
+	if !ok {
+		if !a.backdropKnown || a.backdropActive {
+			a.backdropKnown, a.backdropActive, a.backdropRadius = true, false, 0
+			if a.config.OnBackdropChange != nil {
+				a.config.OnBackdropChange(false)
+			}
+		}
+		return
+	}
+	if a.backdropKnown && radius == a.backdropRadius {
+		return
+	}
+	if !a.backdropKnown && radius == 0 {
+		a.backdropKnown, a.backdropActive, a.backdropRadius = true, false, 0
+		if a.config.OnBackdropChange != nil {
+			a.config.OnBackdropChange(false)
+		}
+		return
+	}
+	active := false
+	if err := controls.SetWindowBlur(max(0, a.id), radius); err != nil {
+		a.serviceError = err
+		radius = 0
+	} else {
+		active = radius > 0
+	}
+	changed := !a.backdropKnown || active != a.backdropActive
+	a.backdropKnown, a.backdropActive, a.backdropRadius = true, active, radius
+	if changed && a.config.OnBackdropChange != nil {
+		a.config.OnBackdropChange(active)
+	}
 }
 
 func (a *Adapter) render(f host.Frame) error {

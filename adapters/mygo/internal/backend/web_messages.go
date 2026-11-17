@@ -29,23 +29,23 @@ func (v *webView) scripts(scripts []backend.UserScript) ([]string, error) {
 	if err := v.w.a.declareScheme(v.native, scheme); err != nil {
 		return nil, err
 	}
-	if len(scripts) == 0 {
-		return nil, nil
-	}
-	if err := v.native.BindWebViewProtocol(v.id, scheme, func(req services.WebViewProtocolRequest) (services.WebViewProtocolResponse, error) {
-		u, err := url.Parse(req.URL)
-		if err != nil {
-			return services.WebViewProtocolResponse{}, err
+	if !v.messageBound {
+		if err := v.native.BindWebViewProtocol(v.id, scheme, func(req services.WebViewProtocolRequest) (services.WebViewProtocolResponse, error) {
+			u, err := url.Parse(req.URL)
+			if err != nil {
+				return services.WebViewProtocolResponse{}, err
+			}
+			if u.Host != v.id || len(req.URL) > 1<<20 {
+				return services.WebViewProtocolResponse{}, fmt.Errorf("mygo: invalid page message")
+			}
+			if !v.closed && !v.w.closed && !v.w.a.closed && v.handler != nil {
+				v.handler.Message(u.Query().Get("message"))
+			}
+			return services.WebViewProtocolResponse{Status: 204}, nil
+		}); err != nil {
+			return nil, err
 		}
-		if u.Host != v.id || len(req.URL) > 1<<20 {
-			return services.WebViewProtocolResponse{}, fmt.Errorf("mygo: invalid page message")
-		}
-		if !v.closed && !v.w.closed && !v.w.a.closed && v.handler != nil {
-			v.handler.Message(u.Query().Get("message"))
-		}
-		return services.WebViewProtocolResponse{Status: 204}, nil
-	}); err != nil {
-		return nil, err
+		v.messageBound = true
 	}
 	endpoint := strconv.Quote(scheme + "://" + v.id + "/?message=")
 	out := []string{"(()=>{if(window!==top)return;let queue=Promise.resolve();window.webkit=window.webkit||{};window.webkit.messageHandlers=window.webkit.messageHandlers||{};window.webkit.messageHandlers.mygo={postMessage:(text)=>{queue=queue.then(()=>fetch(" + endpoint + "+encodeURIComponent(String(text)),{mode:'no-cors'})).catch(()=>{});}};})();"}
@@ -60,6 +60,19 @@ func (v *webView) scripts(scripts []backend.UserScript) ([]string, error) {
 		out = append(out, source)
 	}
 	return out, nil
+}
+func (v *webView) SetUserScripts(scripts []backend.UserScript) {
+	v.do(func() error {
+		controls, ok := v.native.(services.WebViewControls)
+		if !ok {
+			return backend.ErrUnsupported
+		}
+		prepared, err := v.scripts(scripts)
+		if err != nil {
+			return err
+		}
+		return controls.UpdateWebViewDocumentOptions(v.id, nil, prepared)
+	})
 }
 func (w *window) syncPage() {
 	v := w.page

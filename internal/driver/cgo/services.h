@@ -108,4 +108,28 @@ int og_Webview_StopLoading(uint64_t,
 int og_Webview_CanGoBack(uint64_t, const OHAbility_WebviewControllerRequest *);
 int og_Webview_CanGoForward(uint64_t,
                             const OHAbility_WebviewControllerRequest *);
+int og_Webview_EvaluateAsyncScript(uint64_t,
+                                   const OHAbility_WebviewScriptRequest *);
+int og_Webview_ReloadIgnoreCache(uint64_t,
+                                 const OHAbility_WebviewControllerRequest *);
+int og_Webview_SerializeState(uint64_t,
+                              const OHAbility_WebviewControllerRequest *);
+int og_Webview_RestoreState(uint64_t,
+                            const OHAbility_WebviewRestoreStateRequest *);
+int og_Webview_SetAudioMuted(uint64_t,
+                             const OHAbility_WebviewAudioMutedRequest *);
+int og_Webview_UpdateDocumentOptions(
+    uint64_t, const OHAbility_WebviewDocumentOptionsRequest *);
+int og_Webview_ResolveDownload(uint64_t,
+                               const OHAbility_WebviewResolveDownloadRequest *);
+int og_Webview_ResolvePermissionRequest(
+    uint64_t, const OHAbility_WebviewResolvePermissionRequest *);
+int og_Webview_ResolveHttpAuth(uint64_t,
+                               const OHAbility_WebviewResolveHttpAuthRequest *);
+int og_Webview_ResolveSslError(uint64_t,
+                               const OHAbility_WebviewResolveSslErrorRequest *);
+int og_Webview_EphemeralCookies(uint64_t);
+int og_Webview_EphemeralClearCookies(uint64_t);
+int og_Webview_EphemeralClearWebStorage(uint64_t);
+int og_Webview_EphemeralSetCookie(uint64_t, const char *url, const char *value);
 #endif

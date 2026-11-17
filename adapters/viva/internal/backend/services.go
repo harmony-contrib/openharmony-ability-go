@@ -107,19 +107,52 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 	result.DrawsWindowControls = func() bool { return false }
 	result.TitlebarInsets = func() (float32, float32) {
 		if a.config != nil && a.config.WindowMode == app.BackendWindowCustomTitlebar {
+			if controls, ok := a.session.Platform().(services.WindowControls); ok {
+				if rect, err := controls.WindowTitleButtonRect(max(0, a.id)); err == nil && rect.Width > 0 {
+					return 0, float32(max(0, rect.X) + rect.Width)
+				}
+			}
 			return 0, 3 * app.WindowControlWidth
 		}
 		return 0, 0
 	}
+	result.FileIcon = func(path string, pixels int) ([]byte, error) {
+		fm, ok := a.session.Platform().(services.FileManager)
+		if !ok {
+			return nil, fmt.Errorf("%w: file icon", app.ErrUnsupported)
+		}
+		data, err := fm.FileIcon(path, "", pixels)
+		return data, vivaError(err)
+	}
 
 	if e, ok := a.session.Platform().(services.Environment); ok {
 		result.PreferredLanguages = func() []string {
-			if native, ok := a.session.Platform().(services.PreferredLanguages); ok {
-				values, err := native.PreferredLanguages()
-				if err == nil {
-					return values
+			var values []string
+			seen := map[string]bool{}
+			addTag := func(tag string) {
+				if tag != "" && !seen[tag] {
+					seen[tag] = true
+					values = append(values, tag)
 				}
-				a.serviceError = err
+			}
+			if details, ok := a.session.Platform().(services.SystemDetails); ok {
+				if info, err := details.LocaleRegion(); err == nil {
+					addTag(info.Locale)
+					addTag(info.PreferredLanguage)
+				}
+			}
+			if native, ok := a.session.Platform().(services.PreferredLanguages); ok {
+				extra, err := native.PreferredLanguages()
+				if err == nil {
+					for _, tag := range extra {
+						addTag(tag)
+					}
+				} else {
+					a.serviceError = err
+				}
+			}
+			if len(values) > 0 {
+				return values
 			}
 			c := e.Configuration()
 			if c.Language != "" {
@@ -258,6 +291,104 @@ func (w window) SetFullscreen(on bool) error {
 	return nil
 }
 func (w window) Fullscreen() bool { return w.fullscreen }
+func (w window) SetAlwaysOnTop(on bool) error {
+	if w.closed {
+		return host.ErrClosed
+	}
+	system, err := w.nativeSystem()
+	if err != nil {
+		return vivaError(err)
+	}
+	r := services.WindowRequest{WindowID: w.id, Action: services.WindowTopmost, On: on}
+	if w.id < 0 {
+		return w.queueWindow(r)
+	}
+	return vivaError(system.WindowOperation(r))
+}
+func (w window) MoveTo(origin gfx.Point) {
+	if w.closed {
+		return
+	}
+	apply := func() {
+		if w.closed {
+			return
+		}
+		if _, ok := w.session.Platform().(services.DesktopWindows); ok {
+			if err := w.placeDesktopBounds(&origin, 0, 0, false); err != nil {
+				w.serviceError = err
+				return
+			}
+			w.refreshDesktopFrame()
+			return
+		}
+		system, err := w.nativeSystem()
+		if err != nil {
+			w.serviceError = err
+			return
+		}
+		scale := w.windowScale()
+		if scale <= 0 {
+			scale = 1
+		}
+		if err := system.WindowOperation(services.WindowRequest{
+			WindowID: w.id,
+			Action:   services.WindowMove,
+			A:        int(math.Round(float64(origin.X) * scale)),
+			B:        int(math.Round(float64(origin.Y) * scale)),
+		}); err != nil {
+			w.serviceError = err
+			return
+		}
+		w.frameMu.Lock()
+		w.bounds.X = origin.X
+		w.bounds.Y = origin.Y
+		w.frameMu.Unlock()
+	}
+	if w.id < 0 {
+		_ = w.postWindow(apply)
+		return
+	}
+	apply()
+}
+func (w window) SetSize(width, height int) error {
+	if w.closed {
+		return host.ErrClosed
+	}
+	if width <= 0 || height <= 0 {
+		return fmt.Errorf("viva: invalid window size %dx%d", width, height)
+	}
+	system, err := w.nativeSystem()
+	if err != nil {
+		return vivaError(err)
+	}
+	return vivaError(w.postWindow(func() {
+		if _, ok := w.session.Platform().(services.DesktopWindows); ok {
+			if err := w.placeDesktopBounds(nil, width, height, true); err != nil {
+				w.serviceError = err
+				return
+			}
+			w.refreshDesktopFrame()
+			return
+		}
+		scale := w.windowScale()
+		if scale <= 0 {
+			scale = 1
+		}
+		if err := system.WindowOperation(services.WindowRequest{
+			WindowID: w.id,
+			Action:   services.WindowResize,
+			A:        int(math.Round(float64(width) * scale)),
+			B:        int(math.Round(float64(height) * scale)),
+		}); err != nil {
+			w.serviceError = err
+			return
+		}
+		w.frameMu.Lock()
+		w.bounds.Width = float32(width)
+		w.bounds.Height = float32(height)
+		w.frameMu.Unlock()
+	}))
+}
 
 func secretError(err error) error {
 	if errors.Is(err, services.ErrSecretNotFound) {

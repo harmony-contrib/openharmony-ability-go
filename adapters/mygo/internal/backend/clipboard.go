@@ -12,15 +12,49 @@ import (
 
 type clipboard struct {
 	backend.Clipboard
-	native services.Clipboard
+	a        *Adapter
+	native   services.Clipboard
+	watching bool
+	watchGen uint64
 }
 
 func (a *Adapter) Clipboard() backend.Clipboard {
 	base := a.Base.Clipboard()
 	if native, ok := a.session.Platform().(services.Clipboard); ok {
-		return &clipboard{Clipboard: base, native: native}
+		return &clipboard{Clipboard: base, a: a, native: native}
 	}
 	return base
+}
+func (c *clipboard) WatchChanges(changed func()) (func(), error) {
+	if c.watching {
+		c.watching = false
+		_ = c.native.WatchClipboard(nil)
+	}
+	if changed == nil {
+		return func() {}, nil
+	}
+	c.watchGen++
+	gen := c.watchGen
+	c.watching = true
+	if err := c.native.WatchClipboard(func() {
+		if c.a == nil || c.a.session == nil {
+			return
+		}
+		_ = c.a.session.Post(func() {
+			if c.watching && c.watchGen == gen && !c.a.closed {
+				changed()
+			}
+		})
+	}); err != nil {
+		c.watching = false
+		return nil, err
+	}
+	return func() {
+		if c.watching && c.watchGen == gen {
+			c.watching = false
+			_ = c.native.WatchClipboard(nil)
+		}
+	}, nil
 }
 func (c *clipboard) ReadData(formats []transfer.Format) (transfer.Data, error) {
 	var names []string

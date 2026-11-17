@@ -543,7 +543,7 @@ func TestWebFailuresAndCallbacksComplete(t *testing.T) {
 		t.Fatal("failed view retained")
 	}
 	p.Err = nil
-	v, err := w.createWebView(&backend.WindowOptions{}, h)
+	v, err := w.createWebView(&backend.WindowOptions{}, h, false)
 	if err != nil {
 		t.Fatal(err)
 	}

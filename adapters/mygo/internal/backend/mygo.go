@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	fontapi "github.com/egoist/mygo/backend/text"
+	"github.com/harmony-contrib/openharmony-ability-go/internal/filewatch"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"slices"
 	"sync/atomic"
+	"time"
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/backend"
@@ -32,6 +34,13 @@ type Adapter struct {
 	initialURLRead             bool
 	nextView                   uint64
 	declaredSchemes            map[string]bool
+	ephemeralStore             *webDataStore
+	active, activeKnown        bool
+	systemWatched              bool
+	powerWatched               bool
+	networkWatched             bool
+	savedLocale                string
+	nowPlayingActive           bool
 
 	serviceError  error
 	notifications map[string]bool
@@ -95,10 +104,14 @@ func (a *Adapter) RunHosted(stopped func()) error {
 	a.handler.Ready()
 	a.handler.Dispatch()
 	a.watchDeepLinks()
+	a.watchSystemEvents()
 	if a.fonts != nil {
 		return a.fonts.Error()
 	}
 	return nil
+}
+func (a *Adapter) ReplaceFile(target, replacement string) error {
+	return filewatch.ReplaceFile(target, replacement)
 }
 func (a *Adapter) IsMainThread() bool { return a.executor.IsApplicationThread() }
 func (a *Adapter) Signal() {
@@ -118,7 +131,20 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	if opts == nil {
 		return nil, fmt.Errorf("mygo: nil window options")
 	}
-	w := &window{a: a, handler: h, opts: *opts}
+	w := &window{a: a, handler: h, opts: *opts, hasShadow: opts.HasShadow}
+	if opts.Flyout != nil {
+		f := *opts.Flyout
+		w.flyout = &f
+		w.opts.Frameless = true
+		w.opts.Transparent = true
+		w.opts.SkipTaskbar = true
+		w.opts.Focusable = f.Focusable
+		w.opts.AlwaysOnTop = true
+	} else if opts.Panel {
+		w.opts.Frameless = true
+		w.opts.SkipTaskbar = true
+		w.opts.AlwaysOnTop = true
+	}
 	if a.mainAllocated {
 		a.nextWindow++
 		w.id = a.nextWindow
@@ -137,7 +163,7 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	}
 	w.minimum, w.maximum = opts.MinSize, opts.MaxSize
 	if !opts.Surface {
-		v, err := w.createWebView(opts, h)
+		v, err := w.createWebView(&w.opts, h, false)
 		if err != nil {
 			a.removeWindow(w)
 			if w.id == 0 {
@@ -239,6 +265,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 			} else {
 				w.handler.LeftFullScreen()
 			}
+			if !w.opts.Frameless && !w.opts.HideWindowButtons && (w.opts.TitleBarStyle == "hidden" || w.opts.TitleBarStyle == "hiddenInset") {
+				w.handler.TitleBarChanged()
+			}
 		}
 		return nil
 	case host.WindowClosed:
@@ -299,12 +328,15 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		if e.Kind == host.SurfaceDestroyed {
 			w.invalidateDisplay()
 			w.surface = host.Surface{WindowID: w.id}
+		} else {
+			a.setActive(false)
 		}
 		w.mods = 0
 		w.focused = false
 		w.handler.Blurred()
 		ev.Kind = backend.SurfaceBlur
 	case host.Foreground:
+		a.setActive(true)
 		w.focused = true
 		ev.Kind = backend.SurfaceShown
 		w.RequestFrame()
@@ -312,11 +344,17 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		w.focused = e.Focused
 		ev.Kind = backend.SurfaceBlur
 		if e.Focused {
+			a.setActive(true)
 			w.handler.Focused()
 			ev.Kind = backend.SurfaceFocus
 		} else {
 			w.mods = 0
 			w.handler.Blurred()
+			if w.flyout != nil && w.flyout.Focusable && w.handler != nil && w.handler.ShouldClose() {
+				w.handler.SurfaceEvent(ev)
+				w.Close()
+				return a.err
+			}
 		}
 	case host.PointerInput:
 		p := e.Pointer
@@ -325,18 +363,28 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		ev.X, ev.Y = p.X, p.Y
 		ev.Button = max(0, int(p.Button)-1)
-		ev.Clicks = 1
+		ev.Pointer = backend.PointerMouse
+		if p.Touch {
+			ev.Pointer = backend.PointerTouch
+		}
 		switch p.Action {
 		case host.PointerMove:
 			ev.Kind = backend.PointerMove
 		case host.PointerDown:
 			ev.Kind = backend.PointerDown
+			counted := w.clicks.Press(ev.Button, p.X, p.Y, uint32(e.Time.UnixMilli()), backend.DoubleClick{Time: 500 * time.Millisecond, DX: 5, DY: 5})
+			if e.ClickCount > counted {
+				counted = e.ClickCount
+			}
+			w.lastClicks = max(1, counted)
+			ev.Clicks = w.lastClicks
 		case host.PointerUp:
 			ev.Kind = backend.PointerUp
+			ev.Clicks = max(1, w.lastClicks)
 		case host.PointerLeave:
 			ev.Kind = backend.PointerLeave
 		case host.PointerCancel:
-			ev.Kind = backend.SurfaceBlur
+			ev.Kind = backend.PointerCancel
 		}
 	case host.ScrollInput:
 		ev.X, ev.Y = e.Pointer.X, e.Pointer.Y
@@ -344,6 +392,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		ev.DX, ev.DY = e.X, e.Y
 		ev.Precise = e.Precise
 	case host.KeyInput:
+		ev.Code = ohosKeyCode(e.Key.Code)
 		modifier := keyModifier(e.Key.Code)
 		if modifier != 0 {
 			if e.Key.Down {
@@ -355,9 +404,16 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		} else {
 			ev.Key = mygoKey(e.Key)
 			ev.PhysicalKey = ev.Key
-			ev.Kind = backend.KeyReleased
-			if e.Key.Down {
-				ev.Kind = backend.KeyPressed
+			if ev.Key == backend.KeyUnknown && ev.Code != backend.CodeUnknown {
+				ev.Kind = backend.RawKeyReleased
+				if e.Key.Down {
+					ev.Kind = backend.RawKeyPressed
+				}
+			} else {
+				ev.Kind = backend.KeyReleased
+				if e.Key.Down {
+					ev.Kind = backend.KeyPressed
+				}
 			}
 		}
 	case host.TextInput:
@@ -498,6 +554,12 @@ func (a *Adapter) Close(s *host.Session) {
 	if n, ok := a.session.Platform().(services.DeepLink); ok {
 		n.WatchOpenURL(nil)
 	}
+	if n, ok := a.session.Platform().(services.SystemDetails); ok {
+		n.WatchSystemEvents(services.SystemEventCallbacks{})
+	}
+	if a.ephemeralStore != nil {
+		a.ephemeralStore.Close()
+	}
 	if n, ok := a.session.Platform().(services.Menu); ok {
 		n.WatchMenu(nil, nil)
 	}
@@ -542,6 +604,14 @@ func (a *Adapter) Diagnostics() string {
 type window struct {
 	ignoresMouse        bool
 	mods                backend.Modifiers
+	clicks              backend.ClickCounter
+	lastClicks          int
+	hasShadow           bool
+	inputRegion         []backend.Rect
+	inputRegionSet      bool
+	vibrancy            string
+	materialShown       bool
+	flyout              *backend.Flyout
 	handle              uintptr
 	id                  int
 	surface             host.Surface
@@ -781,6 +851,138 @@ func keyModifier(c int32) backend.Modifiers {
 	}
 	return 0
 }
+func (a *Adapter) setActive(active bool) {
+	if a.closed || a.handler == nil {
+		return
+	}
+	if a.activeKnown && a.active == active {
+		return
+	}
+	a.active, a.activeKnown = active, true
+	if active {
+		a.handler.DidBecomeActive()
+	} else {
+		a.handler.DidResignActive()
+	}
+}
+func ohosKeyCode(code int32) backend.KeyCode {
+	if code == 2000 {
+		return backend.CodeDigit0
+	}
+	if code >= 2001 && code <= 2009 {
+		return backend.CodeDigit1 + backend.KeyCode(code-2001)
+	}
+	if code >= 2017 && code <= 2042 {
+		return backend.CodeKeyA + backend.KeyCode(code-2017)
+	}
+	if code >= 2090 && code <= 2101 {
+		return backend.CodeF1 + backend.KeyCode(code-2090)
+	}
+	if code >= 2104 && code <= 2112 {
+		return backend.CodeNumpad1 + backend.KeyCode(code-2104)
+	}
+	switch code {
+	case 2012:
+		return backend.CodeArrowUp
+	case 2013:
+		return backend.CodeArrowDown
+	case 2014:
+		return backend.CodeArrowLeft
+	case 2015:
+		return backend.CodeArrowRight
+	case 2043:
+		return backend.CodeComma
+	case 2044:
+		return backend.CodePeriod
+	case 2045:
+		return backend.CodeAltLeft
+	case 2046:
+		return backend.CodeAltRight
+	case 2047:
+		return backend.CodeShiftLeft
+	case 2048:
+		return backend.CodeShiftRight
+	case 2049:
+		return backend.CodeTab
+	case 2050:
+		return backend.CodeSpace
+	case 2054:
+		return backend.CodeEnter
+	case 2055:
+		return backend.CodeBackspace
+	case 2056:
+		return backend.CodeBackquote
+	case 2057:
+		return backend.CodeMinus
+	case 2058:
+		return backend.CodeEqual
+	case 2059:
+		return backend.CodeBracketLeft
+	case 2060:
+		return backend.CodeBracketRight
+	case 2061:
+		return backend.CodeBackslash
+	case 2062:
+		return backend.CodeSemicolon
+	case 2063:
+		return backend.CodeQuote
+	case 2064:
+		return backend.CodeSlash
+	case 2067:
+		return backend.CodeContextMenu
+	case 2068:
+		return backend.CodePageUp
+	case 2069:
+		return backend.CodePageDown
+	case 2070:
+		return backend.CodeEscape
+	case 2071:
+		return backend.CodeDelete
+	case 2072:
+		return backend.CodeControlLeft
+	case 2073:
+		return backend.CodeControlRight
+	case 2074:
+		return backend.CodeCapsLock
+	case 2075:
+		return backend.CodeScrollLock
+	case 2076:
+		return backend.CodeSuperLeft
+	case 2077:
+		return backend.CodeSuperRight
+	case 2079:
+		return backend.CodePrintScreen
+	case 2080:
+		return backend.CodePause
+	case 2081:
+		return backend.CodeHome
+	case 2082:
+		return backend.CodeEnd
+	case 2083:
+		return backend.CodeInsert
+	case 2102:
+		return backend.CodeNumLock
+	case 2103:
+		return backend.CodeNumpad0
+	case 2113:
+		return backend.CodeNumpadDivide
+	case 2114:
+		return backend.CodeNumpadMultiply
+	case 2115:
+		return backend.CodeNumpadSubtract
+	case 2116:
+		return backend.CodeNumpadAdd
+	case 2117:
+		return backend.CodeNumpadDecimal
+	case 2118:
+		return backend.CodeNumpadComma
+	case 2119:
+		return backend.CodeNumpadEnter
+	case 2120:
+		return backend.CodeNumpadEqual
+	}
+	return backend.CodeUnknown
+}
 func mygoKey(k host.Key) backend.Key {
 	keys := map[int32]backend.Key{2012: backend.KeyUp, 2013: backend.KeyDown, 2014: backend.KeyLeft, 2015: backend.KeyRight, 2049: backend.KeyTab, 2050: backend.KeySpace, 2054: backend.KeyEnter, 2055: backend.KeyBackspace, 2068: backend.KeyPageUp, 2069: backend.KeyPageDown, 2070: backend.KeyEscape, 2071: backend.KeyDelete, 2081: backend.KeyHome, 2082: backend.KeyEnd, 2083: backend.KeyInsert}
 	if key, ok := keys[k.Code]; ok {
@@ -791,6 +993,9 @@ func mygoKey(k host.Key) backend.Key {
 	}
 	if k.Code >= 2000 && k.Code <= 2009 {
 		return backend.Key0 + backend.Key(k.Code-2000)
+	}
+	if k.Code >= 2090 && k.Code <= 2101 {
+		return backend.KeyF1 + backend.Key(k.Code-2090)
 	}
 	return backend.KeyForRune(k.Rune)
 }

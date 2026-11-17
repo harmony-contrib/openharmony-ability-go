@@ -56,6 +56,17 @@ func (w *window) applyInitialOptions() {
 	if o.BackgroundColor != nil {
 		w.SetBackgroundColor(*o.BackgroundColor)
 	}
+	if !o.HasShadow {
+		if _, ok := w.a.session.Platform().(services.WindowControls); ok {
+			w.SetHasShadow(false)
+		}
+	}
+	if o.Vibrancy != "" && o.Vibrancy != "none" {
+		w.SetVibrancy(o.Vibrancy)
+	}
+	if o.Flyout != nil {
+		w.PlaceFlyout(*o.Flyout, backend.Size{Width: o.Width, Height: o.Height})
+	}
 	if o.FullScreen {
 		w.SetFullScreen(true)
 	} else if o.Maximized {
@@ -100,9 +111,86 @@ func (w *window) SetIcon(data []byte) error {
 	}
 	return n.SetWindowIcon(pixels, width, height)
 }
+func (w *window) SetContentProtection(on bool) {
+	w.queueMutation(func() error {
+		wc, ok := w.a.session.Platform().(services.WindowControls)
+		if !ok {
+			return backend.ErrUnsupported
+		}
+		return wc.SetWindowPrivacyMode(w.id, on)
+	}, nil)
+}
+func (w *window) SetHasShadow(on bool) {
+	radius := 24.0
+	if !on {
+		radius = 0
+	}
+	w.queueMutation(func() error {
+		wc, ok := w.a.session.Platform().(services.WindowControls)
+		if !ok {
+			return backend.ErrUnsupported
+		}
+		return wc.SetWindowShadow(w.id, on, radius)
+	}, func() { w.hasShadow = on })
+}
+func (w *window) HasShadow() bool { return w.hasShadow }
+func (w *window) SetVibrancy(material string) {
+	if material == "none" {
+		material = ""
+	}
+	radius := 32.0
+	if material == "" {
+		radius = 0
+	}
+	w.queueMutation(func() error {
+		wc, ok := w.a.session.Platform().(services.WindowControls)
+		if !ok {
+			return backend.ErrUnsupported
+		}
+		return wc.SetWindowBlur(w.id, radius)
+	}, func() {
+		w.vibrancy = material
+		w.materialShown = material != ""
+	})
+}
+func (w *window) ShowsMaterial() bool { return w.materialShown }
+func (w *window) SetInputRegion(region []backend.Rect) {
+	var copied []backend.Rect
+	if region != nil {
+		copied = make([]backend.Rect, len(region))
+		copy(copied, region)
+	}
+	w.queueMutation(func() error {
+		wc, ok := w.a.session.Platform().(services.WindowControls)
+		if !ok {
+			return backend.ErrUnsupported
+		}
+		reset := copied == nil
+		var rects []services.Bounds
+		if len(copied) > 0 {
+			rects = make([]services.Bounds, len(copied))
+			for i, r := range copied {
+				rects[i] = services.Bounds{X: r.X, Y: r.Y, Width: r.Width, Height: r.Height}
+			}
+		}
+		return wc.SetWindowInputRegion(w.id, rects, reset)
+	}, func() {
+		w.inputRegionSet = copied != nil
+		w.inputRegion = copied
+	})
+}
 func (w *window) TitleBar() backend.TitleBar {
 	if w.opts.Frameless || w.fullscreen || w.opts.HideWindowButtons || w.opts.TitleBarStyle == "" || w.opts.TitleBarStyle == "default" {
 		return backend.TitleBar{}
+	}
+	if w.id >= 0 {
+		if wc, ok := w.a.session.Platform().(services.WindowControls); ok {
+			if rect, err := wc.WindowTitleButtonRect(w.id); err == nil && rect.Width > 0 && rect.Height > 0 {
+				right := max(0, rect.X) + rect.Width
+				bottom := max(0, rect.Y) + rect.Height
+				return backend.TitleBar{Height: max(w.opts.TitleBarHeight, bottom), Right: right, Bottom: bottom}
+			}
+		}
 	}
 	return backend.TitleBar{Height: max(w.opts.TitleBarHeight, 28), Right: 138}
 }

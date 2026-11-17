@@ -39,9 +39,17 @@ var factories = struct {
 	values map[string]Factory
 }{values: make(map[string]Factory)}
 var current atomic.Pointer[host.Session]
+var activating atomic.Pointer[host.Session]
 var selected atomic.Value
 var requested atomic.Value
 var lastError atomic.Value
+
+func activeSession() *host.Session {
+	if s := activating.Load(); s != nil {
+		return s
+	}
+	return current.Load()
+}
 
 // Register installs one selectable application before the native session starts.
 func Register(name string, factory Factory) {
@@ -127,18 +135,25 @@ func activate(name string) error {
 	p := new(Platform)
 	p.initServices()
 	s := host.New(p)
+	activating.Store(s)
 	h, err := factory(s)
 	if err != nil {
+		activating.CompareAndSwap(s, nil)
 		s.Close()
 		p.closeVideos()
+		p.closeProtocols()
 		return err
 	}
 	if err = s.Attach(h); err != nil {
+		activating.CompareAndSwap(s, nil)
 		s.Close()
 		p.closeVideos()
+		p.closeProtocols()
 		return err
 	}
-	if old := current.Swap(s); old != nil {
+	old := current.Swap(s)
+	activating.CompareAndSwap(s, nil)
+	if old != nil {
 		old.Close()
 		old.Platform().(*Platform).closeVideos()
 		old.Platform().(*Platform).closeProtocols()

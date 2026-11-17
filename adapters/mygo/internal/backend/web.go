@@ -5,12 +5,15 @@ package mygo
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
 	"math"
+	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,9 +30,39 @@ type webView struct {
 	id                        string
 	handler                   backend.WindowHandler
 	closed, loading, devtools bool
+	incognito, embedded       bool
+	messageBound              bool
+	audible, audioMuted       bool
 	url, title, userAgent     string
+	unaskedURL, reloadURL     string
+	droppedFiles              []string
 	frame                     backend.RectF
 	placed                    bool
+}
+
+type webDataStore struct {
+	controller *appController
+	ephemeral  bool
+	closed     bool
+}
+
+func (s *webDataStore) Close() {
+	if s == nil || s.closed {
+		return
+	}
+	s.closed = true
+	if s.ephemeral && s.controller != nil && s.controller.a != nil {
+		a := s.controller.a
+		if a.ephemeralStore == s {
+			a.ephemeralStore = nil
+			if store, ok := a.session.Platform().(services.EphemeralWebStore); ok {
+				if cookies := store.EphemeralCookieStore(); cookies != nil {
+					_ = cookies.ClearCookies()
+				}
+				_ = store.ClearEphemeralWebStorage()
+			}
+		}
+	}
 }
 
 func (a *Adapter) WebViewAvailable() bool {
@@ -37,9 +70,9 @@ func (a *Adapter) WebViewAvailable() bool {
 	return ok
 }
 func (w *window) NewWebView(o *backend.WindowOptions, h backend.WindowHandler) (backend.WebView, error) {
-	return w.createWebView(o, h)
+	return w.createWebView(o, h, true)
 }
-func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler) (*webView, error) {
+func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler, embedded bool) (*webView, error) {
 	if w.closed || w.a.closed {
 		return nil, host.ErrClosed
 	}
@@ -50,11 +83,25 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 	if o == nil {
 		return nil, fmt.Errorf("mygo: nil webview options")
 	}
+	incognito := false
 	if o.DataStore != nil {
-		return nil, fmt.Errorf("%w: isolated webview data stores", backend.ErrUnsupported)
+		ds, ok := o.DataStore.(*webDataStore)
+		if !ok || ds.closed || ds != w.a.ephemeralStore || !ds.ephemeral {
+			return nil, fmt.Errorf("%w: isolated webview data store is unavailable or closed", backend.ErrUnsupported)
+		}
+		incognito = true
 	}
 	w.a.nextView++
-	v := &webView{w: w, native: n, id: "mygo-web-" + strconv.FormatUint(w.a.nextView, 10), handler: h, userAgent: strings.TrimSpace(o.UserAgent + " " + o.UserAgentSuffix), devtools: o.DevTools}
+	v := &webView{
+		w:         w,
+		native:    n,
+		id:        "mygo-web-" + strconv.FormatUint(w.a.nextView, 10),
+		handler:   h,
+		userAgent: strings.TrimSpace(o.UserAgent + " " + o.UserAgentSuffix),
+		devtools:  o.DevTools,
+		incognito: incognito,
+		embedded:  embedded,
+	}
 	opened := false
 	defer func() {
 		if !opened {
@@ -77,7 +124,19 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 	if o.BackgroundColor != nil {
 		color = webColor(*o.BackgroundColor)
 	}
-	if err := n.CreateWebView(services.WebViewSpec{InitializationScripts: scripts, ID: v.id, WindowID: w.id, Bounds: services.Bounds{Width: max(1, o.Width), Height: max(1, o.Height)}, UserAgent: v.userAgent, BackgroundColor: color, JavaScriptEnabled: true, DOMStorage: true, DevTools: o.DevTools}); err != nil {
+	if err := n.CreateWebView(services.WebViewSpec{
+		InitializationScripts: scripts,
+		ID:                    v.id,
+		WindowID:              w.id,
+		Bounds:                services.Bounds{Width: max(1, o.Width), Height: max(1, o.Height)},
+		UserAgent:             v.userAgent,
+		BackgroundColor:       color,
+		JavaScriptEnabled:     true,
+		DOMStorage:            true,
+		DevTools:              o.DevTools,
+		Incognito:             incognito,
+		Embedded:              embedded,
+	}); err != nil {
 		return nil, err
 	}
 	if w.webViews == nil {
@@ -109,6 +168,156 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 			dispatch(func() { v.url = u; v.loading = false; h.NavigationCommitted(u); h.LoadFinished() })
 		},
 		TitleChange: func(title string) { dispatch(func() { v.title = title; h.TitleChanged(title) }) },
+		LoadError: func(u string, code int, description string) {
+			dispatch(func() { v.loading = false; h.LoadFailed(u, code, description) })
+		},
+		WillNavigate: func(u string) bool {
+			if v.closed || w.closed || w.a.closed || h == nil {
+				return true
+			}
+			unasked := v.unaskedURL != "" && u == v.unaskedURL
+			if unasked {
+				v.unaskedURL = ""
+			}
+			reload := v.reloadURL != "" && u == v.reloadURL
+			if reload {
+				v.reloadURL = ""
+				unasked = true
+			}
+			return h.WillNavigate(backend.Navigation{URL: u, IsMainFrame: true, UserInitiated: !unasked, Unasked: unasked, Reload: reload})
+		},
+		NewWindowFull: func(targetURL string, _, isUserTrigger bool) {
+			dispatch(func() {
+				win := h.NewWindow(backend.NewWindowRequest{URL: targetURL, UserInitiated: isUserTrigger})
+				if win != nil && targetURL != "" {
+					win.LoadURL(targetURL)
+				}
+			})
+		},
+		DownloadStartFull: func(u, _, suggestedName, downloadID string) bool {
+			dispatch(func() {
+				path := h.DownloadStarted(u, suggestedName)
+				if controls, ok := v.native.(services.WebViewControls); ok {
+					_ = controls.WebViewResolveDownload(v.id, downloadID, path != "", path)
+				}
+			})
+			return true
+		},
+		DownloadEnd: func(u, path string, success bool) {
+			dispatch(func() {
+				var dlErr error
+				if !success {
+					dlErr = fmt.Errorf("mygo: download failed")
+				}
+				h.DownloadFinished(u, path, dlErr)
+			})
+		},
+		AudioState: func(playing bool) {
+			dispatch(func() {
+				if v.audible != playing {
+					v.audible = playing
+					h.AudibleChanged(playing)
+				}
+			})
+		},
+		WindowExit: func() { dispatch(func() { h.ClosedByPage() }) },
+		RenderExited: func(reason string, code int) {
+			dispatch(func() {
+				msg := reason
+				if msg == "" {
+					msg = fmt.Sprintf("code %d", code)
+				}
+				h.RenderProcessGone(msg)
+			})
+		},
+		Drop: func(_ float64, _ float64, paths []string) {
+			dispatch(func() {
+				if len(paths) > 0 {
+					v.droppedFiles = slices.Clone(paths)
+				}
+			})
+		},
+		PermissionRequest: func(requestID, origin string, resources []string) {
+			dispatch(func() {
+				allow := h.PermissionRequested(webviewPermissionKinds(resources), origin)
+				if controls, ok := v.native.(services.WebViewControls); ok {
+					_ = controls.WebViewResolvePermission(v.id, requestID, allow, resources)
+				}
+			})
+		},
+		HTTPAuthRequest: func(requestID, hostPort, realm string) {
+			dispatch(func() {
+				authHost, port := hostPort, 0
+				if hName, pStr, splitErr := net.SplitHostPort(hostPort); splitErr == nil {
+					authHost = hName
+					if n, convErr := strconv.Atoi(pStr); convErr == nil {
+						port = n
+					}
+				}
+				resp := h.AuthRequested(backend.AuthRequest{Host: authHost, Port: port, Realm: realm, Scheme: "basic"})
+				action := "cancel"
+				if !resp.Default && (resp.Username != "" || resp.Password != "") {
+					action = "confirm"
+				}
+				if controls, ok := v.native.(services.WebViewControls); ok {
+					_ = controls.WebViewResolveHTTPAuth(v.id, requestID, action, resp.Username, resp.Password)
+				}
+			})
+		},
+		SSLError: func(ev services.WebViewSSLError) {
+			dispatch(func() {
+				allow := false
+				if h.HandlesCertificateErrors() {
+					certHost := ""
+					if parsed, parseErr := url.Parse(ev.URL); parseErr == nil {
+						certHost = parsed.Hostname()
+					}
+					allow = h.CertificateError(backend.CertificateError{URL: ev.URL, Host: certHost, Error: ev.ErrorName, Certificate: ev.CertDER})
+				}
+				if controls, ok := v.native.(services.WebViewControls); ok {
+					_ = controls.WebViewResolveSSLError(v.id, ev.RequestID, allow)
+				}
+			})
+		},
+		KeyEvent: func(ev services.WebViewKeyEvent) {
+			dispatch(func() {
+				if v == w.page || w.handler == nil {
+					return
+				}
+				var mods backend.Modifiers
+				if ev.Shift {
+					mods |= backend.ModShift
+				}
+				if ev.Ctrl {
+					mods |= backend.ModCtrl
+				}
+				if ev.Alt {
+					mods |= backend.ModAlt
+				}
+				if ev.Meta {
+					mods |= backend.ModSuper
+				}
+				if ev.Kind == "tab-out" {
+					if sf, ok := w.a.session.Platform().(services.SurfaceFocus); ok {
+						_ = sf.FocusSurface(w.id)
+					}
+					w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.WebViewTabOut, WebView: v, Mods: mods & backend.ModShift})
+					return
+				}
+				if ev.Kind == "key" {
+					if k := domKeyToBackend(ev.Key, ev.Code); k != backend.KeyUnknown {
+						w.handler.SurfaceEvent(backend.SurfaceEvent{
+							Kind:    backend.WebViewKey,
+							WebView: v,
+							Key:     k,
+							Code:    backend.KeyCodeForDOM(ev.Code),
+							Mods:    mods,
+							Repeat:  ev.Repeat,
+						})
+					}
+				}
+			})
+		},
 	})
 	if pointer, ok := n.(services.WebViewPointerInput); ok {
 		if err := pointer.SetWebViewPointerEvents(v.id, true); err != nil {
@@ -177,22 +386,35 @@ func (v *webView) do(f func() error) {
 		}
 	}
 }
-func (v *webView) LoadURL(u string) { v.do(func() error { return v.native.WebViewLoadURL(v.id, u) }) }
+func (v *webView) LoadURL(u string) {
+	v.unaskedURL = u
+	v.do(func() error { return v.native.WebViewLoadURL(v.id, u) })
+}
 func (v *webView) LoadHTML(content, base string) {
 	if base != "" {
+		v.unaskedURL = base
 		content = "<base href=\"" + html.EscapeString(base) + "\">" + content
 	}
 	v.do(func() error { return v.native.WebViewLoadHTML(v.id, content) })
 }
-func (v *webView) LoadFile(path, fragment string) {
-	u := url.URL{Scheme: "file", Path: path, Fragment: fragment}
+func (v *webView) LoadFile(path, _ string) {
+	u := url.URL{Scheme: "file", Path: path}
 	v.LoadURL(u.String())
 }
-func (v *webView) Reload(bool) { v.do(func() error { return v.native.WebViewReload(v.id) }) }
+func (v *webView) Reload(ignoreCache bool) {
+	v.reloadURL = v.url
+	if ignoreCache {
+		if controls, ok := v.native.(services.WebViewControls); ok {
+			v.do(func() error { return controls.WebViewReloadIgnoreCache(v.id) })
+			return
+		}
+	}
+	v.do(func() error { return v.native.WebViewReload(v.id) })
+}
 func (v *webView) Eval(script string) {
 	v.do(func() error { _, err := v.native.WebViewEvaluateScript(v.id, script); return err })
 }
-func (v *webView) CallAsyncFunction(script string, done func(string, error)) {
+func (v *webView) CallAsyncFunction(body string, done func(string, error)) {
 	if done == nil {
 		return
 	}
@@ -200,8 +422,58 @@ func (v *webView) CallAsyncFunction(script string, done func(string, error)) {
 		done("", host.ErrClosed)
 		return
 	}
-	value, err := v.native.WebViewEvaluateScript(v.id, script)
+	if controls, ok := v.native.(services.WebViewControls); ok {
+		value, err := controls.WebViewEvaluateAsyncScript(v.id, body)
+		done(value, err)
+		return
+	}
+	value, err := v.native.WebViewEvaluateScript(v.id, body)
 	done(value, err)
+}
+func (v *webView) IsAudible() bool { return v.audible }
+func (v *webView) SetAudioMuted(muted bool) {
+	v.audioMuted = muted
+	if controls, ok := v.native.(services.WebViewControls); ok {
+		v.do(func() error { return controls.SetWebViewAudioMuted(v.id, muted) })
+	} else {
+		v.w.a.serviceError = backend.ErrUnsupported
+	}
+}
+func (v *webView) IsAudioMuted() bool { return v.audioMuted }
+func (v *webView) SessionState() []byte {
+	if v.closed {
+		return nil
+	}
+	controls, ok := v.native.(services.WebViewControls)
+	if !ok {
+		return nil
+	}
+	state, err := controls.WebViewSerializeState(v.id)
+	if err != nil {
+		v.w.a.serviceError = err
+		return nil
+	}
+	return state
+}
+func (v *webView) RestoreSessionState(state []byte) bool {
+	if v.closed || len(state) == 0 {
+		return false
+	}
+	controls, ok := v.native.(services.WebViewControls)
+	if !ok {
+		return false
+	}
+	restored, err := controls.WebViewRestoreState(v.id, state)
+	if err != nil {
+		v.w.a.serviceError = err
+		return false
+	}
+	return restored
+}
+func (v *webView) DroppedFiles() []string {
+	files := v.droppedFiles
+	v.droppedFiles = nil
+	return files
 }
 func (v *webView) StopLoading() { v.do(func() error { return v.native.WebViewStopLoading(v.id) }) }
 func (v *webView) GoBack()      { v.do(func() error { return v.native.WebViewGoBack(v.id) }) }
@@ -466,8 +738,36 @@ func (c controllerCookies) DeleteCookie(target string, cookie services.WebViewCo
 	return c.native.DeleteWebViewCookie(c.id, target, cookie)
 }
 func (c controllerCookies) ClearCookies() error { return c.native.ClearWebViewCookies(c.id) }
+func (c appController) NewDataStore(opts backend.DataStoreOptions) (backend.DataStore, error) {
+	if !opts.Ephemeral {
+		return nil, fmt.Errorf("%w: persistent isolated webview data stores", backend.ErrUnsupported)
+	}
+	eph, ok := c.a.session.Platform().(services.EphemeralWebStore)
+	if !ok {
+		return nil, backend.ErrUnsupported
+	}
+	if c.a.ephemeralStore != nil && !c.a.ephemeralStore.closed {
+		return nil, fmt.Errorf("%w: only one active ephemeral webview data store is supported", backend.ErrUnsupported)
+	}
+	if cookies := eph.EphemeralCookieStore(); cookies != nil {
+		_ = cookies.ClearCookies()
+	}
+	_ = eph.ClearEphemeralWebStorage()
+	ds := &webDataStore{controller: &c, ephemeral: true}
+	c.a.ephemeralStore = ds
+	return ds, nil
+}
 func (c appController) webStore(store backend.DataStore) (services.CookieStore, error) {
 	if store != nil {
+		ds, ok := store.(*webDataStore)
+		if !ok || ds.closed || ds != c.a.ephemeralStore || !ds.ephemeral {
+			return nil, backend.ErrUnsupported
+		}
+		if eph, ok := c.a.session.Platform().(services.EphemeralWebStore); ok {
+			if cookies := eph.EphemeralCookieStore(); cookies != nil {
+				return cookies, nil
+			}
+		}
 		return nil, backend.ErrUnsupported
 	}
 	if n, ok := c.a.session.Platform().(services.DefaultCookieStore); ok {
@@ -478,7 +778,7 @@ func (c appController) webStore(store backend.DataStore) (services.CookieStore, 
 			continue
 		}
 		for id, v := range w.webViews {
-			if !v.closed {
+			if !v.closed && !v.incognito {
 				return controllerCookies{v.native, id}, nil
 			}
 		}
@@ -492,20 +792,182 @@ func (c appController) ClearBrowsingData(store backend.DataStore, kinds backend.
 		}
 		return
 	}
-	n, err := c.webStore(store)
-	if err == nil {
-		switch {
-		case kinds.All():
-			err = fmt.Errorf("%w: complete browsing-data deletion including service workers, CacheStorage and HSTS", backend.ErrUnsupported)
-		case kinds == backend.SiteDataCookies:
-			err = n.ClearCookies()
-		default:
-			err = fmt.Errorf("%w: ArkWeb does not expose selective storage/cache deletion", backend.ErrUnsupported)
+	var err error
+	if store != nil {
+		ds, ok := store.(*webDataStore)
+		if !ok || ds.closed || ds != c.a.ephemeralStore || !ds.ephemeral {
+			err = backend.ErrUnsupported
+		} else if eph, ok := c.a.session.Platform().(services.EphemeralWebStore); !ok {
+			err = backend.ErrUnsupported
+		} else if !kinds.All() && kinds&^(backend.SiteDataCookies|backend.SiteDataLocalStorage|backend.SiteDataIndexedDB) != 0 {
+			err = fmt.Errorf("%w: ephemeral store cannot selectively clear caches or service workers", backend.ErrUnsupported)
+		} else if !kinds.All() && ((kinds&backend.SiteDataLocalStorage != 0) != (kinds&backend.SiteDataIndexedDB != 0)) {
+			err = fmt.Errorf("%w: ArkWeb clears localStorage and IndexedDB together", backend.ErrUnsupported)
+		} else {
+			var errs []error
+			if kinds&backend.SiteDataCookies != 0 || kinds.All() {
+				if cookies := eph.EphemeralCookieStore(); cookies != nil {
+					if e := cookies.ClearCookies(); e != nil {
+						errs = append(errs, e)
+					}
+				}
+			}
+			if kinds&(backend.SiteDataLocalStorage|backend.SiteDataIndexedDB) != 0 || kinds.All() {
+				if e := eph.ClearEphemeralWebStorage(); e != nil {
+					errs = append(errs, e)
+				}
+			}
+			err = errors.Join(errs...)
 		}
+	} else if kinds.All() || kinds&backend.SiteDataServiceWorkers != 0 {
+		err = fmt.Errorf("%w: complete browsing-data deletion including service workers, CacheStorage and HSTS", backend.ErrUnsupported)
+	} else if (kinds&backend.SiteDataLocalStorage != 0) != (kinds&backend.SiteDataIndexedDB != 0) {
+		err = fmt.Errorf("%w: ArkWeb clears localStorage and IndexedDB together", backend.ErrUnsupported)
+	} else {
+		wd, hasWD := c.a.session.Platform().(services.DefaultWebData)
+		var errs []error
+		if kinds&backend.SiteDataCookies != 0 {
+			n, storeErr := c.webStore(nil)
+			if storeErr != nil {
+				errs = append(errs, storeErr)
+			} else if e := n.ClearCookies(); e != nil {
+				errs = append(errs, e)
+			}
+		}
+		if kinds&backend.SiteDataCaches != 0 {
+			if !hasWD {
+				errs = append(errs, backend.ErrUnsupported)
+			} else if e := wd.ClearDefaultResourceCache(); e != nil {
+				errs = append(errs, e)
+			}
+		}
+		if kinds&(backend.SiteDataLocalStorage|backend.SiteDataIndexedDB) != 0 {
+			if !hasWD {
+				errs = append(errs, backend.ErrUnsupported)
+			} else if e := wd.ClearDefaultWebStorage(); e != nil {
+				errs = append(errs, e)
+			}
+		}
+		err = errors.Join(errs...)
 	}
 	if done != nil {
 		done(err)
 	}
+}
+func (c appController) ClearCookies(store backend.DataStore, done func(error)) {
+	n, err := c.webStore(store)
+	if err == nil {
+		err = n.ClearCookies()
+	}
+	if done != nil {
+		done(err)
+	}
+}
+func webviewPermissionKinds(resources []string) []string {
+	var kinds []string
+	add := func(k string) {
+		if !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	for _, r := range resources {
+		switch r {
+		case "TYPE_VIDEO_CAPTURE", "camera":
+			add("camera")
+		case "TYPE_AUDIO_CAPTURE", "microphone":
+			add("microphone")
+		case "geolocation":
+			add("geolocation")
+		case "notifications":
+			add("notifications")
+		default:
+			if s := strings.ToLower(strings.TrimPrefix(r, "TYPE_")); s != "" {
+				add(s)
+			}
+		}
+	}
+	return kinds
+}
+func domKeyToBackend(key, code string) backend.Key {
+	switch key {
+	case "Enter":
+		return backend.KeyEnter
+	case "Escape":
+		return backend.KeyEscape
+	case "Backspace":
+		return backend.KeyBackspace
+	case "Tab":
+		return backend.KeyTab
+	case " ", "Spacebar":
+		return backend.KeySpace
+	case "Delete":
+		return backend.KeyDelete
+	case "Insert":
+		return backend.KeyInsert
+	case "Home":
+		return backend.KeyHome
+	case "End":
+		return backend.KeyEnd
+	case "PageUp":
+		return backend.KeyPageUp
+	case "PageDown":
+		return backend.KeyPageDown
+	case "ArrowUp":
+		return backend.KeyUp
+	case "ArrowDown":
+		return backend.KeyDown
+	case "ArrowLeft":
+		return backend.KeyLeft
+	case "ArrowRight":
+		return backend.KeyRight
+	case "ContextMenu":
+		return backend.KeyContextMenu
+	case "BrowserBack":
+		return backend.KeyBack
+	case "BrowserForward":
+		return backend.KeyForward
+	case "F1":
+		return backend.KeyF1
+	case "F2":
+		return backend.KeyF2
+	case "F3":
+		return backend.KeyF3
+	case "F4":
+		return backend.KeyF4
+	case "F5":
+		return backend.KeyF5
+	case "F6":
+		return backend.KeyF6
+	case "F7":
+		return backend.KeyF7
+	case "F8":
+		return backend.KeyF8
+	case "F9":
+		return backend.KeyF9
+	case "F10":
+		return backend.KeyF10
+	case "F11":
+		return backend.KeyF11
+	case "F12":
+		return backend.KeyF12
+	}
+	if len(code) == 4 && strings.HasPrefix(code, "Key") {
+		c := code[3]
+		if c >= 'A' && c <= 'Z' {
+			return backend.KeyA + backend.Key(c-'A')
+		}
+	}
+	if len(code) == 6 && strings.HasPrefix(code, "Digit") {
+		c := code[5]
+		if c >= '0' && c <= '9' {
+			return backend.Key0 + backend.Key(c-'0')
+		}
+	}
+	runes := []rune(key)
+	if len(runes) == 1 {
+		return backend.KeyForRune(runes[0])
+	}
+	return backend.KeyUnknown
 }
 func (c appController) ListCookies(store backend.DataStore, u string, done func([]backend.Cookie, error)) {
 	if done == nil {
