@@ -1,0 +1,217 @@
+{
+  "date": "2026-11-17",
+  "environment": {
+    "target": "127.0.0.1:16110",
+    "device": "PCEMU-FD00",
+    "arch": "arm64-v8a",
+    "apiVersion": 26,
+    "compatibleSdkVersion": "6.0.0(20)",
+    "sdk": "/Applications/DevEco-Studio.app/Contents"
+  },
+  "hostAndUnitChecks": [
+    {
+      "repo": "/Volumes/PSSD/code/go/openharmony-ability-c",
+      "command": "OHOS_SDK_NATIVE=/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native bash scripts/test.sh",
+      "result": "PASS"
+    },
+    {
+      "repo": "/Volumes/PSSD/code/go/openharmony-ability-go",
+      "command": "$OHOS_GO_ROOT/bin/go test -count=1 ./...",
+      "packagesPassed": [
+        "internal/driver/audio",
+        "internal/filewatch",
+        "internal/host",
+        "internal/services",
+        "internal/typography"
+      ],
+      "result": "PASS"
+    },
+    {
+      "repo": "/Volumes/PSSD/code/go/openharmony-ability-go/adapters/mygo",
+      "command": "$OHOS_GO_ROOT/bin/go test -count=1 -tags=mygo_custom_backend ./...",
+      "packagesPassed": [
+        "adapters/mygo/internal/backend"
+      ],
+      "result": "PASS"
+    },
+    {
+      "repo": "/Volumes/PSSD/code/go/openharmony-ability-go/adapters/viva",
+      "command": "$OHOS_GO_ROOT/bin/go test -count=1 -tags=viva_custom_backend ./...",
+      "packagesPassed": [
+        "adapters/viva/internal/backend"
+      ],
+      "result": "PASS"
+    }
+  ],
+  "representativeAttempts": [
+    {
+      "attempt": 1,
+      "example": "integration",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "dfe3c1181cc209b1d43379e144b44d8327efd6e088d86fb8615acdc234e27661",
+      "librarySha256": "82a95fa8240bac61bdac67eb21aac9afbf5d2df24a56fe1d156de4b22ed0861c",
+      "result": "FAIL",
+      "failures": [
+        "request-suspend-delay failed on opaque string ID ('suspend-1')",
+        "mainline surface focus failed with OH_ABILITY_ERROR_UNSUPPORTED under RTLD_LOCAL N-API loading"
+      ],
+      "fixes": [
+        "internal/driver/cgo/extras.go: added suspendDelays int->string handle table",
+        "openharmony-ability-c/ability/src/focus.c: added dlopen('libace_ndk.z.so', RTLD_LAZY | RTLD_LOCAL) fallback"
+      ]
+    },
+    {
+      "attempt": 2,
+      "example": "integration",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "be13c1a2ccf5bfdd14400226c28e383ebba5ded501e665e5a92c696c941a58b3",
+      "librarySha256": "783eec4373cd6105b99fe4e97ccd40caa21c5e81650a117b191fea0a0879815f",
+      "result": "FAIL",
+      "failures": [
+        "extras: plugin probe file-icon (path): status=-5 Error: No matching resource is found based on the resource ID",
+        "mainline: mainline web focus state: \"false\" <nil>"
+      ],
+      "fixes": [
+        "plugins/files/src/main/ets/FilesPlugin.ets: multi-ResourceManager, DrawableDescriptor, and ArkUI ComponentSnapshot fallback for getFileIcon",
+        "plugins/webview/src/main/ets/WebviewPlugin.ets: added .id(...) + .focusable(true), FocusController.requestFocus, and ensureWebEngineInitialized on default-* store actions",
+        "plugins/window/src/main/ets/WindowPlugin.ets: main-window set-shadow-radius no-op and 801/1300004 guards",
+        "internal/validation/mainline.go: added waitWebFocusState focus propagation poll"
+      ]
+    },
+    {
+      "attempt": 3,
+      "example": "integration",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "d97ed5b68aa28c9f2d8a8ab64a3b78292b3591a3f47b3748fa0c473a1770a4f3",
+      "librarySha256": "349b11e6c9259c4637423254c5fac1eedba6c0796c13bfe8f0d6879aa6baa919",
+      "result": "FAIL",
+      "failures": [
+        "mainline: mainline async eval: \"\" ability plugin: status=-5 Error: Unable to start async WebView script:"
+      ],
+      "notes": "basic, capabilities, extras (FileIcon, TrashItem, WindowControls, EphemeralWebStore), mainline focus/viewport/cookies, and video all passed",
+      "fixes": [
+        "plugins/webview/src/main/ets/WebviewPlugin.ets: switched evaluateAsyncScript from controller.runJavaScriptExt to controller.runJavaScript + decodeRunJavaScriptString"
+      ]
+    },
+    {
+      "attempt": 4,
+      "example": "integration",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "70f456d85330b78e8f303ae986d77e79aa67d6f5dfaec0b5b98f6fb5ba0f6cb2",
+      "librarySha256": "349b11e6c9259c4637423254c5fac1eedba6c0796c13bfe8f0d6879aa6baa919",
+      "result": "PASS",
+      "runs": [
+        {
+          "name": "integration-mygo",
+          "command": "python3 scripts/verify-emulator.py --target 127.0.0.1:16110 --framework mygo --restart --click 0.5 0.42 --recreate --resize --background --name integration-mygo",
+          "framework": "mygo",
+          "initialFrames": 2,
+          "finalFrames": 10,
+          "clicksObserved": 1,
+          "extrasPassed": true,
+          "webControlsPassed": true,
+          "error": "",
+          "result": "PASS"
+        },
+        {
+          "name": "integration-viva",
+          "command": "python3 scripts/verify-emulator.py --target 127.0.0.1:16110 --framework viva --restart --select --click 0.20 0.25 --recreate --resize --background --close --name integration-viva",
+          "framework": "viva",
+          "initialFrames": 4,
+          "finalFrames": 17,
+          "clicksObserved": 1,
+          "extrasPassed": true,
+          "webControlsPassed": true,
+          "error": "",
+          "result": "PASS"
+        }
+      ]
+    }
+  ],
+  "standalonePackages": [
+    {
+      "example": "ability",
+      "framework": "ability",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "c2bdfa2d8c7cb8537ba0415828a5e0ae229b8862f3bb30c71dc2cef6e83813c1",
+      "librarySha256": "bdfa9e30b03c90b44bccf3431691cac3aabe0edcc81d42f3ecb50fe97f936d96",
+      "command": "python3 scripts/verify-emulator.py --target 127.0.0.1:16110 --framework ability --restart --recreate --resize --background --name standalone-ability",
+      "initialFrames": 3,
+      "finalFrames": 15,
+      "extrasPassed": true,
+      "webControlsPassed": true,
+      "error": "",
+      "result": "PASS"
+    },
+    {
+      "example": "mygo-counter",
+      "framework": "mygo",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "4b43bea2220cbd6ba2977fe07a14ff181174446978edd0588200701ca621c435",
+      "librarySha256": "2120e540395ee503729aa67dbdbab61934756d9fd58f088382a28c0f19a569ab",
+      "command": "python3 scripts/verify-emulator.py --target 127.0.0.1:16110 --framework mygo --restart --recreate --resize --background --name standalone-mygo-counter",
+      "initialFrames": 2,
+      "finalFrames": 8,
+      "extrasPassed": true,
+      "webControlsPassed": true,
+      "error": "",
+      "result": "PASS"
+    },
+    {
+      "example": "viva-hello",
+      "framework": "viva",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "76e7342616f2db525790b28fc7a83eed209f942de167b951d57d33fe9487829b",
+      "librarySha256": "c4312300c277a13e103efca21a75b8c54105ea0b768ea582a93cb68f1b5ed843",
+      "command": "python3 scripts/verify-emulator.py --target 127.0.0.1:16110 --framework viva --restart --recreate --resize --background --name standalone-viva-hello",
+      "initialFrames": 3,
+      "finalFrames": 12,
+      "extrasPassed": true,
+      "webControlsPassed": true,
+      "error": "",
+      "result": "PASS"
+    },
+    {
+      "example": "mygo-text-input",
+      "framework": "mygo",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "6c9893bce492b251bbea0daf4545a84c2ddf66ad7d7ca39ec7c8373138b96e41",
+      "librarySha256": "3b980df08c859acfd4003b728d79d489fca1c1464333d8ca0f531d9e8bd85734",
+      "command": "python3 scripts/verify-emulator.py --target 127.0.0.1:16110 --framework mygo --restart --recreate --resize --background --name standalone-mygo-text-input",
+      "initialFrames": 3,
+      "finalFrames": 11,
+      "extrasPassed": true,
+      "webControlsPassed": true,
+      "error": "",
+      "result": "PASS"
+    },
+    {
+      "example": "viva-textfield",
+      "framework": "viva",
+      "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "hapSha256": "ee6c1817c4109cff967386b0ae5301b59c55bd8b67a6751b95c9884e33a61c58",
+      "librarySha256": "ce50de84d8427e20d559cc1b07a3cb2c756b0c60bfd98070e1c7769b2f33854c",
+      "command": "python3 scripts/verify-emulator.py --target 127.0.0.1:16110 --framework viva --restart --recreate --resize --background --name standalone-viva-textfield",
+      "initialFrames": 3,
+      "finalFrames": 14,
+      "extrasPassed": true,
+      "webControlsPassed": true,
+      "error": "",
+      "result": "PASS"
+    }
+  ],
+  "restoredIntegration": {
+    "example": "integration",
+    "framework": "mygo",
+    "hapPath": "/Volumes/PSSD/code/go/openharmony-ability-go/examples/hap/entry/build/default/outputs/default/entry-default-unsigned.hap",
+    "hapSha256": "4633c4f4f118e1c958223243b65a88ad1dcd7f701cdd2006d89f31813fb4010f",
+    "librarySha256": "957059acae2267d723c9a770b3b5899369ceb89b187168c7e3abd98358866617",
+    "command": "python3 scripts/verify-emulator.py --target 127.0.0.1:16110 --framework mygo --restart --name integration-restored",
+    "initialFrames": 2,
+    "finalFrames": 2,
+    "extrasPassed": true,
+    "webControlsPassed": true,
+    "error": "",
+    "result": "PASS"
+  }
+}

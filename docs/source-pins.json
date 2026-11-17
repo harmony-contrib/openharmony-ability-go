@@ -7,29 +7,29 @@
   },
   "viva": {
     "repository": "https://github.com/richerfu/viva",
-    "revision": "ee506c7db1a5f79973ebf853d4873e21fa862e98",
+    "revision": "638d5761ad652a46cb345f481ef0ba673ef2c5c4",
     "baselineRevision": "167de96c059bd3c8b4f06f600ac10b6c7d75bf16"
   },
   "mygo": {
     "repository": "https://github.com/richerfu/mygo",
-    "revision": "87afb020be065c005a55d709e9baefc4fe6e5fd8",
+    "revision": "65f2689b33d9b94174e257234349bbed101a93fc",
     "baselineRevision": "3737de09d8a7481580f528f5dd774ca462478aa2"
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "acf510f1aafe73c3c5b058f07a3b8f84d7089994",
+    "revision": "8f335202187092b4b157aa539028de96220fd6b1",
     "baselineRevision": "093d60fd34b0542449b625ca6399953c2133ad34"
   },
   "arktsHost": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability",
-    "revision": "fe2a5360d276eb5ad1b036b54d3f29ad8238015b",
-    "note": "PR #128 adds native-keyboard WebView creation, passive pointer events, component geometry/root sizing, default cleanup and notification presentation. It remains unmerged; all 14 original BuildProfile.ets edits are preserved.",
+    "revision": "6698b62931fa06f02131dcde51460cb26ab3725f",
+    "note": "PR #128 adds native-keyboard WebView creation, passive pointer events, component geometry/root sizing, default cleanup, notification presentation, and the 2026-11-17 files/system-state/window/webview platform capability completions. It remains unmerged; all 14 original BuildProfile.ets edits are preserved.",
     "pullRequest": "https://github.com/harmony-contrib/openharmony-ability/pull/128",
-    "status": "OPEN; lint, SDK build and hooks passed. DevEco integration initialization probes pass; full keyboard/focus and phone validation remain pending.",
+    "status": "OPEN; rustfmt, oxk format/lint, and 3-arch clippy passed. Local DevEco integration and standalone emulator probes pass; physical phone validation remains pending.",
     "baseMainRevision": "b8259a44a267a4df9ec2a19ab6e12a97458b67f3"
   },
   "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
-  "runtime": "validation-gpu-video-20261116.json: representative-24 HAP 0815c01030cf6191e41ed06608bb071995bead380fe9a98a0e247a418e2a1071 passes visible SDR video playback, paused red/blue seeks, close/reopen and surface resize/detach regression on DevEco 127.0.0.1:16110. Initialization CPU/GPU probes pass. HDR, all standalone examples and selected phone validation remain incomplete; phone signing is still missing.",
+  "runtime": "validation-capabilities-20261117.json: integration (mygo + viva) and 5 standalone arm64 HAPs (ability, mygo-counter, viva-hello, mygo-text-input, viva-textfield) pass on DevEco 127.0.0.1:16110 (PCEMU-FD00, API 26) with extras=1 and web-controls=1. Previous SDR video regression is recorded in validation-gpu-video-20261116.json. Physical phone signing and hardware HDR display verification remain pending.",
   "exactSources": "These revisions pin source dependencies, including the explicitly identified open Ability PR. Every artifact retains its actual build-time revision and working-tree digest in its validation record; later source or documentation commits do not change that identity.",
   "sourceOnlyValidation": "Keyboard route host checks are in build/webview-keyboard-20261116; current runtime/failure scope is recorded separately in validation-runtime-repair-20261116.json. Neither CPU decode probes nor host GL doubles prove visible GPU video or HDR."
 }
