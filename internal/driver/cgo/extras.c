@@ -49,8 +49,8 @@ int og_window_set_shadow_radius(uint64_t token, int64_t window_id, bool enabled,
                                 double radius) {
   OHAbility_WindowShadowRequest r = {
       .window_id = window_id, .enabled = enabled, .radius = radius};
-  return OHAbility_Window_SetShadowRadius(&r, NULL, window_extra_done,
-                                          (void *)(uintptr_t)token);
+  return OHAbility_Window_SetShadow(&r, NULL, window_extra_done,
+                                    (void *)(uintptr_t)token);
 }
 static void title_button_rect_done(
     int s, const OHAbility_WindowTitleButtonRectResponse *r, const char *e,
@@ -136,23 +136,24 @@ int og_system_get_power_status(uint64_t token) {
                                             (void *)(uintptr_t)token);
 }
 
-static void suspend_req_done(int s, const OHAbility_PreventSleepResponse *r,
+static void suspend_req_done(int s, const OHAbility_SuspendDelayResponse *r,
                              const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->id && r->id[0],
                         (char *)(r ? r->id : NULL), (char *)e);
 }
 int og_system_request_suspend_delay(uint64_t token, const char *reason) {
-  OHAbility_PreventSleepRequest r = {.reason = reason};
+  OHAbility_SuspendDelayRequest r = {.reason = reason};
   return OHAbility_SystemState_RequestSuspendDelay(&r, NULL, suspend_req_done,
                                                    (void *)(uintptr_t)token);
 }
 
-static void suspend_cancel_done(int s, const OHAbility_ReleaseSleepResponse *r,
+static void suspend_cancel_done(int s,
+                                const OHAbility_CancelSuspendDelayResponse *r,
                                 const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r && r->accepted, NULL, (char *)e);
 }
 int og_system_cancel_suspend_delay(uint64_t token, const char *id) {
-  OHAbility_ReleaseSleepRequest r = {.id = id};
+  OHAbility_CancelSuspendDelayRequest r = {.id = id};
   return OHAbility_SystemState_CancelSuspendDelay(
       &r, NULL, suspend_cancel_done, (void *)(uintptr_t)token);
 }

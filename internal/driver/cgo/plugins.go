@@ -408,19 +408,26 @@ func (p *Platform) ShowNotification(options services.Notification) error {
 	for i, item := range options.Actions {
 		actions[i] = C.OHAbility_NotificationAction{id: a.str(item.ID), label: a.str(item.Label)}
 	}
-	native := C.OHAbility_ShowNotificationOptionsRequest{tag: a.str(options.Tag), title: a.str(options.Title), body: a.str(options.Body), actions: C.OHAbility_NotificationActionList{data: (*C.OHAbility_NotificationAction)(memory), length: C.size_t(len(actions))}, silent: C.bool(options.Silent), group: a.str(options.Group), image: a.bytes(options.Image), sender_name: a.str(options.SenderName)}
+	native := C.OHAbility_ShowNotificationRequest{
+		tag:             a.str(options.Tag),
+		title:           a.str(options.Title),
+		body:            a.str(options.Body),
+		actions:         C.OHAbility_NotificationActionList{data: (*C.OHAbility_NotificationAction)(memory), length: C.size_t(len(actions))},
+		has_silent:      C.bool(options.Silent),
+		silent:          C.bool(options.Silent),
+		has_group:       C.bool(options.Group != ""),
+		group:           a.str(options.Group),
+		has_sender_name: C.bool(options.SenderName != ""),
+		sender_name:     a.str(options.SenderName),
+		has_image:       C.bool(len(options.Image) > 0),
+		image:           a.bytes(options.Image),
+		has_avatar:      C.bool(len(options.SenderAvatar) > 0),
+		avatar:          a.bytes(options.SenderAvatar),
+		has_slot:        C.bool(options.Social),
+		slot:            a.str(map[bool]string{true: "social"}[options.Social]),
+	}
 	if a.err != nil {
 		return a.err
-	}
-	if options.Social || len(options.SenderAvatar) > 0 {
-		request := C.OHAbility_ShowNotificationAvatarRequest{options: native, avatar: a.bytes(options.SenderAvatar)}
-		if a.err != nil {
-			return a.err
-		}
-		if options.Social {
-			return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification_social(t, &request) })
-		}
-		return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification_avatar(t, &request) })
 	}
 	return acceptedPlugin(func(t C.uint64_t) C.int { return C.og_plugin_notification(t, &native, nil) })
 }

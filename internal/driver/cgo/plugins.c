@@ -394,11 +394,11 @@ int og_plugin_prompt(uint64_t token, const OHAbility_WindowPromptRequest *r) {
                                      (void *)(uintptr_t)token);
 }
 int og_plugin_notification(uint64_t token,
-                           const OHAbility_ShowNotificationOptionsRequest *r,
+                           const OHAbility_ShowNotificationRequest *r,
                            const char *tag) {
   if (r)
-    return OHAbility_Notification_ShowWithOptions(r, NULL, notification_done,
-                                                  (void *)(uintptr_t)token);
+    return OHAbility_Notification_Show(r, NULL, notification_done,
+                                       (void *)(uintptr_t)token);
   OHAbility_DismissNotificationRequest d = {.tag = tag};
   return OHAbility_Notification_Dismiss(&d, NULL, notification_done,
                                         (void *)(uintptr_t)token);
@@ -481,15 +481,4 @@ int og_plugin_languages(uint64_t token) {
   OHAbility_PreferredLanguagesRequest r = {0};
   return OHAbility_SystemState_PreferredLanguages(&r, NULL, languages_done,
                                                   (void *)(uintptr_t)token);
-}
-
-int og_plugin_notification_avatar(
-    uint64_t token, const OHAbility_ShowNotificationAvatarRequest *r) {
-  return OHAbility_Notification_ShowWithAvatar(r, NULL, notification_done,
-                                               (void *)(uintptr_t)token);
-}
-int og_plugin_notification_social(
-    uint64_t token, const OHAbility_ShowNotificationAvatarRequest *r) {
-  return OHAbility_Notification_ShowSocial(r, NULL, notification_done,
-                                         (void *)(uintptr_t)token);
 }

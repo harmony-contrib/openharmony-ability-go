@@ -9,7 +9,7 @@ import shutil
 import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
-ORIGINALS={'mygo-counter': ['mygo', 'examples/counter-native'], 'mygo-gallery': ['mygo', 'examples/gallery'], 'mygo-text-input': ['mygo', 'examples/text-input'], 'viva-hello': ['viva', 'examples/guides/hello'], 'viva-textfield': ['viva', 'examples/guides/textfield'], 'viva-input': ['viva', 'examples/guides/input']}
+ORIGINALS={'mygo-counter': ['mygo', 'examples/counter-native'], 'mygo-gallery': ['mygo', 'examples/gallery'], 'mygo-text-input': ['mygo', 'examples/text-input'], 'mygo-music': ['mygo', '.', 'mygo-music'], 'viva-hello': ['viva', 'examples/guides/hello'], 'viva-textfield': ['viva', 'examples/guides/textfield'], 'viva-input': ['viva', 'examples/guides/input']}
 def run(args,**kw):
     print('+ '+' '.join(map(str,args)),flush=True)
     subprocess.run(list(map(str,args)),check=True,**kw)
@@ -59,18 +59,24 @@ def main():
     cwd=ROOT/'examples/ability' if args.example=='ability' else ROOT/'examples/integration'
     extra=[]
     if args.example in ORIGINALS:
-        framework,subpackage=ORIGINALS[args.example]
-        source=ROOT.parent/framework
-        cwd=source;package='./'+subpackage
+        spec=ORIGINALS[args.example]
+        framework,subpackage=spec[0],spec[1]
+        repo_name=spec[2] if len(spec)>2 else framework
+        source=ROOT.parent/repo_name
+        cwd=source;package='.' if subpackage=='.' else './'+subpackage
         wiring=build/'ability_go_host.go'
         wiring.write_text("//go:build openharmony && cgo\n\npackage main\nimport adapter \"github.com/harmony-contrib/openharmony-ability-go/adapters/"+framework+"\"\nfunc init(){adapter.Register(\""+framework+"\",func()error{main();return nil})}\n")
+        target_dir=source if subpackage=='.' else source/subpackage
         overlay=build/'overlay.json'
-        overlay.write_text(json.dumps({'Replace':{str(source/subpackage/'ability_go_host.go'):str(wiring)}}))
+        overlay.write_text(json.dumps({'Replace':{str(target_dir/'ability_go_host.go'):str(wiring)}}))
         modfile=build/'app.mod'
         mod=(source/'go.mod').read_text()
         mod+='\nrequire (\n github.com/harmony-contrib/openharmony-ability-go v0.0.0\n github.com/harmony-contrib/openharmony-ability-go/adapters/'+framework+' v0.0.0\n)\n'
         mod+='\nreplace github.com/harmony-contrib/openharmony-ability-go => '+str(ROOT)+'\n'
         mod+='replace github.com/harmony-contrib/openharmony-ability-go/adapters/'+framework+' => '+str(ROOT/'adapters'/framework)+'\n'
+        if repo_name!=framework:
+            mod_path={'mygo':'github.com/egoist/mygo','viva':'github.com/vivaui/viva'}[framework]
+            mod+='replace '+mod_path+' => '+str(ROOT.parent/framework)+'\n'
         modfile.write_text(mod)
         original_sum=source/'go.sum'
         if original_sum.exists():shutil.copy2(original_sum,build/'app.sum')

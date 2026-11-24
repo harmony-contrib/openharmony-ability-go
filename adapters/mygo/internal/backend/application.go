@@ -219,6 +219,7 @@ func (t *tray) SetTitle(title string) {
 	t.title = title
 	t.updateTooltip()
 }
+func (t *tray) SetTitleMonospaced(bool) {}
 func (t *tray) SetToolTip(tip string) {
 	t.tip = tip
 	t.updateTooltip()

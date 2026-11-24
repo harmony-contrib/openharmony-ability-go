@@ -61,7 +61,7 @@ func init() {
 		if err := app.OnClipboardChange(func() { vivaClipboardChanges++ }); err != nil {
 			return err
 		}
-		return ui.Run(app.Config{Title: "Viva on OpenHarmony", Width: 640, Height: 480}, page)
+		return ui.Run(app.Config{Title: "Viva on OpenHarmony", Width: 640, Height: 480}, ui.PageConfig{View: page})
 	}, viva.WithDiagnostics(func() string {
 		return fmt.Sprintf("Viva model clicks=%d input=%q clipboard-changes=%d", vivaClicks, name, vivaClipboardChanges)
 	}))

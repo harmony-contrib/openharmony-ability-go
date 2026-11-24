@@ -14,11 +14,15 @@ import (
 )
 
 type webView struct {
-	a      *Adapter
-	native services.WebView
-	id     string
-	config app.BackendWebViewConfig
-	closed bool
+	a         *Adapter
+	native    services.WebView
+	id        string
+	config    app.BackendWebViewConfig
+	title     string
+	loading   bool
+	canGoBack bool
+	canGoFwd  bool
+	closed    bool
 }
 
 func (a *Adapter) bindWeb(h *app.BackendWebHost) {
@@ -107,12 +111,34 @@ func (a *Adapter) openWebView(c app.BackendWebViewConfig) (app.BackendWebView, e
 	a.webViews[c.ID] = v
 	notify := func(phase app.BackendWebLoadPhase, u string) {
 		_ = a.session.Post(func() {
-			if !v.closed && !a.closed && c.OnLoad != nil {
-				c.OnLoad(app.BackendWebLoad{Phase: phase, URL: u})
+			if v.closed || a.closed {
+				return
+			}
+			v.loading = phase != app.BackendWebLoadFinished
+			if phase == app.BackendWebLoadFinished {
+				if back, err := native.WebViewCanGoBack(v.id); err == nil {
+					v.canGoBack = back
+				}
+				if fwd, err := native.WebViewCanGoForward(v.id); err == nil {
+					v.canGoFwd = fwd
+				}
+			}
+			if c.OnLoad != nil {
+				c.OnLoad(app.BackendWebLoad{Phase: phase, URL: u, Title: v.title})
 			}
 		})
 	}
-	native.WatchWebView(v.id, services.WebViewCallbacks{PageBegin: func(u string) { notify(app.BackendWebLoadStarted, u) }, PageEnd: func(u string) { notify(app.BackendWebLoadCommitted, u); notify(app.BackendWebLoadFinished, u) }})
+	native.WatchWebView(v.id, services.WebViewCallbacks{
+		PageBegin: func(u string) { notify(app.BackendWebLoadStarted, u) },
+		PageEnd:   func(u string) { notify(app.BackendWebLoadCommitted, u); notify(app.BackendWebLoadFinished, u) },
+		TitleChange: func(title string) {
+			_ = a.session.Post(func() {
+				if !v.closed && !a.closed {
+					v.title = title
+				}
+			})
+		},
+	})
 	if err := a.syncWebViews(); err != nil {
 		v.Close()
 		return nil, err
@@ -181,6 +207,39 @@ func (v *webView) Focus() {
 func (v *webView) PostMessage(text string) {
 	b, _ := json.Marshal(text)
 	v.Eval("window.viva && window.viva.onmessage && window.viva.onmessage(" + string(b) + ")")
+}
+func (v *webView) Title() string {
+	if v.closed {
+		return ""
+	}
+	return v.title
+}
+func (v *webView) CanGoBack() bool {
+	if v.closed {
+		return false
+	}
+	if back, err := v.native.WebViewCanGoBack(v.id); err == nil {
+		v.canGoBack = back
+	}
+	return v.canGoBack
+}
+func (v *webView) CanGoForward() bool {
+	if v.closed {
+		return false
+	}
+	if fwd, err := v.native.WebViewCanGoForward(v.id); err == nil {
+		v.canGoFwd = fwd
+	}
+	return v.canGoFwd
+}
+func (v *webView) IsLoading() bool {
+	if v.closed {
+		return false
+	}
+	return v.loading
+}
+func (v *webView) ProcessFailure() app.BackendWebProcessFailure {
+	return app.BackendWebProcessNoFailure
 }
 func (v *webView) Close() {
 	if v.closed {

@@ -12,7 +12,7 @@ import (
 func init() {
 	clicks := 0
 	viva.Register("ability", func() error {
-		return ui.Run(app.Config{Title: "Ability Go", Width: 640, Height: 480}, func(c ui.C) {
+		return ui.Run(app.Config{Title: "Ability Go", Width: 640, Height: 480}, ui.PageConfig{View: func(c ui.C) {
 			ui.Column(c).Fill().Pad(24).Gap(16).Children(func() {
 				ui.Text(c, "Ability Go · 自定义后端").FontSize(24)
 				if ui.Button(c, fmt.Sprintf("Click +1 / Clicks: %d", clicks)).Width(300).Clicked() {
@@ -20,7 +20,7 @@ func init() {
 				}
 				ui.Text(c, "Go UI → adapter → Ability → GLES / XComponent")
 			})
-		})
+		}})
 	}, viva.WithDiagnostics(func() string { return fmt.Sprintf("Ability model clicks=%d", clicks) }))
 }
 func main() {}

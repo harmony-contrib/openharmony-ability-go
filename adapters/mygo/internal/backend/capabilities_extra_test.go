@@ -454,14 +454,22 @@ func TestMyGoWindowControlsTitleBarFlyoutActiveAndInput(t *testing.T) {
 
 	w.SetContentProtection(true)
 	w.SetHasShadow(false)
-	w.SetVibrancy("acrylic")
+	w.SetVibrancy("sidebar")
 	w.SetInputRegion([]backend.Rect{{X: 1, Y: 2, Width: 30, Height: 40}})
 	w.SetInputRegion(nil)
 	if err := a.session.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(p.privacyCalls, []bool{true}) || w.HasShadow() || !w.ShowsMaterial() || len(p.blurRadii) != 1 || p.blurRadii[0] <= 0 {
+	if !reflect.DeepEqual(p.privacyCalls, []bool{true}) || w.HasShadow() || w.ShowsMaterial() || len(p.blurRadii) != 1 || p.blurRadii[0] <= 0 {
 		t.Fatalf("privacy=%v shadow=%t mat=%t blur=%v", p.privacyCalls, w.HasShadow(), w.ShowsMaterial(), p.blurRadii)
+	}
+	w.opts.Transparent = true
+	w.SetVibrancy("acrylic")
+	if err := a.session.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if !w.ShowsMaterial() {
+		t.Fatalf("transparent vibrancy window did not report ShowsMaterial")
 	}
 	if !reflect.DeepEqual(p.inputResets, []bool{false, true}) || len(p.inputRegions[0]) != 1 {
 		t.Fatalf("input regions=%v resets=%v", p.inputRegions, p.inputResets)

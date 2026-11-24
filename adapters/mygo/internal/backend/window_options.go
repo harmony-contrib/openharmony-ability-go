@@ -150,7 +150,9 @@ func (w *window) SetVibrancy(material string) {
 		return wc.SetWindowBlur(w.id, radius)
 	}, func() {
 		w.vibrancy = material
-		w.materialShown = material != ""
+		// Opaque XComponent surfaces clear alpha=0 pixels to black; only report
+		// a visible backing material when the window itself is transparent.
+		w.materialShown = material != "" && w.opts.Transparent
 	})
 }
 func (w *window) ShowsMaterial() bool { return w.materialShown }
