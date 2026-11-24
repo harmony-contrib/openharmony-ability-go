@@ -72,11 +72,17 @@ func (w *window) applyInitialOptions() {
 	} else if o.Maximized {
 		w.Maximize()
 	}
-	if w.a.applicationMenu != nil {
-		w.SetMenu(nil)
-	}
-	if o.AutoHideMenu {
-		w.SetAutoHideMenu(true)
+	if w.id == 0 {
+		if w.a.applicationMenu != nil {
+			w.SetMenu(nil)
+		}
+		if o.AutoHideMenu {
+			w.SetAutoHideMenu(true)
+		}
+	} else if w.a.applicationMenu != nil || o.AutoHideMenu {
+		// Sub-window MenuBarComponent mounts when the sub-window first presents.
+		// Calling MenuPlugin synchronously before Show blocks on menu attachment.
+		w.pendingMenu = true
 	}
 }
 func (w *window) StartDrag() {

@@ -283,3 +283,49 @@ func TestSubWindowOptionsUseMainDensityBeforeSurfaceArrives(t *testing.T) {
 		t.Fatal(p.queried)
 	}
 }
+
+type menuMultiPlatform struct {
+	*multiPlatform
+	menuIDs    []int
+	visibleIDs []int
+}
+
+func (p *menuMultiPlatform) SetMenubarItems(id int, items []services.MenuItem) error {
+	p.menuIDs = append(p.menuIDs, id)
+	return p.Platform.SetMenubarItems(id, items)
+}
+
+func (p *menuMultiPlatform) SetMenubarVisible(id int, on bool) error {
+	p.visibleIDs = append(p.visibleIDs, id)
+	return p.Platform.SetMenubarVisible(id, on)
+}
+
+func TestSubWindowDefersInitialMenuUntilSurfaceCreated(t *testing.T) {
+	base := &multiPlatform{Platform: testsupport.New(), leaseDevice: &leaseDevice{t: t}}
+	p := &menuMultiPlatform{multiPlatform: base}
+	a := &Adapter{session: host.New(p), device: p}
+	if err := a.session.Attach(a); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = addWindow(t, a)
+	dispatchSurface(t, a, 0, host.SurfaceCreated)
+	a.SetApplicationMenu(&backend.Menu{Items: []*backend.MenuItem{{ID: 1, Label: "App", Visible: true, Enabled: true}}})
+	p.menuIDs, p.visibleIDs = nil, nil
+
+	opts := defaultWindowOptions()
+	opts.Title, opts.Width, opts.Height = "Settings", 640, 480
+	opts.AutoHideMenu = true
+	value, err := a.NewWindow(&opts, new(multiEvents))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := value.(*window)
+	drain(t, a)
+	if len(p.menuIDs) != 0 || len(p.visibleIDs) != 0 {
+		t.Fatalf("sub-window called menu plugin before surface created: menu=%v visible=%v", p.menuIDs, p.visibleIDs)
+	}
+	dispatchSurface(t, a, sub.id, host.SurfaceCreated)
+	if !reflect.DeepEqual(p.menuIDs, []int{sub.id}) || !reflect.DeepEqual(p.visibleIDs, []int{sub.id}) {
+		t.Fatalf("expected deferred sub-window menu sync on SurfaceCreated, got menu=%v visible=%v", p.menuIDs, p.visibleIDs)
+	}
+}

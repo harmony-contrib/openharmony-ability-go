@@ -318,6 +318,15 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		if w.page != nil {
 			w.syncPage()
 		}
+		if w.pendingMenu {
+			w.pendingMenu = false
+			if w.a.applicationMenu != nil {
+				w.SetMenu(w.menu)
+			}
+			if w.opts.AutoHideMenu {
+				w.SetAutoHideMenu(true)
+			}
+		}
 		if w.accessTree != nil {
 			w.UpdateAccessibility(w.accessTree)
 		}
@@ -622,6 +631,7 @@ type window struct {
 	refreshRateKnown    bool
 	refreshRate         float64
 	wantShow, wantFocus bool
+	pendingMenu         bool
 	pendingWindow       []func()
 
 	accessIDs       services.AccessibilityIDs
