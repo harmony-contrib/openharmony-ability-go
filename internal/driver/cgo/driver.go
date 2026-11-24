@@ -251,6 +251,7 @@ func GoAbilityEvent(raw *C.OGEvent) {
 			p.drainOpenURL(false)
 		}
 		if e.Kind == host.ConfigurationChanged {
+			p.invalidateAccessibilityState()
 			e.Configuration = p.Configuration()
 			e.Dark = e.Configuration.Dark
 		}

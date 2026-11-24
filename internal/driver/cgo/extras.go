@@ -4,6 +4,7 @@ package cgo
 
 /*
 #include <stdlib.h>
+#include "bridge.h"
 #include "extras.h"
 */
 import "C"
@@ -43,7 +44,11 @@ func finishExtra(token uint64, r extraResult) {
 
 func invokeExtra(start func(C.uint64_t) C.int) (extraResult, error) {
 	inPluginCall.Add(1)
-	defer inPluginCall.Add(-1)
+	C.og_plugin_call_enter()
+	defer func() {
+		C.og_plugin_call_leave()
+		inPluginCall.Add(-1)
+	}()
 	token := pluginCalls.next.Add(1)
 	ch := make(chan extraResult, 1)
 	extraCalls.Lock()

@@ -1,5 +1,7 @@
 //go:build openharmony && cgo
 
+#define _POSIX_C_SOURCE 200809L
+
 #include "bridge.h"
 #include "plugins.h"
 #include <arkui/ui_input_event.h>
@@ -12,6 +14,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 extern int GoAbilityInit(void);
 extern void GoAbilityEvent(OGEvent *event);
@@ -60,6 +63,36 @@ static void forget_sub_surface(uint32_t id) {
 static int window_focused;
 static _Atomic pthread_t application_thread;
 static atomic_int application_thread_live;
+static atomic_int plugin_calls_in_flight;
+static pthread_mutex_t first_frame_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t first_frame_cond = PTHREAD_COND_INITIALIZER;
+static bool first_frame_waiting;
+static uint32_t first_frame_window;
+static bool first_frame_done;
+
+void og_surface_first_frame_abort(void) {
+  pthread_mutex_lock(&first_frame_lock);
+  if (first_frame_waiting) {
+    first_frame_done = true;
+    pthread_cond_broadcast(&first_frame_cond);
+  }
+  pthread_mutex_unlock(&first_frame_lock);
+}
+void og_surface_first_frame_notify(uint32_t window_id) {
+  pthread_mutex_lock(&first_frame_lock);
+  if (first_frame_waiting && first_frame_window == window_id) {
+    first_frame_done = true;
+    pthread_cond_broadcast(&first_frame_cond);
+  }
+  pthread_mutex_unlock(&first_frame_lock);
+}
+void og_plugin_call_enter(void) {
+  atomic_fetch_add(&plugin_calls_in_flight, 1);
+  og_surface_first_frame_abort();
+}
+void og_plugin_call_leave(void) {
+  atomic_fetch_sub(&plugin_calls_in_flight, 1);
+}
 int og_is_application_thread(void) {
   return atomic_load(&application_thread_live) &&
          pthread_equal(atomic_load(&application_thread), pthread_self());
@@ -188,6 +221,7 @@ static void app_quit(void *state, int result) {
   (void)result;
   GoAbilityQuit();
   atomic_store(&application_thread_live, 0);
+  og_surface_first_frame_abort();
   pthread_mutex_lock(&present_lock);
   og_gl_shutdown();
   pthread_mutex_unlock(&present_lock);
@@ -431,6 +465,47 @@ static void app_event(void *state, const OHAbility_Event *e) {
     return;
   }
   GoAbilityEvent(&out);
+  if (e->kind == OH_ABILITY_EVENT_SURFACE_CREATED)
+    og_surface_first_frame_notify(e->window_id);
+}
+static void on_surface_created(uint32_t window_id, const OHAbility_Event *event,
+                               void *userdata) {
+  (void)userdata;
+  bool wait = window_id > 0 && atomic_load(&application_thread_live) &&
+              atomic_load(&plugin_calls_in_flight) == 0;
+  if (!wait) {
+    (void)OHAbility_PostEvent(event);
+    return;
+  }
+  pthread_mutex_lock(&first_frame_lock);
+  first_frame_waiting = true;
+  first_frame_window = window_id;
+  first_frame_done = false;
+  pthread_mutex_unlock(&first_frame_lock);
+
+  if (OHAbility_PostEvent(event) != OH_ABILITY_ERROR_OK) {
+    pthread_mutex_lock(&first_frame_lock);
+    first_frame_waiting = false;
+    pthread_mutex_unlock(&first_frame_lock);
+    return;
+  }
+
+  struct timespec deadline;
+  clock_gettime(CLOCK_REALTIME, &deadline);
+  deadline.tv_nsec += 200 * 1000 * 1000;
+  if (deadline.tv_nsec >= 1000 * 1000 * 1000) {
+    deadline.tv_sec += 1;
+    deadline.tv_nsec -= 1000 * 1000 * 1000;
+  }
+  pthread_mutex_lock(&first_frame_lock);
+  while (!first_frame_done && atomic_load(&plugin_calls_in_flight) == 0 &&
+         atomic_load(&application_thread_live)) {
+    if (pthread_cond_timedwait(&first_frame_cond, &first_frame_lock,
+                               &deadline) != 0)
+      break;
+  }
+  first_frame_waiting = false;
+  pthread_mutex_unlock(&first_frame_lock);
 }
 static void before_detach(napi_env env, void *userdata) {
   (void)env;
@@ -517,7 +592,8 @@ int og_register(napi_env env, napi_value exports) {
   OHAbility_SetBackPressInterceptor(intercept_back, NULL);
   OHAbility_HostCallbacks hooks = {.before_render_detach = before_detach,
                                    .before_render_detach_window =
-                                       before_detach_window};
+                                       before_detach_window,
+                                   .surface_created = on_surface_created};
   if ((rc = OHAbility_SetHostCallbacks(&hooks, NULL)))
     return rc;
   napi_property_descriptor properties[] = {

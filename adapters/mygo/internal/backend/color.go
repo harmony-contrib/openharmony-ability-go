@@ -4,6 +4,7 @@ package mygo
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/egoist/mygo/backend/render"
@@ -13,10 +14,48 @@ import (
 )
 
 func (w *window) invalidateDisplay() {
+	w.displaySeeded = false
 	w.refreshRateKnown = false
 	w.colorKnown = false
 	w.colorCapabilities = services.DisplayColorInfo{}
 	w.colorUnavailable = 0
+}
+
+// seedDisplay caches refresh rate and color capabilities from the placement
+// display resolved before a sub-window is shown so its initial frame needs no
+// synchronous ArkTS display/geometry round-trips.
+func (w *window) seedDisplay(displayID int64, displays []services.Display) {
+	if w.closed {
+		return
+	}
+	w.displaySeeded = true
+	w.refreshRate, w.refreshRateKnown = 0, true
+	for _, d := range displays {
+		if d.ID == displayID && d.RefreshRate > 0 && !math.IsInf(d.RefreshRate, 0) && !math.IsNaN(d.RefreshRate) {
+			w.refreshRate = d.RefreshRate
+			break
+		}
+	}
+	w.colorCapabilities, w.colorKnown, w.colorUnavailable = services.DisplayColorInfo{}, true, 0
+	if native, ok := w.a.session.Platform().(services.DisplayColor); ok {
+		if info, err := native.DisplayColor(displayID); err == nil {
+			w.colorCapabilities = info
+		} else {
+			w.a.serviceError = err
+		}
+	}
+}
+
+// refreshSeededDisplay re-populates a hidden sub-window's display metadata
+// right before Show() if an intermediate DisplaysChanged event (such as desktop
+// available-area updates during sub-window creation) cleared the initial seed.
+func (w *window) refreshSeededDisplay() {
+	if w.closed || w.id <= 0 || !w.opts.Surface || w.currentSurface().Valid() || (w.displaySeeded && w.refreshRateKnown && w.colorKnown) {
+		return
+	}
+	if id, _, displays, supported, err := w.initialDisplayPlacement(); supported && err == nil {
+		w.seedDisplay(id, displays)
+	}
 }
 
 // Read services before acquiring the presentation lock. They may synchronously

@@ -181,20 +181,20 @@ func (a *Adapter) RestoreWindowState(opts *backend.WindowOptions, pixels backend
 var _ backend.WindowStateWindow = (*window)(nil)
 var _ backend.WindowStateBackend = (*Adapter)(nil)
 
-func (w *window) initialDisplayPlacement() (int64, services.Bounds, bool, error) {
+func (w *window) initialDisplayPlacement() (int64, services.Bounds, []services.Display, bool, error) {
 	if _, ok := w.a.session.Platform().(services.DesktopWindows); !ok {
-		return 0, services.Bounds{}, false, nil
+		return 0, services.Bounds{}, nil, false, nil
 	}
 	system, err := w.a.system()
 	if err != nil {
-		return 0, services.Bounds{}, true, err
+		return 0, services.Bounds{}, nil, true, err
 	}
 	displays, err := system.Displays()
 	if err != nil {
-		return 0, services.Bounds{}, true, err
+		return 0, services.Bounds{}, nil, true, err
 	}
 	if len(displays) == 0 {
-		return 0, services.Bounds{}, true, fmt.Errorf("mygo: no displays available")
+		return 0, services.Bounds{}, nil, true, fmt.Errorf("mygo: no displays available")
 	}
 	space := services.NewDisplaySpace(displays)
 	o := w.opts
@@ -214,9 +214,9 @@ func (w *window) initialDisplayPlacement() (int64, services.Bounds, bool, error)
 	}
 	id, pixels, ok := space.Place(rect, o.StateBounds != nil)
 	if !ok {
-		return 0, services.Bounds{}, true, fmt.Errorf("mygo: invalid initial window bounds")
+		return 0, services.Bounds{}, nil, true, fmt.Errorf("mygo: invalid initial window bounds")
 	}
-	return id, pixels, true, nil
+	return id, pixels, displays, true, nil
 }
 
 func (w *window) PlaceFlyout(f backend.Flyout, size backend.Size) {

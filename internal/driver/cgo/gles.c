@@ -15,6 +15,7 @@
  * lease. Every lease unbinds before releasing that lock, so the main thread
  * can synchronously destroy an EGL surface before disposing XComponent. */
 extern void og_unlock_window(void);
+extern void og_surface_first_frame_notify(uint32_t window_id);
 static EGLDisplay display = EGL_NO_DISPLAY;
 typedef struct {
   EGLContext context;
@@ -28,6 +29,7 @@ static EGLConfig configs[3];
 static bool config_checked[3], no_config, no_config_checked;
 
 static EGLSurface active_surface = EGL_NO_SURFACE;
+static uint32_t active_window_id;
 typedef struct {
   uint32_t window_id;
   EGLSurface surface;
@@ -337,6 +339,7 @@ int og_gl_begin_window_color(uint32_t window_id, uint64_t generation, int w,
   }
   active_surface = entry->surface;
   active_context = entry->context;
+  active_window_id = window_id;
   if (window)
     OHAbility_ReleaseNativeWindow(window);
   current = 1;
@@ -411,11 +414,15 @@ int og_gl_end(int present) {
   if (!leased || !current)
     return -3;
   int result = 0;
+  bool presented = false;
+  uint32_t presented_window = active_window_id;
   if (present && active_surface != EGL_NO_SURFACE) {
     if (!eglSwapBuffers(display, active_surface))
       result = fail("eglSwapBuffers");
-    else
+    else {
       atomic_fetch_add(&gpu_presents, 1);
+      presented = true;
+    }
   }
   if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE,
                       EGL_NO_CONTEXT) &&
@@ -425,7 +432,10 @@ int og_gl_end(int present) {
   leased = false;
   active_surface = EGL_NO_SURFACE;
   active_context = NULL;
+  active_window_id = 0;
   og_unlock_window();
+  if (presented)
+    og_surface_first_frame_notify(presented_window);
   return result;
 }
 

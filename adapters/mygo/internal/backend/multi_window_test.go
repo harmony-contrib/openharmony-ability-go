@@ -329,3 +329,89 @@ func TestSubWindowDefersInitialMenuUntilSurfaceCreated(t *testing.T) {
 		t.Fatalf("expected deferred sub-window menu sync on SurfaceCreated, got menu=%v visible=%v", p.menuIDs, p.visibleIDs)
 	}
 }
+
+func TestSubWindowFirstFramePresentsSynchronouslyBeforeMenuSync(t *testing.T) {
+	base := &multiPlatform{Platform: testsupport.New(), leaseDevice: &leaseDevice{t: t}}
+	p := &menuMultiPlatform{multiPlatform: base}
+	a := &Adapter{session: host.New(p), device: p}
+	if err := a.session.Attach(a); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = addWindow(t, a)
+	dispatchSurface(t, a, 0, host.SurfaceCreated)
+	a.SetApplicationMenu(&backend.Menu{Items: []*backend.MenuItem{{ID: 1, Label: "App", Visible: true, Enabled: true}}})
+	p.menuIDs, p.visibleIDs = nil, nil
+
+	opts := defaultWindowOptions()
+	opts.Surface = true
+	opts.Title, opts.Width, opts.Height = "Settings", 780, 640
+	opts.TitleBarStyle = "hidden"
+	opts.AutoHideMenu = true
+	h := new(multiEvents)
+	value, err := a.NewWindow(&opts, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := value.(*window)
+	if p.leaseDevice.resources != 1 {
+		t.Fatalf("expected NewWindow to pre-warm sub-window renderer on retained resource context, got resources=%d", p.leaseDevice.resources)
+	}
+	if tb := sub.TitleBar(); tb != (backend.TitleBar{}) {
+		t.Fatalf("sub-window FloatPage should not report overlay TitleBar insets: %+v", tb)
+	}
+	target := &leaseTarget{d: p.leaseDevice}
+	r, err := newLeasedRenderer(sub, func() (render.Renderer, error) { return target, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Release()
+	if p.leaseDevice.resources != 2 {
+		t.Fatalf("expected newLeasedRenderer to pre-warm on retained resource context, got resources=%d", p.leaseDevice.resources)
+	}
+	h.frame = func() {
+		if h.frames == 1 {
+			if h.resized != 0 {
+				t.Fatalf("Resized ran before sub-window first frame (may trigger StateKey geometry IPC): resized=%d", h.resized)
+			}
+			if len(p.menuIDs) != 0 || len(p.visibleIDs) != 0 {
+				t.Fatalf("menu IPC ran before sub-window first frame: menu=%v visible=%v", p.menuIDs, p.visibleIDs)
+			}
+		}
+		if err := r.Render(&render.Scene{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub.seedDisplay(1, []services.Display{{ID: 1, RefreshRate: 120}})
+	// Simulate an available-area / DisplaysChanged event emitted while the
+	// sub-window is still hidden before Show() runs.
+	_ = a.Event(a.session, host.Event{Kind: host.DisplaysChanged})
+	if sub.displaySeeded || sub.refreshRateKnown || sub.colorKnown {
+		t.Fatalf("DisplaysChanged should invalidate display state: seeded=%t rate=%t color=%t", sub.displaySeeded, sub.refreshRateKnown, sub.colorKnown)
+	}
+	sub.seedDisplay(1, []services.Display{{ID: 1, RefreshRate: 120}})
+	sub.Show()
+	drain(t, a)
+	// HarmonyOS emits an initial windowRectChange (SurfaceMoved) right after
+	// showWindow(), before XComponent's OnSurfaceCreated fires. That initial
+	// rect notification must not wipe out the pre-seeded display capabilities
+	// before Frame 1 runs.
+	_ = a.session.Dispatch(host.Event{WindowID: sub.id, Kind: host.SurfaceMoved, Surface: host.Surface{OriginX: 80, OriginY: 40}})
+	if !sub.displaySeeded || !sub.colorKnown || !sub.refreshRateKnown || sub.refreshRate != 120 {
+		t.Fatalf("initial SurfaceMoved before SurfaceCreated wiped seeded display state: seeded=%t color=%t rate=%t(%.0f)", sub.displaySeeded, sub.colorKnown, sub.refreshRateKnown, sub.refreshRate)
+	}
+	p.presents = 0
+	dispatchSurface(t, a, sub.id, host.SurfaceCreated)
+	if sub.displaySeeded || !sub.colorKnown || !sub.refreshRateKnown {
+		t.Fatalf("SurfaceCreated should consume displaySeeded while retaining seeded capabilities: seeded=%t color=%t rate=%t", sub.displaySeeded, sub.colorKnown, sub.refreshRateKnown)
+	}
+	if h.frames != 1 || p.presents != 1 || h.resized != 1 {
+		t.Fatalf("expected synchronous first frame during SurfaceCreated, got frames=%d presents=%d resized=%d", h.frames, p.presents, h.resized)
+	}
+	if len(p.menuIDs) != 0 || len(p.visibleIDs) != 0 {
+		t.Fatalf("menu IPC should be posted after first frame, got menu=%v visible=%v", p.menuIDs, p.visibleIDs)
+	}
+	drain(t, a)
+	if !reflect.DeepEqual(p.menuIDs, []int{sub.id}) || !reflect.DeepEqual(p.visibleIDs, []int{sub.id}) {
+		t.Fatalf("expected posted sub-window menu sync after first frame, got menu=%v visible=%v", p.menuIDs, p.visibleIDs)
+	}
+}

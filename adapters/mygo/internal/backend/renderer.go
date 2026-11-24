@@ -49,10 +49,18 @@ type colorRenderer interface{ SetOutput(gles.ColorOutput) error }
 func newLeasedRenderer(w *window, create func() (render.Renderer, error)) (render.Renderer, error) {
 	r := &leasedRenderer{w: w, a: w.a, create: create}
 	if err := r.begin(gpu.ColorSRGB); err != nil {
-		if errors.Is(err, host.ErrSurfaceLost) {
+		if !errors.Is(err, host.ErrSurfaceLost) {
+			return nil, err
+		}
+		// Pre-warm shaders and GL objects on the retained resource context while a
+		// sub-window is still hidden so its first visible frame presents immediately.
+		res, ok := r.a.device.(gpu.ResourceGLES)
+		if !ok {
 			return r, nil
 		}
-		return nil, err
+		if err := res.BeginGLESResources(); err != nil {
+			return r, nil
+		}
 	}
 	err := r.ensureInner()
 	endErr := r.a.device.EndGLES(false)

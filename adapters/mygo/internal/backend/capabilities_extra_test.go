@@ -42,8 +42,10 @@ type extraMyGoPlatform struct {
 	geometry services.WindowGeometry
 
 	localeInfo    services.LocaleRegionInfo
+	localeCalls   int
 	savedLocale   string
 	pkgMeta       services.PackageMetadata
+	pkgCalls      int
 	netStatus     services.NetworkStatusInfo
 	powerStatus   services.PowerStatusInfo
 	delayID       int
@@ -125,13 +127,17 @@ func (*extraMyGoPlatform) WindowStateFor(int, bool) (bool, error)               
 func (*extraMyGoPlatform) SubWindowSurface(int) (host.Surface, bool)               { return host.Surface{}, false }
 
 func (p *extraMyGoPlatform) LocaleRegion() (services.LocaleRegionInfo, error) {
+	p.localeCalls++
 	return p.localeInfo, p.Err
 }
 func (p *extraMyGoPlatform) SetAppPreferredLanguage(tag string) (bool, error) {
 	p.savedLocale = tag
 	return p.Err == nil, p.Err
 }
-func (p *extraMyGoPlatform) PackageInfo() (services.PackageMetadata, error) { return p.pkgMeta, p.Err }
+func (p *extraMyGoPlatform) PackageInfo() (services.PackageMetadata, error) {
+	p.pkgCalls++
+	return p.pkgMeta, p.Err
+}
 func (p *extraMyGoPlatform) NetworkStatus() (services.NetworkStatusInfo, error) {
 	return p.netStatus, p.Err
 }
@@ -379,14 +385,23 @@ func TestMyGoExtraSystemDetailsShellPowerNetworkNowPlaying(t *testing.T) {
 	if reg := app.Region(); reg.Locale != "zh-CN" || reg.FirstWeekday != 1 || reg.HourCycle != 24 {
 		t.Fatal(reg)
 	}
+	if p.localeCalls != 1 {
+		t.Fatalf("localeCalls=%d want 1 (cached across PreferredLanguages and Region)", p.localeCalls)
+	}
 	if !app.SaveLocale("en-US") || p.savedLocale != "en-US" {
 		t.Fatal(p.savedLocale)
 	}
 	if tag, ok := app.SavedLocale(); !ok || tag != "zh-Hans" {
 		t.Fatalf("SavedLocale=%q %t", tag, ok)
 	}
+	if p.localeCalls != 2 {
+		t.Fatalf("localeCalls=%d want 2 after SaveLocale invalidation", p.localeCalls)
+	}
 	if pkg, ok := app.Package(); !ok || pkg.Identifier != "dev.ability.go.test" || pkg.Version != "1.2.3" {
 		t.Fatal(pkg, ok)
+	}
+	if _, ok := app.Package(); !ok || p.pkgCalls != 1 {
+		t.Fatalf("pkgCalls=%d want 1 (cached)", p.pkgCalls)
 	}
 
 	pwr := a.Power()
@@ -477,6 +492,15 @@ func TestMyGoWindowControlsTitleBarFlyoutActiveAndInput(t *testing.T) {
 	tb := w.TitleBar()
 	if tb.Height != 40 || tb.Right != 120 || tb.Bottom != 40 {
 		t.Fatalf("TitleBar=%+v", tb)
+	}
+	// Cached until surface/fullscreen invalidation; sub-windows return zero insets.
+	p.titleBtnRect = services.Bounds{X: 99, Y: 99, Width: 99, Height: 99}
+	if cached := w.TitleBar(); cached != tb {
+		t.Fatalf("TitleBar not cached: got %+v want %+v", cached, tb)
+	}
+	subTB := (&window{a: a, id: 2, opts: opts}).TitleBar()
+	if subTB != (backend.TitleBar{}) {
+		t.Fatalf("sub-window TitleBar=%+v, want zero", subTB)
 	}
 	start, end := a.WindowButtons()
 	if len(start) != 0 || !reflect.DeepEqual(end, []string{"minimize", "maximize", "close"}) {
@@ -614,4 +638,54 @@ func TestMyGoWebViewDataStoreAndExtendedCallbacks(t *testing.T) {
 		t.Fatalf("callbacks audible=%t dropped=%v newWin=%v dl=%v perm=%v auth=%v ssl=%v focus=%v", v.IsAudible(), v.DroppedFiles(), wh.newWindowURLs, p.resolvedDownload, p.resolvedPerm, p.resolvedAuth, p.resolvedSSL, p.focusSurfaces)
 	}
 	ds.Close()
+}
+
+type fileDialogPlatform struct {
+	*extraMyGoPlatform
+	files   []string
+	dialogs []services.FileDialog
+}
+
+func (p *fileDialogPlatform) ChooseFiles(d services.FileDialog) ([]string, error) {
+	p.dialogs = append(p.dialogs, d)
+	return append([]string(nil), p.files...), p.Err
+}
+
+func TestFileDialogSuffixFiltersAndParentWindow(t *testing.T) {
+	got := filters([]backend.FileFilter{
+		{Name: "Zip Archive", Extensions: []string{"zip", ".tar", "*.gz"}},
+		{Name: "All", Extensions: []string{"*"}},
+	})
+	want := []services.FileFilter{
+		{Name: "Zip Archive", Pattern: ".zip;.tar;.gz"},
+		{Name: "All", Pattern: "*"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("filters=%+v want %+v", got, want)
+	}
+	p := &fileDialogPlatform{extraMyGoPlatform: newExtraMyGoPlatform(), files: []string{"/tmp/demo.zip"}}
+	a := &Adapter{session: host.New(p)}
+	mainWin := &window{a: a, id: 0}
+	subWin := &window{a: a, id: 7, focused: true}
+	a.windows = []*window{mainWin, subWin}
+	a.Dialogs().ShowOpenDialog(nil, &backend.OpenDialogOptions{
+		Filters: []backend.FileFilter{{Name: "Zip", Extensions: []string{"zip"}}},
+	}, func(paths []string, err error) {
+		if err != nil || !reflect.DeepEqual(paths, []string{"/tmp/demo.zip"}) {
+			t.Fatalf("paths=%v err=%v", paths, err)
+		}
+	})
+	if err := a.session.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.dialogs) != 1 {
+		t.Fatalf("dialogs=%d want 1", len(p.dialogs))
+	}
+	gotDialog := p.dialogs[0]
+	if !gotDialog.HasParentWindow || gotDialog.ParentWindowID != 7 {
+		t.Fatalf("expected focused sub-window parent 7, got %+v", gotDialog)
+	}
+	if len(gotDialog.Filters) != 1 || gotDialog.Filters[0].Pattern != ".zip" {
+		t.Fatalf("filters=%+v want .zip", gotDialog.Filters)
+	}
 }

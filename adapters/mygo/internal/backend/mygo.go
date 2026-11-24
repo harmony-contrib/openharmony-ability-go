@@ -40,6 +40,10 @@ type Adapter struct {
 	powerWatched               bool
 	networkWatched             bool
 	savedLocale                string
+	localeKnown                bool
+	localeInfo                 services.LocaleRegionInfo
+	packageKnown               bool
+	packageInfo                services.PackageMetadata
 	nowPlayingActive           bool
 
 	serviceError  error
@@ -181,6 +185,7 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 		w.pendingWindow = append(w.pendingWindow, w.applyInitialOptions)
 	} else {
 		w.applyInitialOptions()
+		w.prewarmRenderer()
 	}
 	_ = a.session.Post(func() {
 		if !w.closed {
@@ -211,7 +216,11 @@ func (a *Adapter) removeWindow(w *window) {
 func (a *Adapter) Event(s *host.Session, e host.Event) error {
 	if e.Kind == host.DisplaysChanged || e.Kind == host.ConfigurationChanged || e.Kind == host.Foreground {
 		for _, w := range a.windows {
+			reseed := w.id > 0 && w.wantShow && !w.currentSurface().Valid()
 			w.invalidateDisplay()
+			if reseed {
+				w.refreshSeededDisplay()
+			}
 		}
 	}
 	if e.Kind == host.DisplaysChanged {
@@ -260,6 +269,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		if fullscreen != w.fullscreen {
 			w.fullscreen = fullscreen
+			w.titleBarKnown = false
 			if fullscreen {
 				w.handler.EnteredFullScreen()
 			} else {
@@ -288,7 +298,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		return nil
 	case host.SurfaceMoved:
-		w.invalidateDisplay()
+		if !w.displaySeeded {
+			w.invalidateDisplay()
+		}
 		w.surface = e.Surface
 		w.surface.WindowID = w.id
 		w.handler.Moved()
@@ -298,7 +310,12 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		return a.err
 	case host.SurfaceCreated, host.SurfaceChanged:
-		w.invalidateDisplay()
+		if e.Kind == host.SurfaceCreated && w.id > 0 && w.displaySeeded {
+			w.displaySeeded = false
+		} else {
+			w.invalidateDisplay()
+		}
+		w.titleBarKnown = false
 		if w.id == 0 {
 			for _, sub := range append([]*window(nil), a.windows...) {
 				if sub.id < 0 {
@@ -310,6 +327,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		w.surface = e.Surface
 		w.surface.WindowID = w.id
+		if e.Kind == host.SurfaceCreated && w.id > 0 && w.wantShow {
+			w.visible = true
+		}
 		if e.Focused && !w.focused {
 			w.focused = true
 			w.handler.Focused()
@@ -318,20 +338,38 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		if w.page != nil {
 			w.syncPage()
 		}
-		if w.pendingMenu {
-			w.pendingMenu = false
-			if w.a.applicationMenu != nil {
-				w.SetMenu(w.menu)
-			}
-			if w.opts.AutoHideMenu {
-				w.SetAutoHideMenu(true)
-			}
-		}
 		if w.accessTree != nil {
 			w.UpdateAccessibility(w.accessTree)
 		}
-		w.handler.Resized()
 		ev.Kind = backend.SurfaceResize
+		if e.Kind == host.SurfaceCreated && w.id > 0 && w.opts.Surface && w.visible && w.currentSurface().Valid() {
+			// Commit the sub-window's initial frame synchronously before Resized()
+			// (which may query window geometry for StateKey) or menu sync so
+			// OnSurfaceCreated completes with frame 1 already in the BufferQueue.
+			ev.Mods = w.mods
+			w.handler.SurfaceEvent(ev)
+			if !w.closed && a.err == nil && w.currentSurface().Valid() {
+				w.requested.Store(false)
+				w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFrame})
+			}
+			if !w.closed {
+				w.handler.Resized()
+			}
+			if w.pendingMenu {
+				w.pendingMenu = false
+				_ = a.session.Post(func() {
+					if !w.closed && !a.closed {
+						w.syncPendingMenu()
+					}
+				})
+			}
+			return a.err
+		}
+		w.handler.Resized()
+		if w.pendingMenu {
+			w.pendingMenu = false
+			w.syncPendingMenu()
+		}
 		w.RequestFrame()
 	case host.SurfaceDestroyed, host.Background:
 		if e.Kind == host.SurfaceDestroyed {
@@ -510,6 +548,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		ev.Kind = backend.KeyPressed
 		ev.Key = backend.KeyEnter
 	case host.ConfigurationChanged:
+		a.localeKnown = false
 		w.accessibilityEnabled(e.Configuration.AccessibilityEnabled)
 		if a.handler != nil {
 			a.handler.ThemeChanged()
@@ -625,11 +664,14 @@ type window struct {
 	id                  int
 	surface             host.Surface
 	created             bool
+	displaySeeded       bool
 	colorKnown          bool
 	colorCapabilities   services.DisplayColorInfo
 	colorUnavailable    uint8
 	refreshRateKnown    bool
 	refreshRate         float64
+	titleBarKnown       bool
+	titleBar            backend.TitleBar
 	wantShow, wantFocus bool
 	pendingMenu         bool
 	pendingWindow       []func()
@@ -639,11 +681,12 @@ type window struct {
 	accessTree      *backend.AccessTree
 	dragState       dragState
 
-	presenter       pixelPresenter
-	createPresenter func() (pixelPresenter, error)
-	menu            *backend.Menu
-	page            *webView
-	webViews        map[string]*webView
+	presenter         pixelPresenter
+	createPresenter   func() (pixelPresenter, error)
+	prewarmedRenderer render.Renderer
+	menu              *backend.Menu
+	page              *webView
+	webViews          map[string]*webView
 
 	backend.WindowBase
 	a                                *Adapter
@@ -661,6 +704,14 @@ type window struct {
 	composition                      backend.InputComposition
 }
 
+func (w *window) syncPendingMenu() {
+	if w.a.applicationMenu != nil {
+		w.SetMenu(w.menu)
+	}
+	if w.opts.AutoHideMenu {
+		w.SetAutoHideMenu(true)
+	}
+}
 func (w *window) Surface() backend.Surface {
 	if !w.opts.Surface {
 		return nil
@@ -706,6 +757,7 @@ func (w *window) ContentBounds() backend.Rect {
 func (w *window) IsVisible() bool { return w.visible && !w.closed }
 func (w *window) Show() {
 	w.wantShow, w.wantFocus = true, w.opts.Focusable
+	w.refreshSeededDisplay()
 	w.queueWindow(services.WindowRequest{Action: services.WindowShow}, func() {
 		w.visible = true
 		if w.page != nil {
@@ -762,6 +814,10 @@ func (w *window) close(destroy bool) {
 	for _, v := range w.webViews {
 		v.Close()
 	}
+	if w.prewarmedRenderer != nil {
+		w.prewarmedRenderer.Release()
+		w.prewarmedRenderer = nil
+	}
 	// Content releases its renderer through the renderer-owned resource lease.
 	// No outer lease is held when a UI callback closes its own window.
 	w.a.removeWindow(w)
@@ -782,7 +838,25 @@ func (w *window) Handle() uintptr {
 	return uintptr(w.id + 1)
 }
 func (w *window) Native() backend.SurfaceNative { return backend.SurfaceNative{} }
+func (w *window) prewarmRenderer() {
+	if w.closed || w.id <= 0 || !w.opts.Surface || w.prewarmedRenderer != nil || w.a.device == nil {
+		return
+	}
+	if _, ok := w.a.device.(gpu.ResourceGLES); !ok {
+		return
+	}
+	if r, err := w.makeRenderer(); err == nil {
+		w.prewarmedRenderer = r
+	}
+}
 func (w *window) NewRenderer() (render.Renderer, error) {
+	if r := w.prewarmedRenderer; r != nil {
+		w.prewarmedRenderer = nil
+		return r, nil
+	}
+	return w.makeRenderer()
+}
+func (w *window) makeRenderer() (render.Renderer, error) {
 	if _, ok := w.a.device.(gpu.ColorGLES); !ok {
 		return newLeasedRenderer(w, func() (render.Renderer, error) { return gles.New(glContext{w.a.device}, false) })
 	}

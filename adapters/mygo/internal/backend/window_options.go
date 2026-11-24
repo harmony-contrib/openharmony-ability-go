@@ -35,8 +35,12 @@ func (w *window) applyInitialOptions() {
 		w.queueWindow(services.WindowRequest{Action: services.WindowDecorations, On: false}, nil)
 	}
 	if o.TitleBarStyle == "hidden" || o.TitleBarStyle == "hiddenInset" {
-		w.queueWindow(services.WindowRequest{Action: services.WindowHeaderVisible, On: false}, nil)
-		w.queueWindow(services.WindowRequest{Action: services.WindowTitlebarButtonsVisible, On: !o.HideWindowButtons}, nil)
+		if w.id == 0 {
+			w.queueWindow(services.WindowRequest{Action: services.WindowHeaderVisible, On: false}, nil)
+			w.queueWindow(services.WindowRequest{Action: services.WindowTitlebarButtonsVisible, On: !o.HideWindowButtons}, nil)
+		} else if o.HideWindowButtons && !o.Frameless {
+			w.queueWindow(services.WindowRequest{Action: services.WindowDecorations, On: false}, nil)
+		}
 	}
 	if o.AlwaysOnTop {
 		w.queueWindow(services.WindowRequest{Action: services.WindowTopmost, On: true}, nil)
@@ -191,16 +195,27 @@ func (w *window) TitleBar() backend.TitleBar {
 	if w.opts.Frameless || w.fullscreen || w.opts.HideWindowButtons || w.opts.TitleBarStyle == "" || w.opts.TitleBarStyle == "default" {
 		return backend.TitleBar{}
 	}
-	if w.id >= 0 {
+	// Sub-windows render FloatPage's WindowTitleBar above XComponent rather than
+	// overlaying window buttons inside the client surface.
+	if w.id > 0 {
+		return backend.TitleBar{}
+	}
+	if w.titleBarKnown {
+		return w.titleBar
+	}
+	w.titleBarKnown = true
+	if w.id == 0 {
 		if wc, ok := w.a.session.Platform().(services.WindowControls); ok {
 			if rect, err := wc.WindowTitleButtonRect(w.id); err == nil && rect.Width > 0 && rect.Height > 0 {
 				right := max(0, rect.X) + rect.Width
 				bottom := max(0, rect.Y) + rect.Height
-				return backend.TitleBar{Height: max(w.opts.TitleBarHeight, bottom), Right: right, Bottom: bottom}
+				w.titleBar = backend.TitleBar{Height: max(w.opts.TitleBarHeight, bottom), Right: right, Bottom: bottom}
+				return w.titleBar
 			}
 		}
 	}
-	return backend.TitleBar{Height: max(w.opts.TitleBarHeight, 28), Right: 138}
+	w.titleBar = backend.TitleBar{Height: max(w.opts.TitleBarHeight, 28), Right: 138}
+	return w.titleBar
 }
 
 // Negative IDs reserve deferred native windows without colliding with real IDs.
@@ -230,12 +245,13 @@ func (w *window) ensureSubWindow() error {
 		r := o.StateBounds
 		cfg.X, cfg.Y, cfg.Width, cfg.Height = float64(r.X), float64(r.Y), float64(r.Width), float64(r.Height)
 	}
-	if id, pixels, supported, err := w.initialDisplayPlacement(); supported {
+	if id, pixels, displays, supported, err := w.initialDisplayPlacement(); supported {
 		if err != nil {
 			return err
 		}
 		cfg.HasDisplayID, cfg.DisplayID = true, id
 		cfg.X, cfg.Y, cfg.Width, cfg.Height = float64(pixels.X), float64(pixels.Y), float64(pixels.Width), float64(pixels.Height)
+		w.seedDisplay(id, displays)
 	}
 	if c := o.BackgroundColor; c != nil {
 		cfg.HasBackground = true

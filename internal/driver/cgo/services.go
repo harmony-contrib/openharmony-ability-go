@@ -40,6 +40,9 @@ type serviceState struct {
 	protocols               map[string]services.WebViewProtocolHandler
 	sysMu                   sync.RWMutex
 	sysCallbacks            services.SystemEventCallbacks
+	accessStateMu           sync.RWMutex
+	accessState             services.AccessibilityState
+	accessStateKnown        bool
 }
 
 var initialLink struct {
@@ -86,7 +89,33 @@ func (p *Platform) startServices(s *host.Session) {
 			return
 		}
 		report(acceptedPlugin(func(t C.uint64_t) C.int { return C.og_Accessibility_ObserveReduceMotion(t, &motion) }))
+		_, _ = p.refreshAccessibilityState()
 	}))
+}
+func (p *Platform) invalidateAccessibilityState() {
+	p.accessStateMu.Lock()
+	p.accessStateKnown = false
+	p.accessStateMu.Unlock()
+}
+func (p *Platform) cachedAccessibilityState() (services.AccessibilityState, bool) {
+	p.accessStateMu.RLock()
+	state, ok := p.accessState, p.accessStateKnown
+	p.accessStateMu.RUnlock()
+	if ok {
+		state.ReduceMotion = observedReduceMotion.Load()
+		return state, true
+	}
+	return services.AccessibilityState{}, false
+}
+func (p *Platform) refreshAccessibilityState() (services.AccessibilityState, error) {
+	a, err := p.AccessibilityState()
+	if err == nil {
+		p.accessStateMu.Lock()
+		p.accessState = a
+		p.accessStateKnown = true
+		p.accessStateMu.Unlock()
+	}
+	return a, err
 }
 func (p *Platform) SetAutostart(enabled bool) error {
 	return acceptedPlugin(func(t C.uint64_t) C.int {
@@ -215,8 +244,14 @@ func GoAbilityServiceEvent(kind C.int, a, b, c *C.char, value C.int) C.int {
 		p := s.Platform().(*Platform)
 		switch int(kind) {
 		case 1:
+			p.invalidateAccessibilityState()
 			config := p.Configuration()
 			config.AccessibilityEnabled = n != 0
+			p.accessStateMu.Lock()
+			if p.accessStateKnown {
+				p.accessState.Enabled = n != 0
+			}
+			p.accessStateMu.Unlock()
 			report(s.Dispatch(host.Event{Kind: host.ConfigurationChanged, Dark: config.Dark, Configuration: config}))
 		case 7:
 			if x != "default" || p.reduceMotion == (n != 0) {

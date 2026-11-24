@@ -39,6 +39,10 @@ int og_raster(const char *text, OGStyle style, double scale,
 void og_log(const char *text);
 int og_register(napi_env env, napi_value exports);
 int og_is_application_thread(void);
+void og_plugin_call_enter(void);
+void og_plugin_call_leave(void);
+void og_surface_first_frame_abort(void);
+void og_surface_first_frame_notify(uint32_t window_id);
 
 napi_value og_set_exit_handler(napi_env, napi_callback_info);
 int og_terminate(void);

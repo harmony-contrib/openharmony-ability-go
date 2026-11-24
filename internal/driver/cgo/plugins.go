@@ -61,7 +61,11 @@ func finishPlugin(token uint64, r pluginResult) {
 }
 func invokePlugin(start func(C.uint64_t) C.int) (pluginResult, error) {
 	inPluginCall.Add(1)
-	defer inPluginCall.Add(-1)
+	C.og_plugin_call_enter()
+	defer func() {
+		C.og_plugin_call_leave()
+		inPluginCall.Add(-1)
+	}()
 	token := pluginCalls.next.Add(1)
 	done := make(chan pluginResult, 1)
 	pluginCalls.Lock()
@@ -313,6 +317,32 @@ func cstrings(values []string) (C.OHAbility_StringList, func(), error) {
 	}
 	return C.OHAbility_StringList{data: (**C.char)(data), length: C.size_t(len(values))}, clean, nil
 }
+func normalizeFileFilterPattern(pattern string) string {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" || pattern == "*" || pattern == "*.*" {
+		if pattern == "*.*" {
+			return "*"
+		}
+		return pattern
+	}
+	parts := strings.Split(pattern, ";")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if part == "*" || part == "*.*" {
+			return "*"
+		}
+		part = strings.TrimPrefix(part, "*")
+		if !strings.HasPrefix(part, ".") {
+			part = "." + part
+		}
+		out = append(out, part)
+	}
+	return strings.Join(out, ";")
+}
 func (p *Platform) ChooseFiles(options services.FileDialog) ([]string, error) {
 	if options.Kind != "open-file" && options.Kind != "open-folder" && options.Kind != "save-file" && options.Kind != "open-mixed" {
 		return nil, fmt.Errorf("ability plugin: invalid file dialog kind")
@@ -342,22 +372,23 @@ func (p *Platform) ChooseFiles(options services.FileDialog) ([]string, error) {
 	defer C.free(memory)
 	filters := unsafe.Slice((*C.OHAbility_FileDialogFilter)(memory), len(options.Filters))
 	for i, v := range options.Filters {
+		normalized := normalizeFileFilterPattern(v.Pattern)
 		filters[i].has_name = C.bool(v.Name != "")
-		filters[i].has_pattern = C.bool(v.Pattern != "")
+		filters[i].has_pattern = C.bool(normalized != "")
 		name, e := cstring(v.Name)
 		if e != nil {
 			return nil, e
 		}
 		defer C.free(unsafe.Pointer(name))
 		filters[i].name = name
-		pattern, e := cstring(v.Pattern)
+		pattern, e := cstring(normalized)
 		if e != nil {
 			return nil, e
 		}
 		defer C.free(unsafe.Pointer(pattern))
 		filters[i].pattern = pattern
 	}
-	native := C.OHAbility_FileDialogOptions{dialog_type: kind, allow_many: C.bool(options.Multiple), has_default_location: C.bool(options.DefaultLocation != ""), default_location: location, has_suggested_name: C.bool(options.SuggestedName != ""), suggested_name: suggested, filters: C.OHAbility_FileDialogFilterList{data: (*C.OHAbility_FileDialogFilter)(memory), length: C.size_t(len(filters))}}
+	native := C.OHAbility_FileDialogOptions{dialog_type: kind, allow_many: C.bool(options.Multiple), has_default_location: C.bool(options.DefaultLocation != ""), default_location: location, has_suggested_name: C.bool(options.SuggestedName != ""), suggested_name: suggested, filters: C.OHAbility_FileDialogFilterList{data: (*C.OHAbility_FileDialogFilter)(memory), length: C.size_t(len(filters))}, has_parent_window_id: C.bool(options.HasParentWindow && options.ParentWindowID >= 0), parent_window_id: C.int64_t(options.ParentWindowID)}
 	r, err := invokePlugin(func(t C.uint64_t) C.int { return C.og_plugin_files(t, &native) })
 	if err != nil {
 		return nil, err

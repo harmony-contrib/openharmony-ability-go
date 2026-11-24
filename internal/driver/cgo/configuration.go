@@ -23,7 +23,9 @@ func (p *Platform) Configuration() services.Configuration {
 			out.FontScale = out.TextScale
 		}
 	}
-	if a, err := p.AccessibilityState(); err == nil {
+	if a, ok := p.cachedAccessibilityState(); ok {
+		out.FontScale, out.AccessibilityEnabled, out.TouchExploreEnabled = a.FontScale, a.Enabled, a.TouchExploreEnabled
+	} else if a, err := p.refreshAccessibilityState(); err == nil {
 		out.FontScale, out.AccessibilityEnabled, out.TouchExploreEnabled = a.FontScale, a.Enabled, a.TouchExploreEnabled
 	}
 	// HighContrast remains false: the native plugin has no query.

@@ -102,17 +102,29 @@ func filters(values []backend.FileFilter) []services.FileFilter {
 	for _, f := range values {
 		var patterns []string
 		for _, ext := range f.Extensions {
-			if ext == "*" {
+			ext = strings.TrimSpace(ext)
+			if ext == "*" || ext == "*.*" {
 				patterns = append(patterns, "*")
-			} else {
-				patterns = append(patterns, "*."+strings.TrimPrefix(ext, "."))
+			} else if ext = strings.TrimPrefix(strings.TrimPrefix(ext, "*"), "."); ext != "" {
+				patterns = append(patterns, "."+ext)
 			}
 		}
 		out = append(out, services.FileFilter{Name: f.Name, Pattern: strings.Join(patterns, ";")})
 	}
 	return out
 }
-func (d dialogs) ShowOpenDialog(_ backend.Window, o *backend.OpenDialogOptions, done func([]string, error)) {
+func (d dialogs) dialogParent(parent backend.Window) (int, bool) {
+	if w, ok := parent.(*window); ok && !w.closed && w.id >= 0 {
+		return w.id, true
+	}
+	for _, w := range d.a.windows {
+		if !w.closed && w.focused && w.id >= 0 {
+			return w.id, true
+		}
+	}
+	return 0, false
+}
+func (d dialogs) ShowOpenDialog(parent backend.Window, o *backend.OpenDialogOptions, done func([]string, error)) {
 	_ = d.a.session.Post(func() {
 		s, e := d.a.system()
 		if e != nil {
@@ -126,18 +138,20 @@ func (d dialogs) ShowOpenDialog(_ backend.Window, o *backend.OpenDialogOptions, 
 				kind = "open-mixed"
 			}
 		}
-		paths, e := s.ChooseFiles(services.FileDialog{Kind: kind, Multiple: o.Multiple, DefaultLocation: o.DefaultPath, Filters: filters(o.Filters)})
+		parentID, hasParent := d.dialogParent(parent)
+		paths, e := s.ChooseFiles(services.FileDialog{Kind: kind, Multiple: o.Multiple, DefaultLocation: o.DefaultPath, Filters: filters(o.Filters), HasParentWindow: hasParent, ParentWindowID: parentID})
 		done(paths, e)
 	})
 }
-func (d dialogs) ShowSaveDialog(_ backend.Window, o *backend.SaveDialogOptions, done func(string, error)) {
+func (d dialogs) ShowSaveDialog(parent backend.Window, o *backend.SaveDialogOptions, done func(string, error)) {
 	_ = d.a.session.Post(func() {
 		s, e := d.a.system()
 		if e != nil {
 			done("", e)
 			return
 		}
-		paths, e := s.ChooseFiles(services.FileDialog{Kind: "save-file", DefaultLocation: filepath.Dir(o.DefaultPath), SuggestedName: filepath.Base(o.DefaultPath), Filters: filters(o.Filters)})
+		parentID, hasParent := d.dialogParent(parent)
+		paths, e := s.ChooseFiles(services.FileDialog{Kind: "save-file", DefaultLocation: filepath.Dir(o.DefaultPath), SuggestedName: filepath.Base(o.DefaultPath), Filters: filters(o.Filters), HasParentWindow: hasParent, ParentWindowID: parentID})
 		value := ""
 		if len(paths) > 0 {
 			value = paths[0]
@@ -338,11 +352,25 @@ func (c appController) Unhide() {
 }
 func (c appController) IsHidden() bool { return c.a.mainWindow() != nil && !c.a.mainWindow().visible }
 func (c appController) IsActive() bool { return c.a.mainWindow() != nil && c.a.mainWindow().focused }
+func (a *Adapter) localeRegion() (services.LocaleRegionInfo, bool) {
+	if a.localeKnown {
+		return a.localeInfo, true
+	}
+	sd, ok := a.session.Platform().(services.SystemDetails)
+	if !ok {
+		return services.LocaleRegionInfo{}, false
+	}
+	info, err := sd.LocaleRegion()
+	if err != nil {
+		return services.LocaleRegionInfo{}, false
+	}
+	a.localeInfo = info
+	a.localeKnown = true
+	return info, true
+}
 func (c appController) PreferredLanguages() []string {
-	if sd, ok := c.a.session.Platform().(services.SystemDetails); ok {
-		if info, err := sd.LocaleRegion(); err == nil && info.Locale != "" {
-			return []string{info.Locale}
-		}
+	if info, ok := c.a.localeRegion(); ok && info.Locale != "" {
+		return []string{info.Locale}
 	}
 	if e, ok := c.a.session.Platform().(services.Environment); ok {
 		v := e.Configuration().Language
@@ -353,18 +381,16 @@ func (c appController) PreferredLanguages() []string {
 	return nil
 }
 func (c appController) Region() backend.Region {
-	if sd, ok := c.a.session.Platform().(services.SystemDetails); ok {
-		if info, err := sd.LocaleRegion(); err == nil {
-			first := info.FirstWeekday
-			if first < 0 || first > 6 {
-				first = -1
-			}
-			hc := info.HourCycle
-			if hc != 12 && hc != 24 {
-				hc = 0
-			}
-			return backend.Region{Locale: info.Locale, FirstWeekday: first, HourCycle: hc}
+	if info, ok := c.a.localeRegion(); ok {
+		first := info.FirstWeekday
+		if first < 0 || first > 6 {
+			first = -1
 		}
+		hc := info.HourCycle
+		if hc != 12 && hc != 24 {
+			hc = 0
+		}
+		return backend.Region{Locale: info.Locale, FirstWeekday: first, HourCycle: hc}
 	}
 	v := c.PreferredLanguages()
 	locale := ""
@@ -374,12 +400,8 @@ func (c appController) Region() backend.Region {
 	return backend.Region{Locale: locale, FirstWeekday: -1}
 }
 func (c appController) SavedLocale() (string, bool) {
-	sd, ok := c.a.session.Platform().(services.SystemDetails)
+	info, ok := c.a.localeRegion()
 	if !ok {
-		return "", false
-	}
-	info, err := sd.LocaleRegion()
-	if err != nil {
 		return "", false
 	}
 	if info.PreferredLanguage != "" {
@@ -400,9 +422,14 @@ func (c appController) SaveLocale(tag string) bool {
 		return false
 	}
 	c.a.savedLocale = tag
+	c.a.localeKnown = false
 	return true
 }
 func (c appController) Package() (backend.PackageInfo, bool) {
+	if c.a.packageKnown {
+		info := c.a.packageInfo
+		return backend.PackageInfo{Name: info.Name, Version: info.Version, Identifier: info.Identifier}, true
+	}
 	sd, ok := c.a.session.Platform().(services.SystemDetails)
 	if !ok {
 		return backend.PackageInfo{}, false
@@ -411,6 +438,8 @@ func (c appController) Package() (backend.PackageInfo, bool) {
 	if err != nil || (info.Identifier == "" && info.Name == "") {
 		return backend.PackageInfo{}, false
 	}
+	c.a.packageInfo = info
+	c.a.packageKnown = true
 	return backend.PackageInfo{Name: info.Name, Version: info.Version, Identifier: info.Identifier}, true
 }
 func (c appController) IsURLSchemeRegistered(scheme, _, _ string) bool {
@@ -596,6 +625,7 @@ func (a *Adapter) watchSystemEvents() {
 			}
 			switch kind {
 			case "locale":
+				a.localeKnown = false
 				a.handler.LocaleChanged()
 			case "network":
 				if a.networkWatched {

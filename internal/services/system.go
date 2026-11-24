@@ -25,6 +25,8 @@ type FileDialog struct {
 	Multiple                       bool
 	DefaultLocation, SuggestedName string
 	Filters                        []FileFilter
+	HasParentWindow                bool
+	ParentWindowID                 int
 }
 type Prompt struct {
 	WindowID        int
