@@ -123,6 +123,7 @@ void og_log(const char *text) {
   OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "AbilityGo", "%{public}s", text);
 }
 int og_wake(void) { return OHAbility_Wake(); }
+int og_step_event(void) { return OHAbility_StepAppEvent(); }
 
 int og_metrics(int *width, int *height, double *scale) {
   OHAbility_Rect r = {0};

@@ -415,6 +415,13 @@ static void menu_open(const OHAbility_MenuOpenEvent *r,
   bool ok = GoAbilityServiceEvent(3, (char *)r->window_id, NULL, NULL, 0) != 0;
   (void)reply(&ok, ctx);
 }
+static void menu_close(const OHAbility_MenuCloseEvent *r,
+                       OHAbility_Menu_MenuCloseReply reply, void *ctx,
+                       void *u) {
+  (void)u;
+  bool ok = GoAbilityServiceEvent(8, (char *)r->window_id, NULL, NULL, 0) != 0;
+  (void)reply(&ok, ctx);
+}
 static void status_icon(const OHAbility_StatusBarIconClickEvent *r,
                         OHAbility_Statusbar_IconClickReply reply, void *ctx,
                         void *u) {
@@ -638,7 +645,8 @@ int og_services_register(void) {
   OHAbility_GlobalShortcut_Handlers g = {.on_on_shortcut_triggered =
                                              shortcut_trigger};
   OHAbility_Menu_Handlers m = {.on_menu_click = menu_click,
-                               .on_menu_open = menu_open};
+                               .on_menu_open = menu_open,
+                               .on_menu_close = menu_close};
   OHAbility_Statusbar_Handlers s = {.on_icon_click = status_icon,
                                     .on_menu_click = status_menu};
   OHAbility_Webview_Handlers w = {

@@ -10,9 +10,11 @@ import (
 	"image/color"
 	"image/png"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo/backend"
 	"github.com/egoist/mygo/transfer"
@@ -39,15 +41,28 @@ func (h *appEvents) HotkeyPressed(id int)   { h.hotkeys = append(h.hotkeys, id) 
 
 type windowEvents struct {
 	backend.WindowHandler
-	menu   []int
-	events []string
-	scheme func(*backend.SchemeRequest)
+	menu        []int
+	events      []string
+	scheme      func(*backend.SchemeRequest)
+	onFrame     func()
+	onMenuClick func(int)
 }
 
-func (h *windowEvents) Focused()                               {}
-func (h *windowEvents) SurfaceEvent(backend.SurfaceEvent) bool { return true }
-func (h *windowEvents) Closed()                                { h.events = append(h.events, "closed") }
-func (h *windowEvents) MenuItemClicked(id int)                 { h.menu = append(h.menu, id) }
+func (h *windowEvents) Focused() {}
+func (h *windowEvents) Resized() {}
+func (h *windowEvents) SurfaceEvent(ev backend.SurfaceEvent) bool {
+	if ev.Kind == backend.SurfaceFrame && h.onFrame != nil {
+		h.onFrame()
+	}
+	return true
+}
+func (h *windowEvents) Closed() { h.events = append(h.events, "closed") }
+func (h *windowEvents) MenuItemClicked(id int) {
+	h.menu = append(h.menu, id)
+	if h.onMenuClick != nil {
+		h.onMenuClick(id)
+	}
+}
 func (h *windowEvents) EnteredFullScreen()                     {}
 func (h *windowEvents) Maximized()                             {}
 func (h *windowEvents) NavigationStarted(u string)             { h.events = append(h.events, "begin:"+u) }
@@ -1205,5 +1220,124 @@ func TestNotificationColdStartAndDismissAcrossRuns(t *testing.T) {
 	drain(t, a)
 	if len(h.notificationClicks) != 1 {
 		t.Fatal("late click after shutdown")
+	}
+}
+
+type blockingMenuPlatform struct {
+	*testsupport.Platform
+	onMenuClose func(string)
+	onPopup     func(windowID int, items []services.MenuItem)
+	stepFn      func() error
+}
+
+func (p *blockingMenuPlatform) WatchMenuClose(fn func(string)) { p.onMenuClose = fn }
+func (p *blockingMenuPlatform) PopupMenu(windowID int, items []services.MenuItem, x, y int, pos bool) error {
+	if err := p.Platform.PopupMenu(windowID, items, x, y, pos); err != nil {
+		return err
+	}
+	if p.onPopup != nil {
+		p.onPopup(windowID, items)
+	}
+	return nil
+}
+func (p *blockingMenuPlatform) StepEvent() error {
+	if p.stepFn != nil {
+		return p.stepFn()
+	}
+	return nil
+}
+
+func TestBlockingPopupMenuKeepsEphemeralMenuAliveAcrossGCAndDismissal(t *testing.T) {
+	p := &blockingMenuPlatform{Platform: testsupport.New()}
+	h := &appEvents{}
+	a := &Adapter{session: host.New(p), device: &leaseDevice{}, handler: h}
+	if err := a.session.Attach(a); err != nil {
+		t.Fatal(err)
+	}
+	wh := &windowEvents{}
+	w := &window{a: a, id: 4, handler: wh, opts: backend.WindowOptions{Surface: true}, visible: true}
+	a.windows = []*window{w}
+	if err := a.session.Dispatch(host.Event{Kind: host.SurfaceCreated, WindowID: 4, Surface: host.Surface{Width: 400, Height: 300, Scale: 2}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate mygo/menu.go:395 keeping an ephemeral menu alive on the stack
+	// via runtime.KeepAlive(m) while menuItems.byID holds only a weak pointer.
+	type ephemeralItem struct{ label string }
+	var weakItem weak.Pointer[ephemeralItem]
+	var clickedWhileAlive bool
+	var framesDuringPopup int
+	stepCalls := 0
+
+	wh.onFrame = func() { framesDuringPopup++ }
+	p.stepFn = func() error {
+		stepCalls++
+		switch stepCalls {
+		case 1:
+			// Force multiple GC cycles and render a frame while the popup is open.
+			runtime.GC()
+			runtime.GC()
+			if err := a.session.RequestFrame(); err != nil {
+				return err
+			}
+			return a.session.Dispatch(host.Event{Kind: host.Wake})
+		case 2:
+			// Unrelated window dismissal must not abort window 4's popup.
+			p.onMenuClose("main")
+			return a.session.Dispatch(host.Event{Kind: host.Wake})
+		case 3:
+			// Click the popup item on window 4.
+			p.MenuClick("72")
+			return a.session.Dispatch(host.Event{Kind: host.Wake})
+		default:
+			return a.session.Dispatch(host.Event{Kind: host.Wake})
+		}
+	}
+
+	func() {
+		item := &ephemeralItem{label: "From GitHub..."}
+		weakItem = weak.Make(item)
+		wh.onMenuClick = func(id int) {
+			if id == 72 && weakItem.Value() != nil {
+				clickedWhileAlive = true
+			}
+		}
+		a.PopupMenu(menu(72, item.label), w, &backend.Point{X: 10, Y: 20})
+		runtime.KeepAlive(item)
+	}()
+
+	if !clickedWhileAlive || !reflect.DeepEqual(wh.menu, []int{72}) {
+		t.Fatalf("clickedWhileAlive=%t menu=%v want true [72]", clickedWhileAlive, wh.menu)
+	}
+	if framesDuringPopup == 0 {
+		t.Fatal("expected native frames to pump while popup menu is open")
+	}
+
+	// Dismissing without clicking an item must unwind PopupMenu without invoking MenuItemClicked.
+	stepCalls = 0
+	p.stepFn = func() error {
+		stepCalls++
+		if stepCalls == 1 {
+			p.onMenuClose("4")
+		}
+		return a.session.Dispatch(host.Event{Kind: host.Wake})
+	}
+	a.PopupMenu(menu(73, "Dismissed"), w, &backend.Point{X: 10, Y: 20})
+	if !reflect.DeepEqual(wh.menu, []int{72}) {
+		t.Fatalf("dismissed popup unexpectedly clicked: %v", wh.menu)
+	}
+
+	// Closing the owning sub-window while a popup is open must also unwind without deadlock.
+	stepCalls = 0
+	p.stepFn = func() error {
+		stepCalls++
+		if stepCalls == 1 {
+			w.Close()
+		}
+		return a.session.Dispatch(host.Event{Kind: host.Wake})
+	}
+	a.PopupMenu(menu(74, "WindowClosed"), w, &backend.Point{X: 10, Y: 20})
+	if !w.closed || !reflect.DeepEqual(wh.menu, []int{72}) {
+		t.Fatalf("closed=%t menu=%v", w.closed, wh.menu)
 	}
 }

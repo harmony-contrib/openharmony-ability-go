@@ -72,6 +72,16 @@ type Platform struct {
 }
 
 func (*Platform) Wake() error { return status(C.og_wake()) }
+func (*Platform) StepEvent() error {
+	rc := C.og_step_event()
+	if rc == 0 {
+		return host.ErrClosed
+	}
+	if rc > 0 {
+		return nil
+	}
+	return status(rc)
+}
 func (p *Platform) SetTextInput(t host.TextState) error {
 	if p.hasText && p.lastText == t {
 		return nil

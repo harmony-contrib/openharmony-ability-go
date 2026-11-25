@@ -173,6 +173,41 @@ func TestNestedStepUnblocksOnClose(t *testing.T) {
 	if err := s.StepPosted(); !errors.Is(err, ErrClosed) {
 		t.Fatal(err)
 	}
+	if err := s.Step(); !errors.Is(err, ErrClosed) {
+		t.Fatal(err)
+	}
+}
+
+type stepperPlatform struct {
+	platformTest
+	steps int
+	fn    func() error
+}
+
+func (p *stepperPlatform) StepEvent() error {
+	p.steps++
+	if p.fn != nil {
+		return p.fn()
+	}
+	return nil
+}
+
+func TestSessionStepUsesStepperAndDrainsPendingPosts(t *testing.T) {
+	p := &stepperPlatform{}
+	s := New(p)
+	h := new(handlerTest)
+	_ = s.Attach(h)
+	p.fn = func() error { return s.Dispatch(Event{Kind: Wake}) }
+	ran := false
+	_ = s.Post(func() { ran = true })
+	// Pending posts run immediately without blocking on StepEvent.
+	if err := s.Step(); err != nil || !ran || p.steps != 0 {
+		t.Fatalf("pending post step: err=%v ran=%t steps=%d", err, ran, p.steps)
+	}
+	// Empty post queue delegates to native Stepper.
+	if err := s.Step(); err != nil || p.steps != 1 {
+		t.Fatalf("native step: err=%v steps=%d", err, p.steps)
+	}
 }
 
 type terminatingPlatform struct {

@@ -24,6 +24,7 @@ typedef struct {
   double width, ascent, descent;
 } OGTextMetrics;
 int og_wake(void);
+int og_step_event(void);
 int og_metrics(int *width, int *height, double *scale);
 int og_metrics_for(uint32_t window_id, int *width, int *height, int *x, int *y,
                    double *scale);

@@ -243,5 +243,9 @@ type Stats struct {
 // Executor identifies the native application thread from any goroutine.
 type Executor interface{ IsApplicationThread() bool }
 
+// Stepper processes one native application event on the application executor,
+// blocking until an event arrives or the session closes.
+type Stepper interface{ StepEvent() error }
+
 // Terminator requests native Ability shutdown without blocking the executor.
 type Terminator interface{ Terminate() error }

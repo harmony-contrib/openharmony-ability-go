@@ -293,6 +293,26 @@ func (s *Session) drainPosts() {
 	}
 }
 
+// Step processes one host event or posted work item on the application
+// executor. Platforms implementing Stepper pump native events (including
+// wakes and frames) during nested waits; others fall back to StepPosted.
+func (s *Session) Step() error {
+	if s.closed.Load() {
+		return ErrClosed
+	}
+	s.queueMu.Lock()
+	hasPosts := len(s.posts) > 0
+	s.queueMu.Unlock()
+	if hasPosts {
+		s.drainPosts()
+		return nil
+	}
+	if stepper, ok := s.platform.(Stepper); ok {
+		return stepper.StepEvent()
+	}
+	return s.StepPosted()
+}
+
 // StepPosted waits for posted Go work and executes it serially, without
 // submitting a nested frame. Only the application executor may call it.
 func (s *Session) StepPosted() error {

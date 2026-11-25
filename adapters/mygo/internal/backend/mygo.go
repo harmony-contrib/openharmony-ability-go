@@ -29,6 +29,7 @@ type Adapter struct {
 	dragSource                 *window
 	applicationMenu, popupMenu *backend.Menu
 	popupWindow                *window
+	popupWait                  *popupWait
 	hotkeys                    map[int]string
 	trays                      map[string]*tray
 	initialURLRead             bool
@@ -126,7 +127,7 @@ func (a *Adapter) Signal() {
 	})
 }
 func (a *Adapter) Wake() { _ = a.session.Post(func() {}) }
-func (a *Adapter) Step() { _ = a.session.StepPosted() }
+func (a *Adapter) Step() { _ = a.session.Step() }
 func (a *Adapter) Quit() { _ = a.session.Post(func() { _ = a.session.Exit() }) }
 func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler) (backend.Window, error) {
 	if a.closed {
@@ -348,9 +349,8 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 			// OnSurfaceCreated completes with frame 1 already in the BufferQueue.
 			ev.Mods = w.mods
 			w.handler.SurfaceEvent(ev)
-			if !w.closed && a.err == nil && w.currentSurface().Valid() {
-				w.requested.Store(false)
-				w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFrame})
+			if !w.closed && !w.framing && a.err == nil && w.currentSurface().Valid() {
+				w.deliverFrame()
 			}
 			if !w.closed {
 				w.handler.Resized()
@@ -561,18 +561,32 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 	w.handler.SurfaceEvent(ev)
 	return a.err
 }
+func (w *window) deliverFrame() {
+	w.requested.Store(false)
+	w.framing = true
+	defer func() { w.framing = false }()
+	// Framework callbacks run outside the renderer's native context lease.
+	w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFrame})
+}
+
 func (a *Adapter) Frame(s *host.Session, f host.Frame) error {
 	a.err = nil
+	requeue := false
 	for _, w := range append([]*window(nil), a.windows...) {
 		if w.closed || !w.currentSurface().Valid() {
 			continue
 		}
-		w.requested.Store(false)
-		// Framework callbacks run outside the renderer's native context lease.
-		w.handler.SurfaceEvent(backend.SurfaceEvent{Kind: backend.SurfaceFrame})
+		if w.framing {
+			requeue = true
+			continue
+		}
+		w.deliverFrame()
 		if a.err != nil {
 			return a.err
 		}
+	}
+	if requeue {
+		_ = s.RequestFrame()
 	}
 	if a.fonts != nil {
 		a.err = a.fonts.Error()
@@ -610,6 +624,13 @@ func (a *Adapter) Close(s *host.Session) {
 	}
 	if n, ok := a.session.Platform().(services.Menu); ok {
 		n.WatchMenu(nil, nil)
+	}
+	if cw, ok := a.session.Platform().(services.MenuCloseWatcher); ok {
+		cw.WatchMenuClose(nil)
+	}
+	if a.popupWait != nil {
+		a.popupWait.done = true
+		a.popupWait = nil
 	}
 	if n, ok := a.session.Platform().(services.GlobalShortcut); ok {
 		n.WatchShortcuts(nil)
@@ -689,19 +710,19 @@ type window struct {
 	webViews          map[string]*webView
 
 	backend.WindowBase
-	a                                *Adapter
-	handler                          backend.WindowHandler
-	opts                             backend.WindowOptions
-	closed, visible, focused         bool
-	minimized, maximized, fullscreen bool
-	minimum, maximum                 backend.Size
-	cursorState                      services.CursorState
-	customCursor                     backend.Cursor
-	customCursorSize                 int
-	requested                        atomic.Bool
-	input                            backend.TextInputState
-	context                          backend.TextContext
-	composition                      backend.InputComposition
+	a                                 *Adapter
+	handler                           backend.WindowHandler
+	opts                              backend.WindowOptions
+	closed, visible, focused, framing bool
+	minimized, maximized, fullscreen  bool
+	minimum, maximum                  backend.Size
+	cursorState                       services.CursorState
+	customCursor                      backend.Cursor
+	customCursorSize                  int
+	requested                         atomic.Bool
+	input                             backend.TextInputState
+	context                           backend.TextContext
+	composition                       backend.InputComposition
 }
 
 func (w *window) syncPendingMenu() {
@@ -800,6 +821,10 @@ func (w *window) close(destroy bool) {
 		return
 	}
 	w.closed = true
+	if w.a.popupWait != nil && w.a.popupWait.window == w {
+		w.a.popupWait.done = true
+		w.a.Wake()
+	}
 	w.CancelDataDrag()
 	if len(w.dragState.formats) > 0 {
 		if n, ok := w.a.session.Platform().(services.Drag); ok {

@@ -59,6 +59,24 @@ func findMenu(m *backend.Menu, id int) *backend.MenuItem {
 	}
 	return nil
 }
+
+type popupWait struct {
+	menu   *backend.Menu
+	window *window
+	chosen int
+	done   bool
+}
+
+func popupWindowMatches(w *window, windowID string) bool {
+	if windowID == "" {
+		return true
+	}
+	if w == nil || w.id <= 0 {
+		return windowID == "main" || windowID == "0"
+	}
+	return windowID == strconv.Itoa(w.id)
+}
+
 func (a *Adapter) watchMenu() (services.Menu, error) {
 	n, ok := a.session.Platform().(services.Menu)
 	if !ok {
@@ -71,6 +89,12 @@ func (a *Adapter) watchMenu() (services.Menu, error) {
 			}
 			value, err := strconv.Atoi(id)
 			if err != nil {
+				return
+			}
+			if a.popupWait != nil && !a.popupWait.done && findMenu(a.popupWait.menu, value) != nil {
+				a.popupWait.chosen = value
+				a.popupWait.done = true
+				a.Wake()
 				return
 			}
 			if a.popupMenu != nil && findMenu(a.popupMenu, value) != nil {
@@ -86,6 +110,19 @@ func (a *Adapter) watchMenu() (services.Menu, error) {
 			}
 		})
 	}, nil)
+	if cw, ok := a.session.Platform().(services.MenuCloseWatcher); ok {
+		cw.WatchMenuClose(func(windowID string) {
+			_ = a.session.Post(func() {
+				if a.closed {
+					return
+				}
+				if a.popupWait != nil && !a.popupWait.done && popupWindowMatches(a.popupWait.window, windowID) {
+					a.popupWait.done = true
+					a.Wake()
+				}
+			})
+		})
+	}
 	return n, nil
 }
 func (a *Adapter) menuClick(w *window, id int) {
@@ -154,19 +191,43 @@ func (a *Adapter) PopupMenu(m *backend.Menu, win backend.Window, pos *backend.Po
 			return
 		}
 	}
+	cloned := cloneMenu(m)
+	items := menuItems(cloned)
+	if len(items) == 0 {
+		return
+	}
 	x, y := 0, 0
 	if pos != nil {
 		x, y = pos.X, pos.Y
 	}
-	a.popupMenu, a.popupWindow = cloneMenu(m), w
 	popupID := 0
-	if a.popupWindow != nil {
-		popupID = max(0, a.popupWindow.id)
+	if w != nil {
+		popupID = max(0, w.id)
 	}
-	a.serviceError = n.PopupMenu(popupID, menuItems(a.popupMenu), x, y, pos != nil)
+	_, blocking := a.session.Platform().(services.MenuCloseWatcher)
+	prevMenu, prevWindow, prevWait := a.popupMenu, a.popupWindow, a.popupWait
+	var wait *popupWait
+	if blocking {
+		wait = &popupWait{menu: cloned, window: w}
+		a.popupWait = wait
+	}
+	a.popupMenu, a.popupWindow = cloned, w
+	a.serviceError = n.PopupMenu(popupID, items, x, y, pos != nil)
 	if a.serviceError != nil {
-		a.popupMenu = nil
-		a.popupWindow = nil
+		a.popupMenu, a.popupWindow, a.popupWait = prevMenu, prevWindow, prevWait
+		return
+	}
+	if !blocking {
+		return
+	}
+	for !wait.done && !a.closed && (w == nil || !w.closed) {
+		if err := a.session.Step(); err != nil {
+			break
+		}
+	}
+	a.popupMenu, a.popupWindow, a.popupWait = prevMenu, prevWindow, prevWait
+	if wait.chosen != 0 && !a.closed {
+		a.menuClick(w, wait.chosen)
 	}
 }
 func updateMenu(m *backend.Menu, item *backend.MenuItem) {

@@ -21,28 +21,28 @@ import (
 )
 
 type serviceState struct {
-	videoMu                 sync.Mutex
-	videos                  map[*nativeVideo]bool
-	videosClosed            bool
-	reduceMotion            bool
-	initialURL, latestURL   string
-	pendingURLs             []string
-	onOpenURL               func(string)
-	onMenuClick, onMenuOpen func(string)
-	onStatusIcon            func(string)
-	onStatusMenu            func(string, string)
-	onShortcut              func(string)
-	statusID                string
-	shortcuts               map[string]uint32
-	webMu                   sync.RWMutex
-	webviews                map[string]float64
-	webCallbacks            map[string]services.WebViewCallbacks
-	protocols               map[string]services.WebViewProtocolHandler
-	sysMu                   sync.RWMutex
-	sysCallbacks            services.SystemEventCallbacks
-	accessStateMu           sync.RWMutex
-	accessState             services.AccessibilityState
-	accessStateKnown        bool
+	videoMu                              sync.Mutex
+	videos                               map[*nativeVideo]bool
+	videosClosed                         bool
+	reduceMotion                         bool
+	initialURL, latestURL                string
+	pendingURLs                          []string
+	onOpenURL                            func(string)
+	onMenuClick, onMenuOpen, onMenuClose func(string)
+	onStatusIcon                         func(string)
+	onStatusMenu                         func(string, string)
+	onShortcut                           func(string)
+	statusID                             string
+	shortcuts                            map[string]uint32
+	webMu                                sync.RWMutex
+	webviews                             map[string]float64
+	webCallbacks                         map[string]services.WebViewCallbacks
+	protocols                            map[string]services.WebViewProtocolHandler
+	sysMu                                sync.RWMutex
+	sysCallbacks                         services.SystemEventCallbacks
+	accessStateMu                        sync.RWMutex
+	accessState                          services.AccessibilityState
+	accessStateKnown                     bool
 }
 
 var initialLink struct {
@@ -209,7 +209,8 @@ func GoAbilityOpenURL(uri *C.char) {
 		}
 	}
 }
-func (p *Platform) WatchMenu(click, open func(string)) { p.onMenuClick, p.onMenuOpen = click, open }
+func (p *Platform) WatchMenu(click, open func(string))  { p.onMenuClick, p.onMenuOpen = click, open }
+func (p *Platform) WatchMenuClose(closeFn func(string)) { p.onMenuClose = closeFn }
 func (p *Platform) WatchStatusItems(icon func(string), menu func(string, string)) {
 	p.onStatusIcon, p.onStatusMenu = icon, menu
 }
@@ -267,6 +268,10 @@ func GoAbilityServiceEvent(kind C.int, a, b, c *C.char, value C.int) C.int {
 		case 3:
 			if p.onMenuOpen != nil {
 				p.onMenuOpen(x)
+			}
+		case 8:
+			if p.onMenuClose != nil {
+				p.onMenuClose(x)
 			}
 		case 4:
 			if p.statusID != "" && p.onStatusIcon != nil {
@@ -392,11 +397,13 @@ func (a *cArena) free() {
 }
 
 var (
-	_ services.Autostart      = (*Platform)(nil)
-	_ services.Accessibility  = (*Platform)(nil)
-	_ services.DeepLink       = (*Platform)(nil)
-	_ services.Menu           = (*Platform)(nil)
-	_ services.Statusbar      = (*Platform)(nil)
-	_ services.GlobalShortcut = (*Platform)(nil)
-	_ services.WebView        = (*Platform)(nil)
+	_ services.Autostart        = (*Platform)(nil)
+	_ services.Accessibility    = (*Platform)(nil)
+	_ services.DeepLink         = (*Platform)(nil)
+	_ services.Menu             = (*Platform)(nil)
+	_ services.MenuCloseWatcher = (*Platform)(nil)
+	_ host.Stepper              = (*Platform)(nil)
+	_ services.Statusbar        = (*Platform)(nil)
+	_ services.GlobalShortcut   = (*Platform)(nil)
+	_ services.WebView          = (*Platform)(nil)
 )

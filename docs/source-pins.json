@@ -17,12 +17,12 @@
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "1f71e52338b339b3660c11f34d871dc888e68725",
+    "revision": "cb317cec59059c72043872e8514a3857549586e1",
     "baselineRevision": "093d60fd34b0542449b625ca6399953c2133ad34"
   },
   "arktsHost": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability",
-    "revision": "63be76349806e69211b07e24043872583f758622",
+    "revision": "bec0ac88a9d1f5e8c51a3a6d2f1a614db0c040f1",
     "note": "PR #128 adds native-keyboard WebView creation, passive pointer events, component geometry/root sizing, default cleanup, notification presentation, the 2026-11-17 files/system-state/window/webview platform capability completions, and the 2026-11-22 notification/system-state/webview/window contract cleanups. It remains unmerged; all 14 original BuildProfile.ets edits are preserved.",
     "pullRequest": "https://github.com/harmony-contrib/openharmony-ability/pull/128",
     "status": "OPEN; rustfmt, oxk format/lint, and 3-arch clippy passed. Local DevEco emulator and signed physical 2in1 device (HAD-W32, 3QC0124B25000500) mygo-music probes pass.",

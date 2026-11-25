@@ -45,6 +45,12 @@ type Menu interface {
 	WatchMenu(onClick func(id string), onOpen func(id string))
 }
 
+// MenuCloseWatcher reports popup menu dismissals so blocking context menu
+// loops can unwind when the user dismisses a menu without choosing an item.
+type MenuCloseWatcher interface {
+	WatchMenuClose(onClose func(windowID string))
+}
+
 // Statusbar currently supports one application item and square RGBA icons.
 // Unsupported item shapes/options return host.ErrUnsupported.
 type StatusItemSpec struct {
