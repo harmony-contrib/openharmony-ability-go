@@ -18,8 +18,15 @@ def main():
     parser.add_argument('--signed',action='store_true',help='Require the HAP signed by the local Hvigor signing configuration')
     args=parser.parse_args()
     studio=Path(os.environ.get('DEVECO_STUDIO_HOME',str(Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents')))
-    ability=Path(os.environ.get('ABILITY_ARKTS_ROOT',str(ROOT.parent/'openharmony-ability'))).resolve()
-    if not (ability/'native_ability/oh-package.json5').is_file():raise SystemExit('ABILITY_ARKTS_ROOT must point to the Ability ArkTS repository')
+    if os.environ.get('ABILITY_ARKTS_ROOT'):
+        ability=Path(os.environ['ABILITY_ARKTS_ROOT']).resolve()
+    else:
+        for candidate in (ROOT.parent/'openharmony-ability',ROOT.parent/'openharmony-activity'):
+            if (candidate/'native_ability/oh-package.json5').is_file():
+                ability=candidate.resolve();break
+        else:
+            ability=(ROOT.parent/'openharmony-ability').resolve()
+    if not (ability/'native_ability/oh-package.json5').is_file():raise SystemExit(f'ABILITY_ARKTS_ROOT must point to the Ability ArkTS repository (checked {ability})')
     # Hvigor rejects a module reached through a symlink. Stage a source snapshot;
     # generated BuildProfile/build files then cannot modify the source checkout.
     stage=ROOT/'examples/hap/ability'

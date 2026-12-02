@@ -68,6 +68,7 @@ return; Go pointers are never retained in C.
 | `internal/host`, `internal/services`, `internal/filewatch` | Framework-independent serialized session, input, surface generations, typed services, and `inotify` watcher |
 | `internal/driver/cgo`, `internal/gpu`, `internal/typography`, `internal/driver/audio` | Ability C bridge, multi-touch expander, EGL/GLES 3 leases, OHOS shaping/fonts, IME, OHAudio, UserAuth, AVPlayer/camera |
 | `adapters/mygo`, `adapters/viva` | Independent Go modules implementing `mygo_host` and `viva_host` |
+| `cmd/ability-go` | CLI builder that cross-compiles Go c-archives and links `libentry.so` from the Go module cache |
 | `native/` | CMake project and N-API `entry` library linking `libgoapp.a` and Ability C plugins |
 | `examples/mygo`, `examples/viva`, `examples/hap` | Standalone MyGo/Viva Go demos and DevEco HAP host project |
 | `tests/` | Host-runnable C tests (`gles_color.c` for EGL/color leases, `touch_dispatch.c` for multi-touch expansion) |
@@ -76,20 +77,17 @@ return; Go pointers are never retained in C.
 
 Install DevEco Studio (OpenHarmony API 26 native SDK, Hvigor, JDK), the packaged
 [go-patch](https://github.com/openharmony-command-package/go-patch) Go toolchain (`go1.27.3`), and
-`ohpm-rs`. macOS is the verified development host. See [development guide](docs/development.md) for
-complete setup details.
+`ohpm-rs`. Go framework dependencies (MyGo and Viva) are pinned via remote Git module replacements
+so local `mygo`/`viva` clones are **not** required. See [getting started](docs/getting-started.md)
+for a complete from-zero setup and standalone app walkthrough, or [development guide](docs/development.md).
 
-Keep the repositories in matching sibling directories (or override paths with environment variables):
+Keep the three `harmony-contrib` repositories in sibling directories (or override paths with environment variables):
 
 ```text
-project/
-├── southorange/
-│   ├── mygo/                     # MyGo fork with generic mygo_host backend
-│   └── viva/                     # Viva fork with generic viva_host backend
-└── ohos-rs/
-    ├── openharmony-ability-go/   # this repository
-    ├── openharmony-ability-c/    # Ability C runtime and native plugins
-    └── openharmony-ability/      # matching ArkTS host and plugin HAR sources
+workspace/
+├── openharmony-ability-go/   # this repository
+├── openharmony-ability-c/    # Ability C runtime and native plugins
+└── openharmony-ability/      # matching ArkTS host and plugin HAR sources
 ```
 
 Run from this repository root:
@@ -116,22 +114,45 @@ or `evidence/` outputs.
 
 ## Embed in a Go application
 
-Add a build-constrained wiring file to your existing `package main`; business logic and UI stay
-unchanged:
+On OpenHarmony, Go runs as a N-API shared library loaded by `NativeAbility` (`func main()` is not
+called by the host). Register your application entry directly from `func init()` (see
+[docs/getting-started.md](docs/getting-started.md) for the complete zero-clone setup guide):
 
 ```go
 //go:build openharmony && cgo
 
 package main
 
-import ohos "github.com/harmony-contrib/openharmony-ability-go/adapters/mygo"
+import (
+	myapp "github.com/egoist/mygo"
+	myui "github.com/egoist/mygo/ui"
+	ohos "github.com/harmony-contrib/openharmony-ability-go/adapters/mygo"
+)
 
 func init() {
 	ohos.Register("mygo", func() error {
-		main()
-		return nil
+		content := myui.View(func(c *myui.Context) {
+			myui.Column(c).Fill().Center().Children(func() {
+				myui.Text(c, "Hello MyGo on OpenHarmony").FontSize(24)
+			})
+		})
+		myapp.App.WhenReady(func() {
+			myapp.NewWindow(myapp.WindowOptions{Title: "MyGo", Width: 640, Height: 480, Content: content})
+		})
+		return myapp.App.Run()
 	})
 }
+
+func main() {}
+```
+
+Build and link `libentry.so` directly from the Go module cache (no manual source-repo clones):
+
+```bash
+"$OHOS_GO_ROOT/bin/go" run github.com/harmony-contrib/openharmony-ability-go/cmd/ability-go build \
+  -arch arm64 \
+  -o ../hap/entry/libs/arm64-v8a/libentry.so \
+  .
 ```
 
 - **MyGo:** build with `-tags mygo_host` (registers via `github.com/egoist/mygo/host.Use`; see [adapters/mygo/README.md](adapters/mygo/README.md)).
@@ -160,7 +181,7 @@ func init() {
 | `mygo` | [examples/mygo](examples/mygo/main.go) | Standalone MyGo native UI + video demo | `scripts/build-native.py --example mygo` |
 | `viva` | [examples/viva](examples/viva/main.go) | Standalone Viva native UI + clipboard demo | `scripts/build-native.py --example viva` |
 | `mygo-counter`, `mygo-gallery`, `mygo-text-input`, `mygo-tabs`, `mygo-embed-webview`, `mygo-music` | Upstream MyGo (`-overlay`) | Unmodified upstream MyGo examples (navigation tabs, embedded WebView, gallery, audio) | `scripts/build-native.py --example mygo-tabs` |
-| `viva-hello`, `viva-textfield`, `viva-input` | Upstream Viva (`-overlay`) | Unmodified upstream Viva guide examples | `scripts/build-native.py --example viva-input` |
+| `viva-hello`, `viva-textfield`, `viva-input`, `viva-webview` | Upstream Viva (`-overlay`) | Unmodified upstream Viva guide examples | `scripts/build-native.py --example viva-webview` |
 
 Run host-side Go and C verification suites without an OpenHarmony device:
 
@@ -184,6 +205,7 @@ app permissions (`ohos.permission.MICROPHONE`, `ohos.permission.ACCESS_BIOMETRIC
 
 | Topic | Document |
 | --- | --- |
+| From-zero setup, standalone project creation, and troubleshooting | [docs/getting-started.md](docs/getting-started.md) |
 | Two-layer architecture and Ability C plugin reuse | [docs/architecture.md](docs/architecture.md) |
 | Source layout, environment setup, tests, and HAP packaging | [docs/development.md](docs/development.md) |
 | Pinned toolchain and companion repository revisions | [docs/source-pins.json](docs/source-pins.json) |

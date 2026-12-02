@@ -50,6 +50,7 @@ native/ (libentry.so) ──► openharmony-ability-c + 插件 ──► NativeA
 | `internal/host`、`internal/services`、`internal/filewatch` | 框架无关的串行会话调度、输入归一化、Surface 世代、类型化服务与原生 `inotify` 监听 |
 | `internal/driver/cgo`、`internal/gpu`、`internal/typography`、`internal/driver/audio` | Ability C 桥接、多指触控展开、EGL/GLES 3 租约、系统排版字体、IME、OHAudio、UserAuth、AVPlayer/摄像头 |
 | `adapters/mygo`、`adapters/viva` | 独立 Go module，分别实现 `mygo_host` 与 `viva_host` 后端 |
+| `cmd/ability-go` | 一键构建工具：自动从 Go module cache 交叉编译 Go 静态库并链接 `libentry.so` |
 | `native/` | CMake 工程与 N-API `entry` 动态库入口（链接 `libgoapp.a` 与 Ability C 插件） |
 | `examples/mygo`、`examples/viva`、`examples/hap` | MyGo / Viva 独立 Go 示例与 DevEco HAP 宿主工程 |
 | `tests/` | 脱离设备的 C 单元测试（EGL 色彩/租约 `gles_color.c`、多指触控展开 `touch_dispatch.c`） |
@@ -58,19 +59,15 @@ native/ (libentry.so) ──► openharmony-ability-c + 插件 ──► NativeA
 
 需安装 DevEco Studio（含 OpenHarmony API 26 native SDK、Hvigor、JDK）、打包好的
 [go-patch](https://github.com/openharmony-command-package/go-patch) Go 工具链（`go1.27.3`）以及
-`ohpm-rs`。已验证的开发宿主为 macOS，完整环境配置见[开发指南](docs/development.md)。
+`ohpm-rs`。Go 框架依赖（MyGo / Viva）已通过远程 Git 模块版本锁定，**无需本地 clone `mygo`/`viva`**；完整从 0 搭建与独立项目创建步骤见[从 0 开始指南](docs/getting-started.md)。
 
-将关联仓库放在匹配的同级目录下（或通过环境变量覆盖路径）：
+将三个 `harmony-contrib` 仓库放在同级目录下（或通过环境变量覆盖路径）：
 
 ```text
-project/
-├── southorange/
-│   ├── mygo/                     # 含通用 mygo_host 后端的 MyGo 仓库
-│   └── viva/                     # 含通用 viva_host 后端的 Viva 仓库
-└── ohos-rs/
-    ├── openharmony-ability-go/   # 本仓库
-    ├── openharmony-ability-c/    # Ability C 运行时与原生插件
-    └── openharmony-ability/      # 匹配版本的 ArkTS 宿主与插件 HAR 源码
+workspace/
+├── openharmony-ability-go/   # 本仓库
+├── openharmony-ability-c/    # Ability C 运行时与原生插件
+└── openharmony-ability/      # 匹配版本的 ArkTS 宿主与插件 HAR 源码
 ```
 
 在本仓库根目录执行：
@@ -96,21 +93,43 @@ python3 scripts/verify-emulator.py --target 127.0.0.1:5555 \
 
 ## 接入 Go 应用
 
-在原有 `package main` 中新增一个构建受限的装配文件，业务 `main()` 与 UI 保持不变：
+在 OpenHarmony 上 Go 以 N-API 动态库加载，宿主不会调用 `func main()`，业务入口直接写在 `func init()` 中完成注册（完整从 0 接入指南见 [docs/getting-started.md](docs/getting-started.md)）：
 
 ```go
 //go:build openharmony && cgo
 
 package main
 
-import ohos "github.com/harmony-contrib/openharmony-ability-go/adapters/mygo"
+import (
+	myapp "github.com/egoist/mygo"
+	myui "github.com/egoist/mygo/ui"
+	ohos "github.com/harmony-contrib/openharmony-ability-go/adapters/mygo"
+)
 
 func init() {
 	ohos.Register("mygo", func() error {
-		main()
-		return nil
+		content := myui.View(func(c *myui.Context) {
+			myui.Column(c).Fill().Center().Children(func() {
+				myui.Text(c, "Hello MyGo on OpenHarmony").FontSize(24)
+			})
+		})
+		myapp.App.WhenReady(func() {
+			myapp.NewWindow(myapp.WindowOptions{Title: "MyGo", Width: 640, Height: 480, Content: content})
+		})
+		return myapp.App.Run()
 	})
 }
+
+func main() {}
+```
+
+一行命令直接从 Go module cache 编译链接 `libentry.so`（无需手动 clone 底层仓库）：
+
+```bash
+"$OHOS_GO_ROOT/bin/go" run github.com/harmony-contrib/openharmony-ability-go/cmd/ability-go build \
+  -arch arm64 \
+  -o ../hap/entry/libs/arm64-v8a/libentry.so \
+  .
 ```
 
 - **MyGo：**使用 `-tags mygo_host` 构建（通过 `github.com/egoist/mygo/host.Use` 注册，详见 [adapters/mygo/README.md](adapters/mygo/README.md)）。
@@ -138,7 +157,7 @@ func init() {
 | `mygo` | [examples/mygo](examples/mygo/main.go) | 仓库内独立 MyGo 原生 UI 与视频示例 | `scripts/build-native.py --example mygo` |
 | `viva` | [examples/viva](examples/viva/main.go) | 仓库内独立 Viva 原生 UI 与剪贴板示例 | `scripts/build-native.py --example viva` |
 | `mygo-counter`、`mygo-gallery`、`mygo-text-input`、`mygo-tabs`、`mygo-embed-webview`、`mygo-music` | 原 MyGo 仓库（`-overlay`） | 不改业务源码直接构建原仓库示例（移动导航 Tab、内嵌 WebView、组件库、音频） | `scripts/build-native.py --example mygo-tabs` |
-| `viva-hello`、`viva-textfield`、`viva-input` | 原 Viva 仓库（`-overlay`） | 不改业务源码直接构建原仓库指南示例 | `scripts/build-native.py --example viva-input` |
+| `viva-hello`、`viva-textfield`、`viva-input`、`viva-webview` | 原 Viva 仓库（`-overlay`） | 不改业务源码直接构建原仓库指南示例 | `scripts/build-native.py --example viva-webview` |
 
 无需连接设备即可在开发机运行完整 Go 与 C 单元测试：
 
@@ -158,6 +177,7 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
 
 | 主题 | 文档 |
 | --- | --- |
+| 从 0 开始环境搭建、新建独立项目与依赖排错 | [docs/getting-started.md](docs/getting-started.md) |
 | 两层架构与 Ability C 插件复用 | [docs/architecture.md](docs/architecture.md) |
 | 源码布局、环境配置、单测与 HAP 打包 | [docs/development.md](docs/development.md) |
 | 工具链与关联仓库版本锁定 | [docs/source-pins.json](docs/source-pins.json) |

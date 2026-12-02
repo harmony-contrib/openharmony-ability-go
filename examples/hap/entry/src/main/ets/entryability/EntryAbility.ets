@@ -32,7 +32,6 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new NavigationPlugin()),
     new LazyPlugin(() => new StatusbarPlugin()),
     new LazyPlugin(() => new WebviewPlugin()),
-
     new LazyPlugin(() => new WindowPlugin()),
     new LazyPlugin(() => new FilesPlugin()),
     new LazyPlugin(() => new UrlPlugin()),

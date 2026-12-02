@@ -1,27 +1,25 @@
 # 开发与构建指南
 
+> 如果你是第一次接触本项目或需要从 0 搭建独立应用，请先阅读 [从 0 开始搭建与开发指南](getting-started.md)。
+
 ## 源码布局
 
-`adapters/` 与 `examples/` 通过相对 `replace` 指向带通用后端扩展的框架 fork（支持 `openharmony-ability-go` 位于 `project/ohos-rs/` 或 `project/southorange/`）：
+Go 依赖（`github.com/egoist/mygo` 与 `github.com/vivaui/viva` 的 `*_host` 扩展分支）均通过 `go.mod` 中的远程 Git `replace` 自动拉取，**无需本地 clone `mygo` 或 `viva`**。本地仅需准备三个 `harmony-contrib` 仓库（放在同级目录即可自动发现）：
 
 ```text
-project/
-  southorange/
-    mygo/                         # 含 mygo_host / package host 扩展
-    viva/                         # 含 viva_host / package host 扩展
-  ohos-rs/
-    openharmony-ability-go/       # 本仓库
-    openharmony-ability-c/        # Ability C 宿主与插件
-    openharmony-activity/         # NativeAbility 及 ArkTS 插件 HAR
+workspace/
+├── openharmony-ability-go/       # 本仓库
+├── openharmony-ability-c/        # Ability C 宿主与原生插件
+└── openharmony-ability/          # NativeAbility 及 ArkTS 插件 HAR
 ```
 
 各仓库推荐版本见 [source-pins.json](source-pins.json)。构建脚本支持通过环境变量覆盖路径：
 
 - `OHOS_GO_ROOT`：打包好的 [go-patch](https://github.com/openharmony-command-package/go-patch) 工具链目录（包含 `BUILD-INFO.json`、`bin/go`、`ohos-scripts/cc-arm64`）
 - `DEVECO_STUDIO_HOME` / `OHOS_NDK_HOME`：DevEco Studio `Contents` 目录或 native SDK 路径
-- `ABILITY_C_ROOT`：`openharmony-ability-c` 路径
-- `ABILITY_ARKTS_ROOT`：`openharmony-ability`（ArkTS 宿主与 `plugins/`）路径
-- `MYGO_ROOT` / `VIVA_ROOT`：可选覆盖 `mygo` / `viva` 路径
+- `ABILITY_C_ROOT`：`openharmony-ability-c` 路径（默认自动查找同级 `../openharmony-ability-c`）
+- `ABILITY_ARKTS_ROOT`：`openharmony-ability`（ArkTS 宿主与 `plugins/`）路径（默认自动查找同级 `../openharmony-ability` 或 `../openharmony-activity`）
+- `MYGO_ROOT` / `VIVA_ROOT`：可选，仅在本地修改框架源码或构建 `ORIGINALS` 上游示例（`mygo-*` / `viva-*`）时覆盖本地路径
 
 HAP 工程依赖 `workspace:*`，需使用 `ohpm-rs` 安装依赖。
 
@@ -37,6 +35,11 @@ export GOTOOLCHAIN=local
 (cd adapters/viva && "$OHOS_GO_ROOT/bin/go" test -mod=readonly -race -tags viva_host ./... && "$OHOS_GO_ROOT/bin/go" vet -tags viva_host ./...)
 bash scripts/test-gles-color.sh
 ```
+
+代码格式要求：
+
+- Go 文件：`gofmt`
+- C/H 文件：`clang-format`（使用根目录 [`.clang-format`](../.clang-format)，保留 `//go:build` 标签与 include block 顺序）
 
 框架侧通用后端契约见 MyGo 与 Viva 各自的 `docs/host-backends.md`。
 

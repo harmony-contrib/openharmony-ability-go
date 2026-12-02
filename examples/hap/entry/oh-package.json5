@@ -13,7 +13,6 @@
     "@ohos-rs/ability-plugin-navigation": "file:../ability/plugins/navigation",
     "@ohos-rs/ability-plugin-statusbar": "file:../ability/plugins/statusbar",
     "@ohos-rs/ability-plugin-webview": "file:../ability/plugins/webview",
-
     "libentry.so": "file:./src/main/cpp/types/libentry",
     "@ohos-rs/ability": "file:../ability/native_ability",
     "@ohos-rs/ability-plugin-window": "file:../ability/plugins/window",

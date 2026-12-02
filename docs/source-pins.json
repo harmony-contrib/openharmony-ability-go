@@ -6,23 +6,27 @@
   },
   "mygo": {
     "repository": "https://github.com/richerfu/mygo",
-    "revision": "c47f89d2efb70202f93cd8851afa92e0257f9dbd",
+    "pullRequest": "https://github.com/egoist/mygo/pull/2675",
+    "revision": "854a990811b6924b96b9922c8dcf892e3ae35592",
+    "moduleVersion": "v0.0.0-20261202090337-854a990811b6",
     "baselineRevision": "fbe98f5fe935fef0bf47f94b6d11e0b617e5670e"
   },
   "viva": {
     "repository": "https://github.com/richerfu/viva",
-    "revision": "aa605f7cc938dec61fe35f281abd2b376d244d96",
+    "revision": "2ddac621837e6dd7d5eddba8fb2563f6ae32d1c6",
+    "moduleVersion": "v0.0.0-20261202094211-2ddac621837e",
     "baselineRevision": "8f5b9577b5b6f8ca5d43726af7462a6a1d67a016"
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
-    "revision": "28f17054b29f68e99e8517021dc0a28a437f2913",
+    "revision": "27a729cf907c4d0fabbe6179c07eef6fda5ae1aa",
+    "moduleVersion": "v0.0.0-20261202120144-27a729cf907c",
     "baselineRevision": "093d60fd34b0542449b625ca6399953c2133ad34"
   },
   "arktsHost": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability",
-    "pullRequest": "https://github.com/harmony-contrib/openharmony-ability/pull/128",
-    "revision": "bec0ac88a9d1f5e8c51a3a6d2f1a614db0c040f1"
+    "branch": "main",
+    "revision": "385f91d86cec964053a5a15333162c107a2dfd6c"
   },
   "sdk": "DevEco Studio 26.0.0 / OpenHarmony API 26 SDK"
 }

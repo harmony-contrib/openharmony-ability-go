@@ -27,6 +27,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	_ "github.com/harmony-contrib/openharmony-ability-c"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"

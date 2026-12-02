@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -30,7 +31,9 @@ def main():
     sdk=Path(os.environ.get('OHOS_NDK_HOME',str(studio/'sdk/default/openharmony/native'))).resolve()
     if (sdk/'native/build/cmake/ohos.toolchain.cmake').is_file(): sdk=sdk/'native'
     toolchain=Path(os.environ['OHOS_GO_ROOT']).resolve()
-    ability=Path(os.environ.get('ABILITY_C_ROOT',str(ROOT.parents[1]/'ohos-rs/openharmony-ability-c'))).resolve()
+    ability=resolve_repo('openharmony-ability-c','ABILITY_C_ROOT')
+    if not (ability/'ability/include/oh_ability.h').is_file():
+        raise SystemExit(f'openharmony-ability-c not found at {ability}; clone it beside openharmony-ability-go or set ABILITY_C_ROOT')
     if not (toolchain/'BUILD-INFO.json').is_file():raise SystemExit('Use a packaged go-patch toolchain containing BUILD-INFO.json')
     identity=json.loads((toolchain/'BUILD-INFO.json').read_text())
     abi={'arm64':'arm64-v8a','amd64':'x86_64'}[args.arch]
@@ -72,7 +75,9 @@ def main():
         mod_path={'mygo':'github.com/egoist/mygo','viva':'github.com/vivaui/viva'}[args.example]
         modfile=build/'app.mod'
         mod=(cwd/'go.mod').read_text()
-        mod=mod.replace('replace '+mod_path+' => ../../../../southorange/'+args.example,'replace '+mod_path+' => '+str(framework_roots[args.example]))
+        replacement='replace '+mod_path+' => '+str(framework_roots[args.example])
+        mod,n=re.subn(r'^replace\s+'+re.escape(mod_path)+r'\s+=>.*$',replacement,mod,count=1,flags=re.M)
+        if n==0:mod+='\n'+replacement+'\n'
         modfile.write_text(mod)
         original_sum=cwd/'go.sum'
         if original_sum.exists():shutil.copy2(original_sum,build/'app.sum')
@@ -82,6 +87,8 @@ def main():
         framework,subpackage=spec[0],spec[1]
         repo_name=spec[2] if len(spec)>2 else framework
         source=framework_roots[repo_name] if repo_name in framework_roots else resolve_repo(repo_name)
+        if not source.is_dir():
+            raise SystemExit(f'Source repository for {args.example} not found at {source}; set {framework.upper()}_ROOT or clone {repo_name}')
         cwd=source;package='.' if subpackage=='.' else './'+subpackage
         wiring=build/'ability_go_host.go'
         wiring.write_text("//go:build openharmony && cgo\n\npackage main\nimport adapter \"github.com/harmony-contrib/openharmony-ability-go/adapters/"+framework+"\"\nfunc init(){adapter.Register(\""+framework+"\",func()error{main();return nil})}\n")
@@ -109,6 +116,8 @@ def main():
     obsolete=output.parent/'libepoxy.so'
     if obsolete.exists():obsolete.unlink()
     def tree_identity(root):
+        if not root.is_dir() or not (root/'.git').exists():
+            return None
         files=subprocess.check_output(['git','-C',root,'ls-files','-z','--cached','--others','--exclude-standard'])
         digest=hashlib.sha256()
         for name in sorted(set(files.decode().split('\0'))-set([''])):
