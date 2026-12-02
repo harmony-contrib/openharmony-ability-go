@@ -529,7 +529,7 @@ func TestWebViewDevToolsSchemesCallbacksAndCrashReporting(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if !gotProto || resp.Status != 201 || string(resp.Body) != "async:/hello" || resp.Header["X-Test"][0] != "ok" {
+	if !gotProto || resp.Status != 201 || string(resp.Body) != "async:hello" || resp.Header["X-Test"][0] != "ok" {
 		t.Fatalf("ServeAsync response = (%v, %+v)", gotProto, resp)
 	}
 

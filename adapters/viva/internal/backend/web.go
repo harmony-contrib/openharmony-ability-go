@@ -1,6 +1,7 @@
 package viva
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	backend "github.com/vivaui/viva/host"
@@ -84,22 +85,36 @@ func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) 
 			if err != nil {
 				return services.WebViewProtocolResponse{}, err
 			}
+			// Viva's custom-scheme contract passes the URL path without a leading slash
+			// across all platforms (macOS, Linux, Windows).
+			path := strings.TrimPrefix(u.Path, "/")
 			switch {
 			case scheme.ServeAsync != nil:
+				if r.Stream != nil {
+					var once sync.Once
+					var stopCancel func() bool
+					finish := func(resp backend.WebResponse) {
+						once.Do(func() {
+							if stopCancel != nil {
+								stopCancel()
+							}
+							writeProtocolStream(r.Stream, toProtocolResponse(resp, true))
+						})
+					}
+					if r.Context != nil {
+						stopCancel = context.AfterFunc(r.Context, func() {
+							once.Do(func() { _ = r.Stream.Fail() })
+						})
+					}
+					scheme.ServeAsync(backend.WebRequest{Path: path}, finish)
+					return services.WebViewProtocolResponse{Handled: true}, nil
+				}
 				ch := make(chan backend.WebResponse, 1)
 				var once sync.Once
 				respond := func(resp backend.WebResponse) {
 					once.Do(func() { ch <- resp })
 				}
-				if err := a.session.Post(func() {
-					if v.closed || a.closed {
-						respond(backend.WebResponse{Status: 404})
-						return
-					}
-					scheme.ServeAsync(backend.WebRequest{Path: u.Path}, respond)
-				}); err != nil {
-					return services.WebViewProtocolResponse{}, err
-				}
+				scheme.ServeAsync(backend.WebRequest{Path: path}, respond)
 				if r.Context != nil {
 					select {
 					case resp := <-ch:
@@ -110,28 +125,21 @@ func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) 
 				}
 				return toProtocolResponse(<-ch, true), nil
 			case scheme.Respond != nil:
-				resp, ok := scheme.Respond(backend.WebRequest{Path: u.Path})
+				resp, ok := scheme.Respond(backend.WebRequest{Path: path})
 				return toProtocolResponse(resp, ok), nil
 			default:
-				mime, data, ok := scheme.Serve(u.Path)
-				status := 200
-				if !ok {
-					status = 404
-				}
-				return services.WebViewProtocolResponse{Status: status, MIMEType: mime, Body: data}, nil
+				mime, data, ok := scheme.Serve(path)
+				return toProtocolResponse(backend.WebResponse{MIME: mime, Data: data}, ok), nil
 			}
 		}); err != nil {
 			return nil, vivaError(err)
 		}
 	}
-	var scripts []string
-	if c.OnMessage != nil {
-		script, err := v.messageScript()
-		if err != nil {
-			return nil, err
-		}
-		scripts = append(scripts, script)
+	script, err := v.bridgeScript()
+	if err != nil {
+		return nil, err
 	}
+	scripts := []string{script}
 	content := c.HTML
 	if content != "" && c.BaseURL != "" {
 		content = "<base href=\"" + html.EscapeString(c.BaseURL) + "\">" + content
@@ -146,6 +154,7 @@ func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) 
 		JavaScriptEnabled:     true,
 		DOMStorage:            true,
 		Incognito:             c.Ephemeral,
+		Underlay:              true,
 	}); err != nil {
 		return nil, vivaError(err)
 	}
@@ -312,7 +321,7 @@ func (v *webView) Focus() {
 }
 func (v *webView) PostMessage(text string) {
 	b, _ := json.Marshal(text)
-	v.Eval("window.viva && window.viva.onmessage && window.viva.onmessage(" + string(b) + ")")
+	v.Eval("window.viva && (window.viva.deliver ? window.viva.deliver(" + string(b) + ") : window.viva.onmessage && window.viva.onmessage({data:" + string(b) + "}))")
 }
 func (v *webView) Title() string {
 	if v.closed {
@@ -397,6 +406,37 @@ func toProtocolResponse(resp backend.WebResponse, ok bool) services.WebViewProto
 		body = nil
 	}
 	return services.WebViewProtocolResponse{Status: status, MIMEType: mime, Header: hdr, Body: body}
+}
+
+func writeProtocolStream(stream services.WebViewProtocolStream, resp services.WebViewProtocolResponse) {
+	status := resp.Status
+	if status < 200 || status > 599 {
+		status = 500
+	}
+	hdr := make(map[string][]string, len(resp.Header)+1)
+	hasContentType := false
+	for name, values := range resp.Header {
+		hdr[name] = values
+		if strings.EqualFold(name, "Content-Type") {
+			hasContentType = true
+		}
+	}
+	if !hasContentType {
+		mime := resp.MIMEType
+		if mime == "" {
+			mime = "application/octet-stream"
+		}
+		hdr["Content-Type"] = []string{mime}
+	}
+	err := stream.Respond(status, hdr)
+	if err == nil {
+		err = stream.Write(resp.Body)
+	}
+	if err == nil {
+		_ = stream.Finish()
+	} else {
+		_ = stream.Fail()
+	}
 }
 
 func mapWebLoadError(code int, desc string) backend.WebLoadError {

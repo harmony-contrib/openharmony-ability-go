@@ -21,6 +21,11 @@ func Register(name string, entry func() error, opts ...Option) {
 			apply(&o)
 		}
 	}
+	surfaceTexture := true
+	if o.surfaceTexture != nil {
+		surfaceTexture = *o.surfaceTexture
+	}
+	_ = cgo.SetSurfaceTexture(surfaceTexture)
 	cgo.Register(name, func(s *host.Session) (host.Handler, error) {
 		b, err := impl.New(s)
 		if err != nil {

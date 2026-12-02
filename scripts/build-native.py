@@ -9,7 +9,7 @@ import shutil
 import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
-ORIGINALS={'mygo-counter': ['mygo', 'examples/counter-native'], 'mygo-gallery': ['mygo', 'examples/gallery'], 'mygo-text-input': ['mygo', 'examples/text-input'], 'mygo-tabs': ['mygo', 'examples/tabs'], 'mygo-embed-webview': ['mygo', 'examples/embed-webview'], 'mygo-music': ['mygo', '.', 'mygo-music'], 'viva-hello': ['viva', 'examples/guides/hello'], 'viva-textfield': ['viva', 'examples/guides/textfield'], 'viva-input': ['viva', 'examples/guides/input']}
+ORIGINALS={'mygo-counter': ['mygo', 'examples/counter-native'], 'mygo-gallery': ['mygo', 'examples/gallery'], 'mygo-text-input': ['mygo', 'examples/text-input'], 'mygo-tabs': ['mygo', 'examples/tabs'], 'mygo-embed-webview': ['mygo', 'examples/embed-webview'], 'mygo-music': ['mygo', '.', 'mygo-music'], 'viva-hello': ['viva', 'examples/guides/hello'], 'viva-textfield': ['viva', 'examples/guides/textfield'], 'viva-input': ['viva', 'examples/guides/input'], 'viva-webview': ['viva', 'examples/guides/webview']}
 def run(args,**kw):
     print('+ '+' '.join(map(str,args)),flush=True)
     subprocess.run(list(map(str,args)),check=True,**kw)

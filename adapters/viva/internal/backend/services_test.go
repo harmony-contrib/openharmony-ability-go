@@ -9,6 +9,7 @@ import (
 	"image"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
@@ -262,8 +263,11 @@ func TestWebHostPlacementCallbacksAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := p.Web[id]; !s.Visible || p.Viewport.Frame.Width != 80 || p.Viewport.Frame.X != 2 {
+	if s := p.Web[id]; !s.Visible || !s.Underlay || p.Viewport.Frame.Width != 80 || p.Viewport.Frame.X != 2 {
 		t.Fatal(s, p.Viewport)
+	}
+	if len(p.Web[id].InitializationScripts) != 1 || !strings.Contains(p.Web[id].InitializationScripts[0], "window.viva.deliver") {
+		t.Fatalf("missing window.viva bridge without OnMessage: %v", p.Web[id].InitializationScripts)
 	}
 	p.WebCallbacks[id].PageBegin("a")
 	p.WebCallbacks[id].PageEnd("a")
@@ -283,7 +287,7 @@ func TestWebHostPlacementCallbacksAndClose(t *testing.T) {
 	v.Forward()
 	v.PostMessage("\"test")
 	v.Focus()
-	if len(p.Calls) != 8 || !strings.Contains(p.Calls[1].Text, "&#34;") {
+	if len(p.Calls) != 8 || !strings.Contains(p.Calls[1].Text, "&#34;") || !strings.Contains(p.Calls[6].Text, "window.viva.deliver(\"\\\"test\")") || !strings.Contains(p.Calls[6].Text, "{data:\"\\\"test\"}") {
 		t.Fatal(p.Calls)
 	}
 	_, err = a.apply(backend.Frame{NativeViews: []backend.NativeView{}}, nil)
@@ -300,21 +304,30 @@ func TestWebHostPlacementCallbacksAndClose(t *testing.T) {
 }
 func TestWebSchemeAndUnsupportedCapabilities(t *testing.T) {
 	a, p := serviceAdapter()
-	v, err := a.openWebView(backend.WebViewConfig{ID: 1, Scheme: &backend.WebScheme{Name: "test", Serve: func(path string) (string, []byte, bool) { return "text/plain", []byte(path), true }}})
+	v, err := a.openWebView(backend.WebViewConfig{ID: 1, Scheme: &backend.WebScheme{Name: "test", Serve: func(path string) (string, []byte, bool) {
+		if path == "missing" {
+			return "", nil, false
+		}
+		return "text/plain", []byte(path), true
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	response, err := p.Protocols[v.(*webView).id+":test"](services.WebViewProtocolRequest{URL: "test://app/hello?q=1", Method: "GET"})
-	if err != nil || string(response.Body) != "/hello" {
+	if err != nil || response.Status != 200 || string(response.Body) != "hello" {
 		t.Fatal(response, err)
 	}
+	notFound, err := p.Protocols[v.(*webView).id+":test"](services.WebViewProtocolRequest{URL: "test://app/missing", Method: "GET"})
+	if err != nil || notFound.Status != 404 || notFound.MIMEType != "text/plain" {
+		t.Fatal(notFound, err)
+	}
 	var message string
-	messages, err := a.openWebView(backend.WebViewConfig{ID: 2, OnMessage: func(s string) { message = s }})
+	messages, err := a.openWebView(backend.WebViewConfig{ID: 2, BridgeMainFrameOnly: true, OnMessage: func(s string) { message = s }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := messages.(*webView).id
-	if len(p.Web[id].InitializationScripts) != 1 {
+	if len(p.Web[id].InitializationScripts) != 1 || !strings.Contains(p.Web[id].InitializationScripts[0], "if(window!==top)return;") {
 		t.Fatal("missing page bridge")
 	}
 	_, err = p.Protocols[id+":viva-message"](services.WebViewProtocolRequest{URL: "viva-message://" + id + "/?message=hello%20world", Method: "GET"})
@@ -324,6 +337,84 @@ func TestWebSchemeAndUnsupportedCapabilities(t *testing.T) {
 	a.session = host.New(&testsupport.Base{})
 	if _, err = a.openWebView(backend.WebViewConfig{ID: 3}); !errors.Is(err, app.ErrUnsupported) {
 		t.Fatal(err)
+	}
+}
+
+type fakeProtocolStream struct {
+	mu       sync.Mutex
+	status   int
+	header   map[string][]string
+	body     []byte
+	finished bool
+	failed   bool
+	done     chan struct{}
+}
+
+func (s *fakeProtocolStream) Respond(status int, header map[string][]string) error {
+	s.mu.Lock()
+	s.status = status
+	s.header = header
+	s.mu.Unlock()
+	return nil
+}
+func (s *fakeProtocolStream) Write(p []byte) error {
+	s.mu.Lock()
+	s.body = append(s.body, p...)
+	s.mu.Unlock()
+	return nil
+}
+func (s *fakeProtocolStream) Finish() error {
+	s.mu.Lock()
+	s.finished = true
+	s.mu.Unlock()
+	close(s.done)
+	return nil
+}
+func (s *fakeProtocolStream) Fail() error {
+	s.mu.Lock()
+	s.failed = true
+	s.mu.Unlock()
+	return nil
+}
+
+func TestWebSchemeServeAsyncStreamsWithoutBlocking(t *testing.T) {
+	a, p := serviceAdapter()
+	release := make(chan struct{})
+	v, err := a.openWebView(backend.WebViewConfig{
+		ID: 1,
+		Scheme: &backend.WebScheme{
+			Name: "async",
+			ServeAsync: func(req backend.WebRequest, respond func(backend.WebResponse)) {
+				go func() {
+					<-release
+					respond(backend.WebResponse{
+						Status: 200,
+						MIME:   "text/html; charset=utf-8",
+						Data:   []byte("stream:" + req.Path),
+					})
+				}()
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &fakeProtocolStream{done: make(chan struct{})}
+	resp, err := p.Protocols[v.(*webView).id+":async"](services.WebViewProtocolRequest{
+		URL:    "async://page/index.html",
+		Method: "GET",
+		Stream: stream,
+	})
+	if err != nil || !resp.Handled {
+		t.Fatalf("expected Handled streaming response immediately, got (%+v, %v)", resp, err)
+	}
+	close(release)
+	<-stream.done
+	if !stream.finished || stream.failed || stream.status != 200 || string(stream.body) != "stream:index.html" {
+		t.Fatalf("stream = status=%d body=%q finished=%v failed=%v", stream.status, stream.body, stream.finished, stream.failed)
+	}
+	if ct := stream.header["Content-Type"]; len(ct) != 1 || ct[0] != "text/html; charset=utf-8" {
+		t.Fatalf("Content-Type = %v", ct)
 	}
 }
 
