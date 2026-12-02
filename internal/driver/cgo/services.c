@@ -7,6 +7,7 @@ extern void GoAbilityPluginResult(uint64_t, int, int, char *, char *);
 extern void GoAbilityPluginNumber(uint64_t, int, double, char *);
 extern int GoAbilityWebViewPointer(char *, double, double, int, uint32_t);
 extern int GoAbilityServiceEvent(int, char *, char *, char *, int);
+extern int GoAbilityNavigationEvent(int, int64_t, int32_t);
 static void og_Accessibility_GetFontScale_done(
     int s, const OHAbility_AccessibilityGetFontScaleResponse *r, const char *e,
     void *u) {
@@ -637,6 +638,41 @@ accessibility_motion(const OHAbility_AccessibilityMotionState *r,
           GoAbilityServiceEvent(7, (char *)r->id, NULL, NULL, r->enabled) != 0};
   (void)reply(&out, ctx);
 }
+static void nav_tab_selected(const OHAbility_NavigationTabSelectedEvent *r,
+                             OHAbility_Navigation_TabSelectedReply reply,
+                             void *ctx, void *u) {
+  (void)u;
+  OHAbility_NavigationEventAcknowledgement out = {
+      .accepted =
+          GoAbilityNavigationEvent(1, r->window_id, r->index) != 0};
+  (void)reply(&out, ctx);
+}
+static void nav_window_popped(const OHAbility_NavigationWindowPoppedEvent *r,
+                              OHAbility_Navigation_WindowPoppedReply reply,
+                              void *ctx, void *u) {
+  (void)u;
+  OHAbility_NavigationEventAcknowledgement out = {
+      .accepted = GoAbilityNavigationEvent(2, r->window_id, 0) != 0};
+  (void)reply(&out, ctx);
+}
+static void nav_stack_popped(const OHAbility_NavigationStackPoppedEvent *r,
+                             OHAbility_Navigation_StackPoppedReply reply,
+                             void *ctx, void *u) {
+  (void)u;
+  OHAbility_NavigationEventAcknowledgement out = {
+      .accepted =
+          GoAbilityNavigationEvent(3, r->window_id, r->to_depth) != 0};
+  (void)reply(&out, ctx);
+}
+static void nav_bar_item_clicked(
+    const OHAbility_NavigationBarItemClickedEvent *r,
+    OHAbility_Navigation_BarItemClickedReply reply, void *ctx, void *u) {
+  (void)u;
+  OHAbility_NavigationEventAcknowledgement out = {
+      .accepted =
+          GoAbilityNavigationEvent(4, r->window_id, r->item_id) != 0};
+  (void)reply(&out, ctx);
+}
 int og_services_register(void) {
   OHAbility_Accessibility_Handlers a = {
       .on_accessibility_state_changed = accessibility_changed,
@@ -647,6 +683,11 @@ int og_services_register(void) {
   OHAbility_Menu_Handlers m = {.on_menu_click = menu_click,
                                .on_menu_open = menu_open,
                                .on_menu_close = menu_close};
+  OHAbility_Navigation_Handlers nav = {
+      .on_tab_selected = nav_tab_selected,
+      .on_window_popped = nav_window_popped,
+      .on_stack_popped = nav_stack_popped,
+      .on_bar_item_clicked = nav_bar_item_clicked};
   OHAbility_Statusbar_Handlers s = {.on_icon_click = status_icon,
                                     .on_menu_click = status_menu};
   OHAbility_Webview_Handlers w = {
@@ -677,6 +718,8 @@ int og_services_register(void) {
     rc = OHAbility_GlobalShortcut_RegisterPlugin(&g, NULL);
   if (!rc)
     rc = OHAbility_Menu_RegisterPlugin(&m, NULL);
+  if (!rc)
+    rc = OHAbility_Navigation_RegisterPlugin(&nav, NULL);
   if (!rc)
     rc = OHAbility_Statusbar_RegisterPlugin(&s, NULL);
   if (!rc)
@@ -1013,4 +1056,55 @@ int og_Webview_EphemeralSetCookie(uint64_t token, const char *url,
       .url = url, .value = value, .has_incognito = true, .incognito = true};
   return OHAbility_Webview_DefaultSetCookie(
       &r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
+}
+
+static void og_Navigation_Ack_done(int s,
+                                   const OHAbility_NavigationAcknowledgement *r,
+                                   const char *e, void *u) {
+  GoAbilityPluginResult((uintptr_t)u, s, r && r->accepted, NULL, (char *)e);
+}
+int og_Navigation_SetTabs(uint64_t t,
+                          const OHAbility_NavigationSetTabsRequest *r) {
+  return OHAbility_Navigation_SetTabs(r, NULL, og_Navigation_Ack_done,
+                                      (void *)(uintptr_t)t);
+}
+int og_Navigation_SelectTab(uint64_t t,
+                            const OHAbility_NavigationSelectTabRequest *r) {
+  return OHAbility_Navigation_SelectTab(r, NULL, og_Navigation_Ack_done,
+                                        (void *)(uintptr_t)t);
+}
+int og_Navigation_SetTabBadge(uint64_t t,
+                              const OHAbility_NavigationSetTabBadgeRequest *r) {
+  return OHAbility_Navigation_SetTabBadge(r, NULL, og_Navigation_Ack_done,
+                                          (void *)(uintptr_t)t);
+}
+int og_Navigation_SetTabTitle(uint64_t t,
+                              const OHAbility_NavigationSetTabTitleRequest *r) {
+  return OHAbility_Navigation_SetTabTitle(r, NULL, og_Navigation_Ack_done,
+                                          (void *)(uintptr_t)t);
+}
+int og_Navigation_CloseTabs(uint64_t t,
+                            const OHAbility_NavigationCloseTabsRequest *r) {
+  return OHAbility_Navigation_CloseTabs(r, NULL, og_Navigation_Ack_done,
+                                        (void *)(uintptr_t)t);
+}
+int og_Navigation_SetBarItems(uint64_t t,
+                              const OHAbility_NavigationSetBarItemsRequest *r) {
+  return OHAbility_Navigation_SetBarItems(r, NULL, og_Navigation_Ack_done,
+                                          (void *)(uintptr_t)t);
+}
+int og_Navigation_SetStack(uint64_t t,
+                           const OHAbility_NavigationSetStackRequest *r) {
+  return OHAbility_Navigation_SetStack(r, NULL, og_Navigation_Ack_done,
+                                       (void *)(uintptr_t)t);
+}
+int og_Navigation_PushWindow(uint64_t t,
+                             const OHAbility_NavigationPushWindowRequest *r) {
+  return OHAbility_Navigation_PushWindow(r, NULL, og_Navigation_Ack_done,
+                                         (void *)(uintptr_t)t);
+}
+int og_Navigation_PopWindow(uint64_t t,
+                            const OHAbility_NavigationPopWindowRequest *r) {
+  return OHAbility_Navigation_PopWindow(r, NULL, og_Navigation_Ack_done,
+                                        (void *)(uintptr_t)t);
 }

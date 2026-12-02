@@ -46,6 +46,8 @@ type serviceState struct {
 	accessStateMu                        sync.RWMutex
 	accessState                          services.AccessibilityState
 	accessStateKnown                     bool
+	navMu                                sync.RWMutex
+	navCallbacks                         services.NavigationCallbacks
 }
 
 var initialLink struct {

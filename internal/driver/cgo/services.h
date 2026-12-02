@@ -9,6 +9,7 @@
 #include <oh_ability_drag.h>
 #include <oh_ability_global_shortcut.h>
 #include <oh_ability_menu.h>
+#include <oh_ability_navigation.h>
 #include <oh_ability_permission.h>
 #include <oh_ability_process.h>
 #include <oh_ability_secrets.h>
@@ -131,4 +132,13 @@ int og_Webview_EphemeralCookies(uint64_t);
 int og_Webview_EphemeralClearCookies(uint64_t);
 int og_Webview_EphemeralClearWebStorage(uint64_t);
 int og_Webview_EphemeralSetCookie(uint64_t, const char *url, const char *value);
+int og_Navigation_SetTabs(uint64_t, const OHAbility_NavigationSetTabsRequest *);
+int og_Navigation_SelectTab(uint64_t, const OHAbility_NavigationSelectTabRequest *);
+int og_Navigation_SetTabBadge(uint64_t, const OHAbility_NavigationSetTabBadgeRequest *);
+int og_Navigation_SetTabTitle(uint64_t, const OHAbility_NavigationSetTabTitleRequest *);
+int og_Navigation_CloseTabs(uint64_t, const OHAbility_NavigationCloseTabsRequest *);
+int og_Navigation_SetBarItems(uint64_t, const OHAbility_NavigationSetBarItemsRequest *);
+int og_Navigation_SetStack(uint64_t, const OHAbility_NavigationSetStackRequest *);
+int og_Navigation_PushWindow(uint64_t, const OHAbility_NavigationPushWindowRequest *);
+int og_Navigation_PopWindow(uint64_t, const OHAbility_NavigationPopWindowRequest *);
 #endif

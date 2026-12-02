@@ -97,6 +97,7 @@ type WebViewSpec struct {
 	Visible, JavaScriptEnabled, DevTools, DOMStorage bool
 	Incognito                                        bool
 	Embedded                                         bool
+	Underlay                                         bool
 }
 
 // WebViewCookie contains the attributes exposed by the native cookie store.

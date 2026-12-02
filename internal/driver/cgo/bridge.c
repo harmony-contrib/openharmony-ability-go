@@ -696,6 +696,8 @@ int og_register(napi_env env, napi_value exports) {
     return rc;
   if ((rc = OHAbility_SetEventDriven(true)))
     return rc;
+  if ((rc = OHAbility_SetSurfaceTexture(true)))
+    return rc;
   OHAbility_SetBackPressInterceptor(intercept_back, NULL);
   OHAbility_HostCallbacks hooks = {.before_render_detach = before_detach,
                                    .before_render_detach_window =

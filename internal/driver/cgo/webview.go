@@ -24,12 +24,18 @@ func (p *Platform) CreateWebView(spec services.WebViewSpec) error {
 	if _, exists := p.webviews[spec.ID]; exists {
 		return fmt.Errorf("ability: duplicate webview ID")
 	}
+	if spec.URL == "" && spec.HTML == "" {
+		// ohos.webview.create requires exactly one initial source (url or html).
+		// Toolkits like MyGo and Viva create a WebView handle first and call
+		// LoadURL/LoadHTML afterward, so seed an empty WebView with about:blank.
+		spec.URL = "about:blank"
+	}
 	a := new(cArena)
 	defer a.free()
 	length := func(n int) C.OHAbility_Length {
 		return C.OHAbility_Length{kind: C.OH_ABILITY_LENGTH_NUMBER, number: C.double(n)}
 	}
-	r := C.OHAbility_WebviewCreateRequest{id: a.str(spec.ID), has_window_id: true, window_id: C.int64_t(spec.WindowID), has_url: C.bool(spec.URL != ""), url: a.str(spec.URL), has_html: C.bool(spec.HTML != ""), html: a.str(spec.HTML), has_user_agent: C.bool(spec.UserAgent != ""), user_agent: a.str(spec.UserAgent), has_javascript_enabled: true, javascript_enabled: C.bool(spec.JavaScriptEnabled), has_devtools: true, devtools: C.bool(spec.DevTools), has_dom_storage_access: true, dom_storage_access: C.bool(spec.DOMStorage), has_incognito: true, incognito: C.bool(spec.Incognito), has_native_keyboard: true, native_keyboard: true,
+	r := C.OHAbility_WebviewCreateRequest{id: a.str(spec.ID), has_window_id: true, window_id: C.int64_t(spec.WindowID), has_url: C.bool(spec.URL != ""), url: a.str(spec.URL), has_html: C.bool(spec.HTML != ""), html: a.str(spec.HTML), has_user_agent: C.bool(spec.UserAgent != ""), user_agent: a.str(spec.UserAgent), has_javascript_enabled: true, javascript_enabled: C.bool(spec.JavaScriptEnabled), has_devtools: true, devtools: C.bool(spec.DevTools), has_dom_storage_access: true, dom_storage_access: C.bool(spec.DOMStorage), has_underlay: C.bool(spec.Underlay || spec.Embedded), underlay: C.bool(spec.Underlay || spec.Embedded), has_incognito: true, incognito: C.bool(spec.Incognito), has_native_keyboard: true, native_keyboard: true,
 		style: C.OHAbility_WebviewStyle{has_x: true, x: length(spec.Bounds.X), has_y: true, y: length(spec.Bounds.Y), has_width: true, width: length(spec.Bounds.Width), has_height: true, height: length(spec.Bounds.Height), has_visible: true, visible: C.bool(spec.Visible), has_background_color: C.bool(spec.BackgroundColor != ""), background_color: a.str(spec.BackgroundColor)},
 		event_options: C.OHAbility_WebviewCallbackOptions{
 			page_begin: true, page_end: true, title_change: true,

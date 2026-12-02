@@ -88,6 +88,22 @@ type Platform struct {
 	Viewport              services.WebViewViewport
 	PDF                   services.WebViewPDFOptions
 	Zoom                  float64
+	NavTabsWindow         int
+	NavTabs               []services.NavigationTab
+	NavSelected           int
+	NavTabsClosed         int
+	NavBarItems           map[int][]services.NavigationBarItem
+	NavStacks             map[int][]services.NavigationStackScreen
+	NavShowRootBar        map[int]bool
+	NavPushed             []NavPushCall
+	NavPopped             []int
+	NavCallbacks          services.NavigationCallbacks
+}
+
+type NavPushCall struct {
+	Parent, Child int
+	Title         string
+	Animated      bool
 }
 
 func New() *Platform {
@@ -473,3 +489,102 @@ func (p *Platform) EmitPluginEvent(plugin, name string, data []byte) {
 		p.PluginEventWatch(plugin, name, data)
 	}
 }
+
+func (p *Platform) SetTabs(windowID int, tabs []services.NavigationTab, selected int) error {
+	p.NavTabsWindow = windowID
+	p.NavTabs = append([]services.NavigationTab(nil), tabs...)
+	p.NavSelected = selected
+	return p.Err
+}
+
+func (p *Platform) SelectTab(windowID, index int) error {
+	p.NavTabsWindow = windowID
+	p.NavSelected = index
+	return p.Err
+}
+
+func (p *Platform) SetTabBadge(windowID, index int, badge string) error {
+	if index >= 0 && index < len(p.NavTabs) {
+		p.NavTabs[index].Badge = badge
+	}
+	return p.Err
+}
+
+func (p *Platform) SetTabTitle(windowID, index int, title string) error {
+	if index >= 0 && index < len(p.NavTabs) {
+		p.NavTabs[index].Title = title
+	}
+	return p.Err
+}
+
+func (p *Platform) CloseTabs(windowID int) error {
+	p.NavTabsClosed++
+	p.NavTabs = nil
+	p.NavSelected = 0
+	return p.Err
+}
+
+func (p *Platform) SetBarItems(windowID int, items []services.NavigationBarItem) error {
+	if p.NavBarItems == nil {
+		p.NavBarItems = map[int][]services.NavigationBarItem{}
+	}
+	p.NavBarItems[windowID] = append([]services.NavigationBarItem(nil), items...)
+	return p.Err
+}
+
+func (p *Platform) SetStack(windowID int, screens []services.NavigationStackScreen, showRootBar bool) error {
+	if p.NavStacks == nil {
+		p.NavStacks = map[int][]services.NavigationStackScreen{}
+	}
+	if p.NavShowRootBar == nil {
+		p.NavShowRootBar = map[int]bool{}
+	}
+	p.NavStacks[windowID] = append([]services.NavigationStackScreen(nil), screens...)
+	p.NavShowRootBar[windowID] = showRootBar
+	return p.Err
+}
+
+func (p *Platform) PushWindow(parentWindowID, childWindowID int, title string, animated bool) error {
+	p.NavPushed = append(p.NavPushed, NavPushCall{
+		Parent:   parentWindowID,
+		Child:    childWindowID,
+		Title:    title,
+		Animated: animated,
+	})
+	return p.Err
+}
+
+func (p *Platform) PopWindow(windowID int, animated bool) error {
+	p.NavPopped = append(p.NavPopped, windowID)
+	return p.Err
+}
+
+func (p *Platform) WatchNavigation(callbacks services.NavigationCallbacks) {
+	p.NavCallbacks = callbacks
+}
+
+func (p *Platform) TriggerNavTabSelected(windowID, index int) {
+	if p.NavCallbacks.TabSelected != nil {
+		p.NavCallbacks.TabSelected(windowID, index)
+	}
+}
+
+func (p *Platform) TriggerNavWindowPopped(windowID int) {
+	if p.NavCallbacks.WindowPopped != nil {
+		p.NavCallbacks.WindowPopped(windowID)
+	}
+}
+
+func (p *Platform) TriggerNavStackPopped(windowID, toDepth int) {
+	if p.NavCallbacks.StackPopped != nil {
+		p.NavCallbacks.StackPopped(windowID, toDepth)
+	}
+}
+
+func (p *Platform) TriggerNavBarItemClicked(windowID, itemID int) {
+	if p.NavCallbacks.BarItemClicked != nil {
+		p.NavCallbacks.BarItemClicked(windowID, itemID)
+	}
+}
+
+var _ services.Navigation = (*Platform)(nil)

@@ -25,6 +25,7 @@ set(OH_ABILITY_PLUGIN_AUTOSTART ON CACHE BOOL "" FORCE)
 set(OH_ABILITY_PLUGIN_DEEP_LINK ON CACHE BOOL "" FORCE)
 set(OH_ABILITY_PLUGIN_GLOBAL_SHORTCUT ON CACHE BOOL "" FORCE)
 set(OH_ABILITY_PLUGIN_MENU ON CACHE BOOL "" FORCE)
+set(OH_ABILITY_PLUGIN_NAVIGATION ON CACHE BOOL "" FORCE)
 set(OH_ABILITY_PLUGIN_STATUSBAR ON CACHE BOOL "" FORCE)
 set(OH_ABILITY_PLUGIN_PERMISSION ON CACHE BOOL "" FORCE)
 set(OH_ABILITY_PLUGIN_PROCESS ON CACHE BOOL "" FORCE)
@@ -36,7 +37,7 @@ if(DEFINED ABILITY_GO_ARCHIVE)
     target_link_libraries(entry PRIVATE
         -Wl,--whole-archive "${ABILITY_GO_ARCHIVE}" -Wl,--no-whole-archive
         openharmony::ability openharmony::plugin_clipboard openharmony::plugin_window openharmony::plugin_files openharmony::plugin_url openharmony::plugin_notification openharmony::plugin_system_state openharmony::plugin_app_control
-        openharmony::plugin_accessibility openharmony::plugin_autostart openharmony::plugin_deep_link openharmony::plugin_global_shortcut openharmony::plugin_menu openharmony::plugin_statusbar openharmony::plugin_webview openharmony::plugin_permission openharmony::plugin_process libnative_buffer.so libnative_drawing.so libEGL.so libGLESv3.so m dl)
+        openharmony::plugin_accessibility openharmony::plugin_autostart openharmony::plugin_deep_link openharmony::plugin_global_shortcut openharmony::plugin_menu openharmony::plugin_navigation openharmony::plugin_statusbar openharmony::plugin_webview openharmony::plugin_permission openharmony::plugin_process libnative_buffer.so libnative_drawing.so libEGL.so libGLESv3.so m dl)
     target_link_options(entry PRIVATE -Wl,-z,max-page-size=16384)
     target_compile_options(entry PRIVATE -Wall -Wextra -Werror -Wno-unused-command-line-argument)
 endif()
