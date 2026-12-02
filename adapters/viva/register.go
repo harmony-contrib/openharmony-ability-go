@@ -3,11 +3,9 @@
 package viva
 
 import (
-	"fmt"
 	impl "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/backend"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/driver/cgo"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
-	"github.com/harmony-contrib/openharmony-ability-go/internal/validation"
 	core "github.com/vivaui/viva/app"
 )
 
@@ -24,31 +22,11 @@ func Register(name string, entry func() error, opts ...Option) {
 		}
 	}
 	cgo.Register(name, func(s *host.Session) (host.Handler, error) {
-		probe, err := validation.Text(s)
-		if err != nil {
-			return nil, err
-		}
-		pluginProbe, err := validation.Services(s)
-		if err != nil {
-			return nil, err
-		}
-		if pluginProbe != "" {
-			probe += "; " + pluginProbe
-		}
 		b, err := impl.New(s)
 		if err != nil {
 			return nil, err
 		}
-		b.Detail = func() string {
-			detail := ""
-			if o.detail != nil {
-				detail = o.detail()
-			}
-			if probe != "" {
-				detail = fmt.Sprintf("%s; %s", detail, probe)
-			}
-			return detail
-		}
+		b.Detail = o.detail
 		if err = core.UseBackend(registeredBackend{b}); err != nil {
 			return nil, err
 		}

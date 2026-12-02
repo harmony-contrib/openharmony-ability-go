@@ -28,6 +28,8 @@ static EGLContext now;
 static Surface *draw;
 static int locked, context_count, surface_count, swaps, no_config_supported,
     no_config_fails;
+
+void og_surface_first_frame_notify(uint32_t window_id) { (void)window_id; }
 static int float_supported, float_fails, metadata_fails, wrong_encoding,
     low_bits, missing, make_fails, end_fails;
 static int destroyed, acquisitions, releases;

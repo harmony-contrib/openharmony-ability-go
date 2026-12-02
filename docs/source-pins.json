@@ -2,18 +2,17 @@
   "goPatch": {
     "repository": "https://github.com/openharmony-command-package/go-patch",
     "revision": "986b5b78ca49859d93616d961d69ebb1eef95280",
-    "upstream": "go1.27.3",
-    "patchSha256": "cb9c9199b60e78fcb052526b86dcb657c11b07e4dbd3d13b757ddfa583cb8d69"
-  },
-  "viva": {
-    "repository": "https://github.com/richerfu/viva",
-    "revision": "113c11b2190fb23837ad3d6d852b0437fe59739b",
-    "baselineRevision": "5367dd8e69fdfcf3e4bd6e74c4405595cfc2f0bb"
+    "upstream": "go1.27.3"
   },
   "mygo": {
     "repository": "https://github.com/richerfu/mygo",
     "revision": "c47f89d2efb70202f93cd8851afa92e0257f9dbd",
     "baselineRevision": "fbe98f5fe935fef0bf47f94b6d11e0b617e5670e"
+  },
+  "viva": {
+    "repository": "https://github.com/richerfu/viva",
+    "revision": "113c11b2190fb23837ad3d6d852b0437fe59739b",
+    "baselineRevision": "5367dd8e69fdfcf3e4bd6e74c4405595cfc2f0bb"
   },
   "abilityC": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability-c",
@@ -22,14 +21,8 @@
   },
   "arktsHost": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability",
-    "revision": "bec0ac88a9d1f5e8c51a3a6d2f1a614db0c040f1",
-    "note": "PR #128 adds native-keyboard WebView creation, passive pointer events, component geometry/root sizing, default cleanup, notification presentation, the 2026-11-17 files/system-state/window/webview platform capability completions, and the 2026-11-22 notification/system-state/webview/window contract cleanups. It remains unmerged; all 14 original BuildProfile.ets edits are preserved.",
     "pullRequest": "https://github.com/harmony-contrib/openharmony-ability/pull/128",
-    "status": "OPEN; rustfmt, oxk format/lint, and 3-arch clippy passed. Local DevEco emulator and signed physical 2in1 device (HAD-W32, 3QC0124B25000500) mygo-music probes pass.",
-    "baseMainRevision": "b8259a44a267a4df9ec2a19ab6e12a97458b67f3"
+    "revision": "bec0ac88a9d1f5e8c51a3a6d2f1a614db0c040f1"
   },
-  "sdk": "DevEco Studio 26.0.0 / bundled OpenHarmony API 26 SDK",
-  "runtime": "2026-12-02 mygo_host validation (against abilityC 28f17054 and openharmony-ability PR #128 63be7634): DevEco emulator 127.0.0.1:5555 (MateBook Pro, HarmonyOS 7.0.0.107, OpenGL ES 3.0 / Mali-G77) passes mygo-counter (verify-emulator full resize/background/recreate/idle + key/click 0->2->3) and mygo-gallery (verify-emulator scroll/resize/background/recreate + live goroutine Window.Update); physical phone 2LQ0223A26006180 (ALN-AL00, HarmonyOS 7.0.0.111, Maleoon 910, OpenGL ES 3.2) passes signed mygo-gallery (--no-validate, com.ohos.ability_demo) across first-frame render, compact/expand resize, surface detach/recreate, Home background/resume, and touch navigation (< Pages -> Controls) with zero errors or crashes. Prior 2026-11-25 validation: physical device 3QC0124B25000500 (HAD-W32, OpenHarmony-7.0.0.109, Maleoon 916, OpenGL ES 3.2) passes signed standalone mygo-music (dev.egoist.music) with synchronized sub-window first-frame presentation before RenderService SurfaceNode attach (2-8ms eglSwapBuffers, zero black flash across 3 consecutive Settings opens), FloatPage TitleBar alignment (0 OnGetTitleButtonRect IPCs), parent-owned HarmonyOS DocumentViewPicker with .zip suffix filter, and end-to-end demo-plugin.zip install, moejs hot-load, and OHAudio/AVSession playback. Earlier emulator 127.0.0.1:5555, video-gpu=1 probe, 5-standalone, and SDR video validations are recorded in validation-capabilities-20261117.json and validation-gpu-video-20261116.json.",
-  "exactSources": "These revisions pin source dependencies, including the explicitly identified open Ability PR. Every artifact retains its actual build-time revision and working-tree digest in its validation record; later source or documentation commits do not change that identity.",
-  "sourceOnlyValidation": "Keyboard route host checks are in build/webview-keyboard-20261116; current runtime/failure scope is recorded separately in validation-runtime-repair-20261116.json. Neither CPU decode probes nor host GL doubles prove visible GPU video or HDR."
+  "sdk": "DevEco Studio 26.0.0 / OpenHarmony API 26 SDK"
 }

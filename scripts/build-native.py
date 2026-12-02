@@ -23,9 +23,8 @@ def resolve_repo(name,env_key=None):
     return (ROOT.parent/name).resolve()
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('--example',default='ability',choices=['ability','integration',*ORIGINALS])
+    parser.add_argument('--example',default='integration',choices=['integration',*ORIGINALS])
     parser.add_argument('--arch',default='arm64',choices=['arm64','amd64'])
-    parser.add_argument('--no-validate',action='store_true',help='Omit ability_go_validate startup probes (e.g. for custom signed bundleName)')
     args=parser.parse_args()
     studio=Path(os.environ.get('DEVECO_STUDIO_HOME',str(Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents')))
     sdk=Path(os.environ.get('OHOS_NDK_HOME',str(studio/'sdk/default/openharmony/native'))).resolve()
@@ -64,7 +63,7 @@ def main():
     env['CGO_CFLAGS']+=' -DABILITY_GO_ABI_'+header_hash.hexdigest()+'=1'
     archive=build/'libgoapp.a'
     package='.'
-    cwd=ROOT/'examples/ability' if args.example=='ability' else ROOT/'examples/integration'
+    cwd=ROOT/'examples/integration'
     extra=[]
     mygo_root=resolve_repo('mygo','MYGO_ROOT')
     viva_root=resolve_repo('viva','VIVA_ROOT')
@@ -92,8 +91,7 @@ def main():
         original_sum=source/'go.sum'
         if original_sum.exists():shutil.copy2(original_sum,build/'app.sum')
         extra=['-modfile='+str(modfile),'-overlay='+str(overlay)]
-    tags='mygo_noinspector,mygo_host,viva_custom_backend' if args.no_validate else 'mygo_noinspector,mygo_host,viva_custom_backend,ability_go_validate'
-    run([toolchain/'bin/go','build','-mod=mod',*extra,'-tags='+tags,'-trimpath','-buildmode=c-archive','-o',archive,package],cwd=cwd,env=env)
+    run([toolchain/'bin/go','build','-mod=mod',*extra,'-tags=mygo_noinspector,mygo_host,viva_custom_backend','-trimpath','-buildmode=c-archive','-o',archive,package],cwd=cwd,env=env)
     run(configure+['-DABILITY_GO_ARCHIVE='+str(archive)])
     run([cmake,'--build',build/'native','--target','entry','--parallel'])
     library=build/'native/libentry.so'

@@ -29,9 +29,6 @@ struct Index {
     Column({ space: 8 }) {
       MenuBarComponent({ windowId: 0 })
       Row({ space: 8 }) {
-        Button("Ability")
-          .id("ability")
-          .onClick(() => this.choose("ability"))
         Button("Viva")
           .id("viva")
           .onClick(() => this.choose("viva"))

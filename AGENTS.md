@@ -13,9 +13,9 @@ Dispatch framework events serially. Empty sessions arm no polling timer. Frame
 requests coalesce. Surface generations reject stale buffers after resize/detach.
 Optional services stay opt-in and report unsupported capabilities explicitly.
 Reuse matching Ability C plugins instead of duplicating service implementations.
-Framework cores must use generic custom backend contracts and contain no OHOS code.
+Framework cores must use generic host/backend contracts (`mygo_host` / `viva_custom_backend`)
+and contain no OHOS code.
 
-Validate host lifecycle/concurrency tests and run all three HAP examples on the
-explicitly selected device and emulator. Record artifact hashes, inputs, and
-observed results; distinguish build success from runtime validation. Signing
-configuration and credentials are local and ignored. Never commit credentials.
+Always pass an explicit `--target` to `hdc` commands. Signing configurations and
+credentials remain local and ignored—never commit credentials or generated
+`BuildProfile.ets` / `build/` / `evidence/` artifacts.

@@ -15,7 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--target',required=True)
-    p.add_argument('--framework',required=True,choices=['ability','viva','mygo'])
+    p.add_argument('--framework',required=True,choices=['viva','mygo'])
     p.add_argument('--select',action='store_true')
     p.add_argument('--restart',action='store_true')
     p.add_argument('--click',type=float,nargs=2)
