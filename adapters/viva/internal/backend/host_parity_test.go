@@ -23,6 +23,7 @@ import (
 	"github.com/vivaui/viva/app/systemauth"
 	"github.com/vivaui/viva/audio"
 	backend "github.com/vivaui/viva/host"
+	"github.com/vivaui/viva/host/filewatch"
 	"github.com/vivaui/viva/host/render"
 	"github.com/vivaui/viva/ui/video"
 )
@@ -945,5 +946,111 @@ func TestInstallSystemAuthMapsMethodsErrorsAndCancellation(t *testing.T) {
 	a.Close(s)
 	if got := systemauth.Method(); got != systemauth.VerificationUnavailable {
 		t.Fatalf("Method after Close = %v, want VerificationUnavailable", got)
+	}
+}
+
+func TestServicesReportsNativeTexturesCapability(t *testing.T) {
+	p := newParityPlatform()
+	s := host.New(p)
+
+	plain := &Adapter{session: s, device: &pictureDevice{}, text: newTextEngine(&pictureProvider{}), visible: true}
+	if fn := plain.Services().NativeTextures; fn == nil || fn() {
+		t.Fatalf("plain device NativeTextures = %v, want false", fn != nil && fn())
+	}
+
+	dyn := &Adapter{session: s, device: &styledRecordDevice{allowDynamic: true}, text: newTextEngine(&pictureProvider{}), visible: true}
+	if fn := dyn.Services().NativeTextures; fn == nil || !fn() {
+		t.Fatalf("dynamic device NativeTextures = %v, want true", fn != nil && fn())
+	}
+}
+
+func makeInotifyRecord(wd int32, mask uint32, name string) []byte {
+	padded := 0
+	if name != "" {
+		rawLen := len(name) + 1
+		padded = (rawLen + 3) &^ 3
+	}
+	rec := make([]byte, inotifyEventHeaderSize+padded)
+	binary.NativeEndian.PutUint32(rec[0:4], uint32(wd))
+	binary.NativeEndian.PutUint32(rec[4:8], mask)
+	binary.NativeEndian.PutUint32(rec[12:16], uint32(padded))
+	if name != "" {
+		copy(rec[inotifyEventHeaderSize:], name)
+	}
+	return rec
+}
+
+func TestParseInotifyBufferAndFileWatchOpener(t *testing.T) {
+	p := newParityPlatform()
+	s := host.New(p)
+	a := &Adapter{session: s, device: &pictureDevice{}, text: newTextEngine(&pictureProvider{}), visible: true}
+	t.Cleanup(func() { a.Close(s) })
+
+	var (
+		capturedSink filewatch.Sink
+		closed       atomic.Bool
+	)
+	a.installFileWatchWith(func(dir string, tree bool, skip func(string) bool, sink filewatch.Sink) (func(), error) {
+		if dir != "/work" || !tree {
+			t.Errorf("opener args = (%q, %v), want (/work, true)", dir, tree)
+		}
+		capturedSink = sink
+		return func() { closed.Store(true) }, nil
+	})
+
+	woken := make(chan struct{}, 4)
+	w, err := app.WatchTree("/work", func(name string) bool { return name == ".git" }, func() {
+		woken <- struct{}{}
+	})
+	if err != nil {
+		t.Fatalf("app.WatchTree: %v", err)
+	}
+
+	// Decode inotify events covering root file, nested file, new subdir, and skipped .git dir.
+	wds := map[int32]string{1: "", 2: "src"}
+	var subDirs []string
+	var buf []byte
+	buf = append(buf, makeInotifyRecord(1, inotifyMaskCreate, "README.md")...)
+	buf = append(buf, makeInotifyRecord(2, inotifyMaskCreate, "main.go")...)
+	buf = append(buf, makeInotifyRecord(2, inotifyMaskIsDir|inotifyMaskCreate, "sub")...)
+	buf = append(buf, makeInotifyRecord(1, inotifyMaskIsDir|inotifyMaskCreate, ".git")...)
+	parseInotifyBuffer(buf, true, func(name string) bool { return name == ".git" }, wds, capturedSink, func(rel string) {
+		subDirs = append(subDirs, rel)
+	})
+
+	select {
+	case <-woken:
+	case <-time.After(2 * time.Second):
+		t.Fatal("directory watch was not woken")
+	}
+	pending := w.Changes(nil)
+	if pending.Resync {
+		t.Fatalf("unexpected Resync: %+v", pending)
+	}
+	wantNames := []string{"README.md", "src/main.go", "src/sub"}
+	if !slices.Equal(pending.Names, wantNames) {
+		t.Fatalf("Drain names = %v, want %v", pending.Names, wantNames)
+	}
+	if !slices.Equal(subDirs, []string{"src/sub"}) {
+		t.Fatalf("new subdirs = %v, want [src/sub]", subDirs)
+	}
+
+	// Queue overflow and root removal both trigger Resync and drop removed WDs.
+	parseInotifyBuffer(makeInotifyRecord(-1, inotifyMaskQOverflow, ""), true, nil, wds, capturedSink, nil)
+	if pending := w.Changes(nil); !pending.Resync {
+		t.Fatalf("overflow did not trigger Resync")
+	}
+	parseInotifyBuffer(makeInotifyRecord(2, inotifyMaskIgnored, ""), true, nil, wds, capturedSink, nil)
+	if _, ok := wds[2]; ok {
+		t.Fatal("IN_IGNORED did not remove subdirectory watch descriptor")
+	}
+	parseInotifyBuffer(makeInotifyRecord(1, inotifyMaskDeleteSelf, ""), true, nil, wds, capturedSink, nil)
+	if pending := w.Changes(nil); !pending.Resync {
+		t.Fatal("root IN_DELETE_SELF did not trigger Resync")
+	}
+
+	w.Close()
+	if !closed.Load() {
+		t.Fatal("filewatch close function did not run")
 	}
 }

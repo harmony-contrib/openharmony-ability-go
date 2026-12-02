@@ -35,6 +35,7 @@ func Register(name string, entry func() error, opts ...Option) {
 		b.InstallVideo()
 		b.InstallSingleInstance()
 		b.InstallSystemAuth()
+		b.InstallFileWatch()
 		if err = entry(); err != nil {
 			b.Close(s)
 			return nil, err

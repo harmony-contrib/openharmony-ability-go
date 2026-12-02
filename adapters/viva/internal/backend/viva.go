@@ -81,6 +81,7 @@ type Adapter struct {
 	videoRelease        func()
 	singleInstRelease   func()
 	authRelease         func()
+	fileWatchRelease    func()
 	videos              *videoGroup
 	videoTextures       map[uint64]*videoTexture
 	notifications       map[string]*activeNotification
@@ -163,7 +164,14 @@ func (a *Adapter) Services() backend.Services {
 		}
 		return out
 	}
-	result := backend.Services{FontFamilies: func() []string { return families(false) }, MonospaceFamilies: func() []string { return families(true) }}
+	result := backend.Services{
+		FontFamilies:      func() []string { return families(false) },
+		MonospaceFamilies: func() []string { return families(true) },
+		NativeTextures: func() bool {
+			_, ok := a.device.(gpu.DynamicTextureGLES)
+			return ok
+		},
+	}
 	if native, ok := a.session.Platform().(services.Clipboard); ok {
 		mapError := func(err error) error {
 			if errors.Is(err, services.ErrDenied) {
@@ -907,6 +915,10 @@ func (a *Adapter) Close(*host.Session) {
 	if a.authRelease != nil {
 		a.authRelease()
 		a.authRelease = nil
+	}
+	if a.fileWatchRelease != nil {
+		a.fileWatchRelease()
+		a.fileWatchRelease = nil
 	}
 	clear(a.notifications)
 	if native, ok := a.session.Platform().(services.GlobalShortcut); ok && a.parent == nil {
