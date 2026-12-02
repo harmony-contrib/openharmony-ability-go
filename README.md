@@ -11,7 +11,7 @@ MyGo 与 Viva 仅依赖各自平台无关的外部宿主契约，OpenHarmony 平
 | `internal/driver/cgo`、`internal/gpu`、`internal/typography`、`internal/driver/audio` | Ability C 桥接、EGL/GLES 租约、系统字体排版光栅化、UTF-16 IME、音频与视频 |
 | `adapters/mygo`、`adapters/viva` | 各自独立的 Go module，通过 `mygo_host` / `viva_custom_backend` 对接框架 |
 | `native/` | CMake 工程与 N-API 模块入口（链接 `libgoapp.a` 与 Ability C 插件） |
-| `examples/integration`、`examples/hap` | 集成示例与 DevEco HAP 宿主工程 |
+| `examples/mygo`、`examples/viva`、`examples/hap` | MyGo / Viva 独立 Go 示例与极简 DevEco HAP 宿主工程 |
 
 ## 应用接入
 
@@ -40,14 +40,15 @@ func init() {
 
 ```sh
 export OHOS_GO_ROOT=/path/to/go-patch/go
-python3 scripts/build-native.py --example mygo-counter --arch arm64
+# 编译 MyGo 独立示例（或改为 --example viva）
+python3 scripts/build-native.py --example mygo --arch arm64
 ABILITY_ARKTS_ROOT=/path/to/openharmony-ability \
   python3 scripts/build-hap.py --target 127.0.0.1:5555
 python3 scripts/verify-emulator.py --target 127.0.0.1:5555 \
-  --framework mygo --restart --select --resize --background --recreate --name mygo-counter
+  --restart --resize --background --name mygo-demo
 ```
 
-可选 `--example`：`integration`、`mygo-counter`、`mygo-gallery`、`mygo-text-input`、`mygo-music`、`viva-hello`、`viva-textfield`、`viva-input`（原仓库示例通过 Go `-overlay` 注入装配文件，不改动原业务源码）。
+可选 `--example`：`mygo`、`viva`（仓库内独立示例），以及 `mygo-counter`、`mygo-gallery`、`mygo-text-input`、`mygo-music`、`viva-hello`、`viva-textfield`、`viva-input`（原仓库示例通过 Go `-overlay` 注入装配文件，不改动原业务源码）。
 
 ## 文档
 

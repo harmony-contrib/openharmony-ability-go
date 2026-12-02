@@ -43,8 +43,8 @@ bash scripts/test-gles-color.sh
 ## 构建与运行 HAP
 
 ```sh
-# 1. 编译 Go 静态库并链接 entry/libs/arm64-v8a/libentry.so
-python3 scripts/build-native.py --example mygo-gallery --arch arm64
+# 1. 编译 Go 静态库并链接 entry/libs/arm64-v8a/libentry.so（--example mygo 或 viva）
+python3 scripts/build-native.py --example mygo --arch arm64
 
 # 2. 打包并在指定设备/模拟器上安装启动（模拟器直接用 unsigned HAP）
 ABILITY_ARKTS_ROOT=/path/to/openharmony-ability \
@@ -52,7 +52,7 @@ ABILITY_ARKTS_ROOT=/path/to/openharmony-ability \
 
 # 3. 模拟器生命周期与渲染验证
 python3 scripts/verify-emulator.py --target 127.0.0.1:5555 \
-  --framework mygo --restart --select --resize --background --recreate --name mygo-emu
+  --restart --resize --background --name mygo-emu
 ```
 
 真机需在本地配置 `examples/hap/build-profile.json5` 签名后运行 `python3 scripts/build-hap.py --signed --target <device>`。**切勿提交签名配置、凭证或 Hvigor 生成的 `BuildProfile.ets` / `build/` / `evidence/`。**

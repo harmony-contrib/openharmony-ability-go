@@ -1,5 +1,5 @@
 `video.mp4` is a synthetic two-second 64×48 H.264 / YUV420P fixture (red then
-blue, no audio) used by `examples/integration/video.go` to exercise AVPlayer
+blue, no audio) used by `examples/mygo/video.go` to exercise AVPlayer
 memory playback and seek.
 
 ```sh

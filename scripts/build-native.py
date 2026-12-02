@@ -23,7 +23,7 @@ def resolve_repo(name,env_key=None):
     return (ROOT.parent/name).resolve()
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('--example',default='integration',choices=['integration',*ORIGINALS])
+    parser.add_argument('--example',default='mygo',choices=['mygo','viva',*ORIGINALS])
     parser.add_argument('--arch',default='arm64',choices=['arm64','amd64'])
     args=parser.parse_args()
     studio=Path(os.environ.get('DEVECO_STUDIO_HOME',str(Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents')))
@@ -63,11 +63,20 @@ def main():
     env['CGO_CFLAGS']+=' -DABILITY_GO_ABI_'+header_hash.hexdigest()+'=1'
     archive=build/'libgoapp.a'
     package='.'
-    cwd=ROOT/'examples/integration'
+    cwd=ROOT/'examples'/args.example if args.example in ('mygo','viva') else ROOT/'examples/mygo'
     extra=[]
     mygo_root=resolve_repo('mygo','MYGO_ROOT')
     viva_root=resolve_repo('viva','VIVA_ROOT')
     framework_roots={'mygo':mygo_root,'viva':viva_root}
+    if args.example in ('mygo','viva') and os.environ.get(args.example.upper()+'_ROOT'):
+        mod_path={'mygo':'github.com/egoist/mygo','viva':'github.com/vivaui/viva'}[args.example]
+        modfile=build/'app.mod'
+        mod=(cwd/'go.mod').read_text()
+        mod=mod.replace('replace '+mod_path+' => ../../../../southorange/'+args.example,'replace '+mod_path+' => '+str(framework_roots[args.example]))
+        modfile.write_text(mod)
+        original_sum=cwd/'go.sum'
+        if original_sum.exists():shutil.copy2(original_sum,build/'app.sum')
+        extra=['-modfile='+str(modfile)]
     if args.example in ORIGINALS:
         spec=ORIGINALS[args.example]
         framework,subpackage=spec[0],spec[1]
