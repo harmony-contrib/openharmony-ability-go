@@ -1079,13 +1079,17 @@ func TestTouchPointerForwardsDevicePointerIDAndSkipsMouseOnlyBehaviors(t *testin
 	}
 
 	now := time.Unix(100, 0)
-	// Multi-finger touch sequence (finger 7 down/move, finger 9 down/move/cancel, finger 7 up).
+	// Multi-finger pinch sequence: finger 7 down, finger 9 down, simultaneous
+	// batch move for both fingers, multi-finger cancel, and clean follow-up up.
 	inputs := []host.Pointer{
 		{Action: host.PointerDown, ID: 7, X: 100, Y: 200, ScreenX: 100, ScreenY: 200, Button: 1, Touch: true},
 		{Action: host.PointerDown, ID: 9, X: 180, Y: 200, ScreenX: 180, ScreenY: 200, Button: 1, Touch: true},
+		{Action: host.PointerMove, ID: 7, X: 80, Y: 200, ScreenX: 80, ScreenY: 200, Button: 1, Touch: true},
 		{Action: host.PointerMove, ID: 9, X: 220, Y: 200, ScreenX: 220, ScreenY: 200, Button: 1, Touch: true},
+		{Action: host.PointerCancel, ID: 7, X: 80, Y: 200, ScreenX: 80, ScreenY: 200, Button: 1, Touch: true},
 		{Action: host.PointerCancel, ID: 9, X: 220, Y: 200, ScreenX: 220, ScreenY: 200, Button: 1, Touch: true},
-		{Action: host.PointerUp, ID: 7, X: 100, Y: 200, ScreenX: 100, ScreenY: 200, Button: 1, Touch: true},
+		{Action: host.PointerDown, ID: 11, X: 120, Y: 210, ScreenX: 120, ScreenY: 210, Button: 1, Touch: true},
+		{Action: host.PointerUp, ID: 11, X: 120, Y: 210, ScreenX: 120, ScreenY: 210, Button: 1, Touch: true},
 	}
 	for i, pt := range inputs {
 		if err := a.Event(s, host.Event{Kind: host.PointerInput, Time: now.Add(time.Duration(i) * 16 * time.Millisecond), Pointer: pt}); err != nil {
@@ -1098,11 +1102,16 @@ func TestTouchPointerForwardsDevicePointerIDAndSkipsMouseOnlyBehaviors(t *testin
 	if len(gotEvents) != len(inputs) {
 		t.Fatalf("got %d pointer events, want %d", len(gotEvents), len(inputs))
 	}
-	wantKinds := []backend.PointerEventKind{backend.PointerDown, backend.PointerDown, backend.PointerMove, backend.PointerCancel, backend.PointerUp}
-	wantIDs := []int32{7, 9, 9, 9, 7}
+	wantKinds := []backend.PointerEventKind{
+		backend.PointerDown, backend.PointerDown,
+		backend.PointerMove, backend.PointerMove,
+		backend.PointerCancel, backend.PointerCancel,
+		backend.PointerDown, backend.PointerUp,
+	}
+	wantIDs := []int32{7, 9, 7, 9, 7, 9, 11, 11}
 	for i, ev := range gotEvents {
-		if ev.Device != gfx.PointerTouch || ev.PointerID != wantIDs[i] || ev.Kind != wantKinds[i] {
-			t.Fatalf("event[%d] = (device=%v id=%d kind=%v), want (PointerTouch, %d, %v)", i, ev.Device, ev.PointerID, ev.Kind, wantIDs[i], wantKinds[i])
+		if ev.Device != gfx.PointerTouch || ev.PointerID != wantIDs[i] || ev.Kind != wantKinds[i] || ev.ClickCount != 0 {
+			t.Fatalf("event[%d] = (device=%v id=%d kind=%v clicks=%d), want (PointerTouch, %d, %v, 0)", i, ev.Device, ev.PointerID, ev.Kind, ev.ClickCount, wantIDs[i], wantKinds[i])
 		}
 	}
 

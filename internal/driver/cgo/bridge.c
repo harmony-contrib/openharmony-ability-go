@@ -4,6 +4,7 @@
 
 #include "bridge.h"
 #include "plugins.h"
+#include "touch_dispatch.h"
 #include <arkui/ui_input_event.h>
 #include <hilog/log.h>
 #include <native_drawing/drawing_bitmap.h>
@@ -313,6 +314,22 @@ static void app_quit(void *state, int result) {
   og_gl_shutdown();
   pthread_mutex_unlock(&present_lock);
 }
+static void emit_touch_event(int action, int32_t id, double x, double y,
+                             double screen_x, double screen_y, double pressure,
+                             void *ctx) {
+  OGEvent ev = *(const OGEvent *)ctx;
+  ev.kind = 7;
+  ev.touch = 1;
+  ev.button = 1;
+  ev.action = action;
+  ev.id = id;
+  ev.x = x;
+  ev.y = y;
+  ev.screen_x = screen_x;
+  ev.screen_y = screen_y;
+  ev.pressure = pressure;
+  GoAbilityEvent(&ev);
+}
 static void app_event(void *state, const OHAbility_Event *e) {
   (void)state;
   OGEvent out = {0};
@@ -339,6 +356,7 @@ static void app_event(void *state, const OHAbility_Event *e) {
       out.origin_y = e->data.surface.offset_y;
     }
   }
+  scale = out.scale > 0 ? out.scale : 1;
   switch (e->kind) {
   case OH_ABILITY_EVENT_USER:
     out.kind = 0;
@@ -431,26 +449,10 @@ static void app_event(void *state, const OHAbility_Event *e) {
     if (e->window_id == 0)
       window_focused = 0;
     break;
-  case OH_ABILITY_EVENT_INPUT_TOUCH: {
-    out.kind = 7;
-    out.touch = 1;
-    out.button = 1;
-    const OHAbility_TouchEvent *t = &e->data.input_touch.touch;
-    out.id = t->changed_id;
-    out.action = t->changed_type == OH_ABILITY_TOUCH_DOWN     ? 1
-                 : t->changed_type == OH_ABILITY_TOUCH_UP     ? 2
-                 : t->changed_type == OH_ABILITY_TOUCH_CANCEL ? 3
-                                                              : 0;
-    for (uint32_t i = 0; i < t->num_points; i++)
-      if (t->points[i].id == t->changed_id) {
-        out.x = t->points[i].x / scale;
-        out.y = t->points[i].y / scale;
-        out.screen_x = t->points[i].screen_x / scale;
-        out.screen_y = t->points[i].screen_y / scale;
-        break;
-      }
-    break;
-  }
+  case OH_ABILITY_EVENT_INPUT_TOUCH:
+    og_dispatch_touch_event(&e->data.input_touch.touch, scale, emit_touch_event,
+                            &out);
+    return;
   case OH_ABILITY_EVENT_INPUT_MOUSE: {
     out.kind = 7;
     const OHAbility_MouseEvent *m = &e->data.input_mouse.mouse;

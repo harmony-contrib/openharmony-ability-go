@@ -455,6 +455,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		} else {
 			a.setActive(false)
 		}
+		w.cancelTouches()
 		w.mods = 0
 		w.focused = false
 		w.handler.Blurred()
@@ -472,6 +473,7 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 			w.handler.Focused()
 			ev.Kind = backend.SurfaceFocus
 		} else {
+			w.cancelTouches()
 			w.mods = 0
 			w.handler.Blurred()
 			if w.flyout != nil && w.flyout.Focusable && w.handler != nil && w.handler.ShouldClose() {
@@ -482,15 +484,16 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 	case host.PointerInput:
 		p := e.Pointer
+		if p.Touch {
+			w.handleTouch(e)
+			return a.err
+		}
 		if p.Action != host.PointerLeave {
 			a.pointerID = p.ID
 		}
 		ev.X, ev.Y = p.X, p.Y
 		ev.Button = max(0, int(p.Button)-1)
 		ev.Pointer = backend.PointerMouse
-		if p.Touch {
-			ev.Pointer = backend.PointerTouch
-		}
 		switch p.Action {
 		case host.PointerMove:
 			ev.Kind = backend.PointerMove
@@ -764,6 +767,7 @@ type window struct {
 	mods                backend.Modifiers
 	clicks              backend.ClickCounter
 	lastClicks          int
+	touch               touchState
 	hasShadow           bool
 	inputRegion         []backend.Rect
 	inputRegionSet      bool

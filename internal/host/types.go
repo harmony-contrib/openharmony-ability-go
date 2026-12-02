@@ -119,6 +119,7 @@ type Pointer struct {
 	ID               int32
 	X, Y             float64
 	ScreenX, ScreenY float64
+	Pressure         float64
 	Button           uint8
 	Touch            bool
 }

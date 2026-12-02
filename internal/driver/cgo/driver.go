@@ -248,7 +248,7 @@ func GoAbilityEvent(raw *C.OGEvent) {
 	e := host.Event{WindowID: int(raw.window_id), Kind: host.EventKind(raw.kind), Time: time.Now(), Text: C.GoString(raw.text), Count: int(raw.count), Range: host.TextRange{Start: int(raw.start), End: int(raw.end)}, Command: int(raw.command), Focused: raw.focused != 0, Dark: raw.dark != 0, Precise: raw.precise != 0,
 		Insets:  host.Insets{Top: float64(raw.inset_top), Left: float64(raw.inset_left), Bottom: float64(raw.inset_bottom), Right: float64(raw.inset_right)},
 		Surface: host.Surface{WindowID: int(raw.window_id), Width: int(raw.width), Height: int(raw.height), Scale: float64(raw.scale), OriginX: float64(raw.origin_x), OriginY: float64(raw.origin_y)},
-		Pointer: host.Pointer{Action: host.PointerAction(raw.action), ID: int32(raw.id), Button: uint8(raw.button), Touch: raw.touch != 0, X: float64(raw.x), Y: float64(raw.y), ScreenX: float64(raw.screen_x), ScreenY: float64(raw.screen_y)},
+		Pointer: host.Pointer{Action: host.PointerAction(raw.action), ID: int32(raw.id), Button: uint8(raw.button), Touch: raw.touch != 0, X: float64(raw.x), Y: float64(raw.y), ScreenX: float64(raw.screen_x), ScreenY: float64(raw.screen_y), Pressure: float64(raw.pressure)},
 		Key:     host.Key{Code: int32(raw.code), Rune: rune(raw.count), Down: raw.down != 0}, X: float64(raw.x), Y: float64(raw.y)}
 	if e.Kind >= host.DragEnter && e.Kind <= host.DragEnd {
 		e.Drag = host.Drag{X: e.X, Y: e.Y, Text: e.Text, Operation: int(raw.operation), Result: int(raw.result),

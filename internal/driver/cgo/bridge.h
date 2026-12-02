@@ -11,7 +11,7 @@ typedef struct {
   int kind, width, height, action, id, button, code, down, count, focused,
       touch, dark, start, end, command, precise;
   double scale, x, y, origin_x, origin_y, pointer_x, pointer_y, screen_x,
-      screen_y;
+      screen_y, pressure;
   double inset_top, inset_left, inset_bottom, inset_right;
   int operation, result;
   int drag_has_global;
