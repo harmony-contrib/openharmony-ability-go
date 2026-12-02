@@ -1,16 +1,19 @@
 package viva
 
 import (
+	"crypto/sha256"
 	"fmt"
 	gpu "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	backend "github.com/vivaui/viva/host"
 	"github.com/vivaui/viva/host/render"
 	"github.com/vivaui/viva/text"
 	"math"
 	"slices"
+	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -25,18 +28,26 @@ type textLine struct {
 	bytes  []int
 	width  float32
 }
+type registeredFontEntry struct {
+	family string
+	refs   int
+}
 type textEngine struct {
 	provider   typography.Provider
 	shaper     typography.Shaper
+	registry   typography.Registry
 	cache      map[measureKey]textLine
 	err        error
 	family     string
 	generation uint32
+	fontMu     sync.Mutex
+	fonts      map[[32]byte]*registeredFontEntry
 }
 
 func newTextEngine(p typography.Provider) *textEngine {
 	shaper, _ := p.(typography.Shaper)
-	return &textEngine{provider: p, shaper: shaper, cache: map[measureKey]textLine{}}
+	registry, _ := p.(typography.Registry)
+	return &textEngine{provider: p, shaper: shaper, registry: registry, cache: map[measureKey]textLine{}}
 }
 func (e *textEngine) line(v string, s, w float32) textLine {
 	return e.lineStyle(v, s, w, false)
@@ -232,7 +243,7 @@ func (a *Adapter) renderEditor(f host.Frame) error {
 		appendRect(x+min(from, to), y+input.Height-2, float32(math.Abs(float64(to-from))), float32(1/f.Surface.Scale), gpu.Color{R: float32(input.Color.Red), G: float32(input.Color.Green), B: float32(input.Color.Blue), A: float32(input.Color.Alpha)})
 	}
 	if shown != "" {
-		extra, err := a.buildLabels([]backend.TextLabel{{Value: shown, X: x, Y: y, Width: max(width, input.Width), Height: input.Height, FontSize: input.FontSize, Weight: gfx.WeightRegular, Color: input.Color, Layer: input.Layer, Mono: input.Terminal, MonoFace: input.MonoFace, Clipped: true, Clip: gfx.Rect{X: clip.X, Y: clip.Y, Width: clip.Width, Height: clip.Height}}}, f.Surface.Scale)
+		extra, err := a.buildLabels([]backend.TextLabel{{Value: shown, X: x, Y: y, Width: max(width, input.Width), Height: input.Height, FontSize: input.FontSize, Weight: gfx.WeightRegular, Color: input.Color, Layer: input.Layer, ShapesBefore: math.MaxUint32, Mono: input.Terminal, MonoFace: input.MonoFace, Clipped: true, Clip: gfx.Rect{X: clip.X, Y: clip.Y, Width: clip.Width, Height: clip.Height}}}, f.Surface.Scale)
 		if err != nil {
 			return err
 		}
@@ -252,7 +263,62 @@ func (e *textEngine) SetFontFamily(family string) {
 }
 func (e *textEngine) FontGeneration() uint32 { return e.generation }
 
+func (e *textEngine) RegisterFont(data []byte) (string, func(), error) {
+	if e.registry == nil {
+		return "", nil, fmt.Errorf("%w: registering fonts", app.ErrUnsupported)
+	}
+	if len(data) == 0 {
+		return "", nil, fmt.Errorf("viva: empty font data")
+	}
+	digest := sha256.Sum256(data)
+	e.fontMu.Lock()
+	if existing := e.fonts[digest]; existing != nil {
+		existing.refs++
+		family := existing.family
+		e.fontMu.Unlock()
+		return family, e.unregisterFont(digest), nil
+	}
+	e.fontMu.Unlock()
+
+	fam, err := e.registry.RegisterFont(data, "")
+	if err != nil {
+		return "", nil, vivaError(err)
+	}
+	e.fontMu.Lock()
+	if e.fonts == nil {
+		e.fonts = make(map[[32]byte]*registeredFontEntry)
+	}
+	if existing := e.fonts[digest]; existing != nil {
+		existing.refs++
+	} else {
+		e.fonts[digest] = &registeredFontEntry{family: fam.Name, refs: 1}
+	}
+	e.generation++
+	clear(e.cache)
+	e.fontMu.Unlock()
+	return fam.Name, e.unregisterFont(digest), nil
+}
+
+func (e *textEngine) unregisterFont(digest [32]byte) func() {
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			e.fontMu.Lock()
+			if entry := e.fonts[digest]; entry != nil {
+				entry.refs--
+				if entry.refs <= 0 {
+					delete(e.fonts, digest)
+					e.generation++
+					clear(e.cache)
+				}
+			}
+			e.fontMu.Unlock()
+		})
+	}
+}
+
 var _ gfx.FontFamilyAware = (*textEngine)(nil)
+var _ gfx.FontRegistrar = (*textEngine)(nil)
 
 // Pointer selection is a native editor responsibility. The field/editor from
 // Viva still owns its value, undo and composition; the backend supplies shaped

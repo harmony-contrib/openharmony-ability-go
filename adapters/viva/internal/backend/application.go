@@ -44,11 +44,28 @@ func (a *Adapter) deliverDeepLinkTarget(target string) {
 	if target == "" {
 		return
 	}
-	isFile, value := classifyOpenTarget(target)
 	_ = a.session.Post(func() {
 		if a.closed {
 			return
 		}
+		if notifications, ok := a.session.Platform().(services.NotificationResponses); ok {
+			tag, matched, err := notifications.ParseNotificationResponse(target)
+			if err != nil {
+				a.serviceError = err
+				return
+			}
+			if matched {
+				if active := a.notifications[tag]; active != nil {
+					delete(a.notifications, tag)
+					a.syncDeepLinkHandlers()
+					if active.onActivate != nil {
+						active.onActivate()
+					}
+				}
+				return
+			}
+		}
+		isFile, value := classifyOpenTarget(target)
 		if isFile {
 			if a.openFile != nil {
 				a.openFile(value)
@@ -74,7 +91,7 @@ func (a *Adapter) syncDeepLinkHandlers() {
 	if !ok {
 		return
 	}
-	if a.openURL == nil && a.openFile == nil {
+	if a.openURL == nil && a.openFile == nil && len(a.notifications) == 0 {
 		native.WatchOpenURL(nil)
 		return
 	}

@@ -12,7 +12,13 @@ import (
 	"image"
 	"image/draw"
 	"math"
+	"strconv"
+	"sync"
 )
+
+type activeNotification struct {
+	onActivate func()
+}
 
 func (a *Adapter) nativeSystem() (services.System, error) {
 	if s, ok := a.session.Platform().(services.System); ok {
@@ -184,6 +190,9 @@ func (a *Adapter) systemServices(result backend.Services) backend.Services {
 		return out
 	}
 	result.OpenURL = system.OpenURL
+	result.OpenInBrowser = func(path string) error {
+		return vivaError(system.OpenFile(path))
+	}
 	result.RevealPath = system.RevealFile
 	result.SchemeHandlerAvailable = system.CheckURLScheme
 	result.OpenFiles = func(o app.OpenFileOptions) ([]string, error) {
@@ -215,6 +224,40 @@ func (a *Adapter) systemServices(result backend.Services) backend.Services {
 	}
 	result.SendNotification = func(n app.Notification) error {
 		return system.ShowNotification(services.Notification{Tag: "viva", Title: n.Title, Body: n.Body})
+	}
+	result.ShowNotification = func(n app.Notification, events app.NotificationEvents) (func(), error) {
+		root := a.root()
+		if root.closed {
+			return nil, host.ErrClosed
+		}
+		root.notificationID++
+		tag := "viva-notif-" + strconv.FormatUint(root.notificationID, 10)
+		if err := system.ShowNotification(services.Notification{Tag: tag, Title: n.Title, Body: n.Body}); err != nil {
+			if events.OnError != nil {
+				events.OnError(vivaError(err))
+			}
+			return nil, vivaError(err)
+		}
+		if root.notifications == nil {
+			root.notifications = make(map[string]*activeNotification)
+		}
+		root.notifications[tag] = &activeNotification{onActivate: events.OnActivate}
+		root.syncDeepLinkHandlers()
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				_ = root.session.Post(func() {
+					if root.closed {
+						return
+					}
+					delete(root.notifications, tag)
+					root.syncDeepLinkHandlers()
+					if err := system.DismissNotification(tag); err != nil {
+						root.serviceError = err
+					}
+				})
+			})
+		}, nil
 	}
 	result.ShowFatalError = func(title, message string) {
 		_, err := system.ShowPrompt(services.Prompt{Message: title, Detail: message, Level: 2, Buttons: []string{"OK"}, CancelIndex: 0})
@@ -387,6 +430,115 @@ func (w window) SetSize(width, height int) error {
 		w.frameMu.Unlock()
 	}))
 }
+func (w window) SetTitle(title string) error {
+	if w.closed {
+		return host.ErrClosed
+	}
+	system, err := w.nativeSystem()
+	if err != nil {
+		return vivaError(err)
+	}
+	r := services.WindowRequest{WindowID: w.id, Action: services.WindowTitle, Text: title}
+	if w.id < 0 {
+		return vivaError(w.queueWindow(r))
+	}
+	return vivaError(system.WindowOperation(r))
+}
+func (w window) SetIcon(icon backend.WindowIcon) error {
+	if w.closed {
+		return host.ErrClosed
+	}
+	native, ok := w.session.Platform().(services.WindowIcon)
+	if !ok {
+		return fmt.Errorf("%w: window icons", app.ErrUnsupported)
+	}
+	pixels := append([]byte(nil), icon.RGBA...)
+	return vivaError(native.SetWindowIcon(pixels, icon.Size, icon.Size))
+}
+func (w window) SetDecorated(decorated bool, done func(error)) error {
+	if w.closed {
+		return host.ErrClosed
+	}
+	system, err := w.nativeSystem()
+	if err != nil {
+		return backend.ErrWindowDecorationUnsupported
+	}
+	return vivaError(w.postWindow(func() {
+		applyErr := vivaError(system.WindowOperation(services.WindowRequest{
+			WindowID: w.id,
+			Action:   services.WindowDecorations,
+			On:       decorated,
+		}))
+		if applyErr != nil {
+			w.serviceError = applyErr
+		}
+		if done != nil {
+			done(applyErr)
+		}
+	}))
+}
+func (w window) Monitors() ([]backend.Monitor, error) {
+	if w.closed {
+		return nil, host.ErrClosed
+	}
+	system, err := w.nativeSystem()
+	if err != nil {
+		return nil, vivaError(err)
+	}
+	displays, err := system.Displays()
+	if err != nil {
+		return nil, vivaError(err)
+	}
+	if len(displays) == 0 {
+		return nil, nil
+	}
+	space := services.NewDisplaySpace(displays)
+	out := make([]backend.Monitor, 0, len(displays))
+	for _, d := range displays {
+		scale := d.Scale
+		if scale <= 0 {
+			scale = 1
+		}
+		bounds, ok := space.RectOnDisplay(d.ID, services.Bounds{Width: d.Width, Height: d.Height})
+		if !ok {
+			bounds = services.Bounds{
+				X:      int(math.Round(float64(d.X) / scale)),
+				Y:      int(math.Round(float64(d.Y) / scale)),
+				Width:  int(math.Round(float64(d.Width) / scale)),
+				Height: int(math.Round(float64(d.Height) / scale)),
+			}
+		}
+		m := backend.Monitor{
+			X:       bounds.X,
+			Y:       bounds.Y,
+			Width:   bounds.Width,
+			Height:  bounds.Height,
+			Scale:   float32(scale),
+			Primary: d.Primary,
+		}
+		if m.Primary {
+			out = append([]backend.Monitor{m}, out...)
+		} else {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+func (w window) SetFullscreenAllMonitors(bool) error {
+	return backend.ErrFullscreenAllMonitorsUnsupported
+}
+
+var (
+	_ backend.Window            = window{}
+	_ backend.WindowSizer       = window{}
+	_ backend.WindowMover       = window{}
+	_ backend.WindowIconSetter  = window{}
+	_ backend.WindowFullscreen  = window{}
+	_ backend.WindowMonitors    = window{}
+	_ backend.WindowTitle       = window{}
+	_ backend.WindowAlwaysOnTop = window{}
+	_ backend.WindowDecoration  = window{}
+)
 
 func secretError(err error) error {
 	if errors.Is(err, services.ErrSecretNotFound) {

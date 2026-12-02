@@ -186,8 +186,29 @@ unsigned int vr_upload(const unsigned char *pixels, int w, int h, int stride,
   }
   return texture;
 }
-int vr_texture(unsigned int texture, float x, float y, float w, float h,
-               int clipped, float cx, float cy, float cw, float ch) {
+unsigned int vr_create_texture(void) {
+  if (!current)
+    return 0;
+  GLuint texture = 0;
+  glGenTextures(1, &texture);
+  if (!texture)
+    return 0;
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  if (glGetError()) {
+    fail("GLES texture create");
+    glDeleteTextures(1, &texture);
+    return 0;
+  }
+  return texture;
+}
+int vr_texture_styled(unsigned int texture, float x, float y, float w, float h,
+                      int clipped, float cx, float cy, float cw, float ch,
+                      float radius, float fade) {
   if (!current)
     return -3;
   if (init_renderer())
@@ -198,6 +219,8 @@ int vr_texture(unsigned int texture, float x, float y, float w, float h,
   glUniform2f(glGetUniformLocation(texture_program, "uViewport"), width / scale,
               height / scale);
   glUniform4f(glGetUniformLocation(texture_program, "uRect"), x, y, w, h);
+  glUniform4f(glGetUniformLocation(texture_program, "uStyle"), radius, fade,
+              1.0f / scale, 0.0f);
   glUniform1i(glGetUniformLocation(texture_program, "uTexture"), 0);
   glBindVertexArray(vao);
   glActiveTexture(GL_TEXTURE0);
@@ -206,6 +229,11 @@ int vr_texture(unsigned int texture, float x, float y, float w, float h,
   glDrawArrays(GL_TRIANGLES, 0, 6);
   og_gl_count_draw();
   return glGetError() ? fail("GLES label") : 0;
+}
+int vr_texture(unsigned int texture, float x, float y, float w, float h,
+               int clipped, float cx, float cy, float cw, float ch) {
+  return vr_texture_styled(texture, x, y, w, h, clipped, cx, cy, cw, ch, 0.0f,
+                           0.0f);
 }
 void vr_delete(unsigned int texture) {
   if (current && texture)

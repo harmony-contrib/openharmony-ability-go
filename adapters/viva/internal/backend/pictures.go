@@ -98,6 +98,29 @@ func (a *Adapter) buildLabels(labels []backend.TextLabel, scale float64) ([]labe
 	a.pictureClock++
 	built := make([]label, 0, len(labels))
 	for _, l := range labels {
+		if l.TextureID != 0 {
+			if l.Width <= 0 || l.Height <= 0 {
+				continue
+			}
+			built = append(built, label{
+				x:              l.X + l.OriginX,
+				y:              l.Y + l.OriginY,
+				width:          l.Width,
+				height:         l.Height,
+				layer:          l.Layer,
+				shapesBefore:   l.ShapesBefore,
+				clipped:        l.Clipped,
+				clip:           gpu.Rect(l.Clip),
+				radius:         l.ImageRadius,
+				fade:           l.ImageFade,
+				textureID:      l.TextureID,
+				textureHandle:  l.TextureHandle,
+				textureVersion: l.TextureVersion,
+				textureW:       l.TextureWidth,
+				textureH:       l.TextureHeight,
+			})
+			continue
+		}
 		bitmap := l.BitmapID != 0 || l.BitmapWidth > 0 || len(l.Bitmap) > 0
 		if l.Width <= 0 || l.Height <= 0 || l.Value == "" && !bitmap {
 			continue
@@ -182,7 +205,19 @@ func (a *Adapter) buildLabels(labels []backend.TextLabel, scale float64) ([]labe
 			w, h = float32(float64(p.width)/scale), float32(float64(p.height)/scale)
 			y += (l.Height - h) / 2
 		}
-		built = append(built, label{picture: p, x: x, y: y, width: w, height: h, layer: l.Layer, clipped: l.Clipped, clip: gpu.Rect(l.Clip)})
+		built = append(built, label{
+			picture:      p,
+			x:            x,
+			y:            y,
+			width:        w,
+			height:       h,
+			layer:        l.Layer,
+			shapesBefore: l.ShapesBefore,
+			clipped:      l.Clipped,
+			clip:         gpu.Rect(l.Clip),
+			radius:       l.ImageRadius,
+			fade:         l.ImageFade,
+		})
 	}
 	return built, nil
 }
@@ -205,6 +240,7 @@ func (a *Adapter) trimPictures() {
 			delete(a.pictures, key)
 		}
 	}
+	a.trimVideoTextures()
 }
 func (a *Adapter) releasePictures() {
 	// Resource deletion uses the retained EGL context even after XComponent
@@ -224,6 +260,11 @@ func (a *Adapter) releasePictures() {
 				a.device.DeleteGLES(p.texture)
 			}
 		}
+		for _, vt := range a.videoTextures {
+			if vt.texture != 0 {
+				a.device.DeleteGLES(vt.texture)
+			}
+		}
 		for _, t := range a.discarded {
 			a.device.DeleteGLES(t)
 		}
@@ -233,5 +274,6 @@ func (a *Adapter) releasePictures() {
 		_ = a.device.EndGLES(false)
 	}
 	a.pictures = nil
+	a.videoTextures = nil
 	a.discarded = nil
 }

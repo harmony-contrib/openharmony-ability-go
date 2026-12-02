@@ -7,6 +7,8 @@ import (
 	"html"
 	"net/url"
 	"strconv"
+	"strings"
+	"sync"
 
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
@@ -15,15 +17,16 @@ import (
 )
 
 type webView struct {
-	a         *Adapter
-	native    services.WebView
-	id        string
-	config    backend.WebViewConfig
-	title     string
-	loading   bool
-	canGoBack bool
-	canGoFwd  bool
-	closed    bool
+	a              *Adapter
+	native         services.WebView
+	id             string
+	config         backend.WebViewConfig
+	title          string
+	loading        bool
+	canGoBack      bool
+	canGoFwd       bool
+	processFailure backend.WebProcessFailure
+	closed         bool
 }
 
 func (a *Adapter) bindWeb(h *backend.WebHost) {
@@ -67,7 +70,7 @@ func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) 
 	}()
 	if c.Scheme != nil {
 		scheme := *c.Scheme
-		if scheme.Serve == nil {
+		if scheme.ServeAsync == nil && scheme.Respond == nil && scheme.Serve == nil {
 			return nil, fmt.Errorf("viva: missing scheme handler")
 		}
 		if err := a.declareScheme(native, scheme.Name); err != nil {
@@ -81,12 +84,42 @@ func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) 
 			if err != nil {
 				return services.WebViewProtocolResponse{}, err
 			}
-			mime, data, ok := scheme.Serve(u.Path)
-			status := 200
-			if !ok {
-				status = 404
+			switch {
+			case scheme.ServeAsync != nil:
+				ch := make(chan backend.WebResponse, 1)
+				var once sync.Once
+				respond := func(resp backend.WebResponse) {
+					once.Do(func() { ch <- resp })
+				}
+				if err := a.session.Post(func() {
+					if v.closed || a.closed {
+						respond(backend.WebResponse{Status: 404})
+						return
+					}
+					scheme.ServeAsync(backend.WebRequest{Path: u.Path}, respond)
+				}); err != nil {
+					return services.WebViewProtocolResponse{}, err
+				}
+				if r.Context != nil {
+					select {
+					case resp := <-ch:
+						return toProtocolResponse(resp, true), nil
+					case <-r.Context.Done():
+						return services.WebViewProtocolResponse{}, r.Context.Err()
+					}
+				}
+				return toProtocolResponse(<-ch, true), nil
+			case scheme.Respond != nil:
+				resp, ok := scheme.Respond(backend.WebRequest{Path: u.Path})
+				return toProtocolResponse(resp, ok), nil
+			default:
+				mime, data, ok := scheme.Serve(u.Path)
+				status := 200
+				if !ok {
+					status = 404
+				}
+				return services.WebViewProtocolResponse{Status: status, MIMEType: mime, Body: data}, nil
 			}
-			return services.WebViewProtocolResponse{Status: status, MIMEType: mime, Body: data}, nil
 		}); err != nil {
 			return nil, vivaError(err)
 		}
@@ -103,17 +136,30 @@ func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) 
 	if content != "" && c.BaseURL != "" {
 		content = "<base href=\"" + html.EscapeString(c.BaseURL) + "\">" + content
 	}
-	if err := native.CreateWebView(services.WebViewSpec{WindowID: a.id, InitializationScripts: scripts, ID: v.id, Bounds: services.Bounds{Width: 1, Height: 1}, URL: c.URL, HTML: content, JavaScriptEnabled: true, DOMStorage: true}); err != nil {
+	if err := native.CreateWebView(services.WebViewSpec{
+		WindowID:              a.id,
+		InitializationScripts: scripts,
+		ID:                    v.id,
+		Bounds:                services.Bounds{Width: 1, Height: 1},
+		URL:                   c.URL,
+		HTML:                  content,
+		JavaScriptEnabled:     true,
+		DOMStorage:            true,
+		Incognito:             c.Ephemeral,
+	}); err != nil {
 		return nil, vivaError(err)
 	}
 	if a.webViews == nil {
 		a.webViews = map[uint32]*webView{}
 	}
 	a.webViews[c.ID] = v
-	notify := func(phase backend.WebLoadPhase, u string) {
+	notify := func(phase backend.WebLoadPhase, u string, code backend.WebLoadError, desc string) {
 		_ = a.session.Post(func() {
 			if v.closed || a.closed {
 				return
+			}
+			if phase == backend.WebLoadStarted {
+				v.processFailure = backend.WebProcessNoFailure
 			}
 			v.loading = phase != backend.WebLoadFinished
 			if phase == backend.WebLoadFinished {
@@ -125,13 +171,19 @@ func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) 
 				}
 			}
 			if c.OnLoad != nil {
-				c.OnLoad(backend.WebLoad{Phase: phase, URL: u, Title: v.title})
+				c.OnLoad(backend.WebLoad{Phase: phase, URL: u, Title: v.title, Code: code, Description: desc})
 			}
 		})
 	}
-	native.WatchWebView(v.id, services.WebViewCallbacks{
-		PageBegin: func(u string) { notify(backend.WebLoadStarted, u) },
-		PageEnd:   func(u string) { notify(backend.WebLoadCommitted, u); notify(backend.WebLoadFinished, u) },
+	callbacks := services.WebViewCallbacks{
+		PageBegin: func(u string) { notify(backend.WebLoadStarted, u, backend.WebLoadNoError, "") },
+		PageEnd: func(u string) {
+			notify(backend.WebLoadCommitted, u, backend.WebLoadNoError, "")
+			notify(backend.WebLoadFinished, u, backend.WebLoadNoError, "")
+		},
+		LoadError: func(u string, code int, desc string) {
+			notify(backend.WebLoadFinished, u, mapWebLoadError(code, desc), desc)
+		},
 		TitleChange: func(title string) {
 			_ = a.session.Post(func() {
 				if !v.closed && !a.closed {
@@ -139,7 +191,53 @@ func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) 
 				}
 			})
 		},
-	})
+		RenderExited: func(reason string, code int) {
+			failure := mapWebProcessFailure(reason)
+			_ = a.session.Post(func() {
+				if v.closed || a.closed {
+					return
+				}
+				v.processFailure = failure
+				v.loading = false
+				if c.OnProcessFailed != nil {
+					c.OnProcessFailed(failure)
+				}
+			})
+		},
+	}
+	if c.Navigate != nil {
+		callbacks.WillNavigate = func(targetURL string) bool {
+			if v.closed || a.closed {
+				return false
+			}
+			return c.Navigate(backend.WebNavigation{URL: targetURL, MainFrame: true})
+		}
+	}
+	if c.NewWindow != nil {
+		callbacks.NewWindowFull = func(targetURL string, _, _ bool) {
+			_ = a.session.Post(func() {
+				if v.closed || a.closed || targetURL == "" {
+					return
+				}
+				if c.NewWindow(targetURL) {
+					if sys, err := a.nativeSystem(); err == nil {
+						if err := sys.OpenURL(targetURL); err != nil {
+							a.serviceError = err
+						}
+					}
+				}
+			})
+		}
+	}
+	if c.Download != nil {
+		callbacks.DownloadStartFull = func(targetURL, _, _, _ string) bool {
+			if v.closed || a.closed {
+				return false
+			}
+			return c.Download(targetURL)
+		}
+	}
+	native.WatchWebView(v.id, callbacks)
 	if err := a.syncWebViews(); err != nil {
 		v.Close()
 		return nil, err
@@ -184,14 +282,21 @@ func (v *webView) do(f func() error) {
 		v.a.serviceError = vivaError(f())
 	}
 }
-func (v *webView) Load(u string) { v.do(func() error { return v.native.WebViewLoadURL(v.id, u) }) }
+func (v *webView) Load(u string) {
+	v.processFailure = backend.WebProcessNoFailure
+	v.do(func() error { return v.native.WebViewLoadURL(v.id, u) })
+}
 func (v *webView) LoadHTML(content, base string) {
+	v.processFailure = backend.WebProcessNoFailure
 	if base != "" {
 		content = "<base href=\"" + html.EscapeString(base) + "\">" + content
 	}
 	v.do(func() error { return v.native.WebViewLoadHTML(v.id, content) })
 }
-func (v *webView) Reload() { v.do(func() error { return v.native.WebViewReload(v.id) }) }
+func (v *webView) Reload() {
+	v.processFailure = backend.WebProcessNoFailure
+	v.do(func() error { return v.native.WebViewReload(v.id) })
+}
 func (v *webView) Eval(script string) {
 	v.do(func() error { _, err := v.native.WebViewEvaluateScript(v.id, script); return err })
 }
@@ -240,7 +345,13 @@ func (v *webView) IsLoading() bool {
 	return v.loading
 }
 func (v *webView) ProcessFailure() backend.WebProcessFailure {
-	return backend.WebProcessNoFailure
+	return v.processFailure
+}
+func (v *webView) ShowDevTools() error {
+	if v.closed {
+		return host.ErrClosed
+	}
+	return vivaError(v.native.WebViewOpenDevTools(v.id))
 }
 func (v *webView) Close() {
 	if v.closed {
@@ -252,7 +363,79 @@ func (v *webView) Close() {
 	delete(v.a.webViews, v.config.ID)
 }
 
-var _ backend.WebView = (*webView)(nil)
+var (
+	_ backend.WebView     = (*webView)(nil)
+	_ backend.WebDevTools = (*webView)(nil)
+)
+
+func toProtocolResponse(resp backend.WebResponse, ok bool) services.WebViewProtocolResponse {
+	status := resp.Status
+	if status == 0 {
+		if ok {
+			status = 200
+		} else {
+			status = 404
+		}
+	}
+	mime := resp.MIME
+	if mime == "" {
+		if status == 404 {
+			mime = "text/plain"
+		} else {
+			mime = "application/octet-stream"
+		}
+	}
+	var hdr map[string][]string
+	if len(resp.Headers) > 0 {
+		hdr = make(map[string][]string, len(resp.Headers))
+		for k, v := range resp.Headers {
+			hdr[k] = []string{v}
+		}
+	}
+	body := resp.Data
+	if status == 204 || status == 304 {
+		body = nil
+	}
+	return services.WebViewProtocolResponse{Status: status, MIMEType: mime, Header: hdr, Body: body}
+}
+
+func mapWebLoadError(code int, desc string) backend.WebLoadError {
+	lower := strings.ToLower(desc)
+	switch {
+	case code == -3 || strings.Contains(lower, "abort") || strings.Contains(lower, "cancel"):
+		return backend.WebLoadCancelled
+	case code == -7 || strings.Contains(lower, "timed_out") || strings.Contains(lower, "timeout"):
+		return backend.WebLoadTimeout
+	case code == -105 || strings.Contains(lower, "name_not_resolved") || strings.Contains(lower, "host"):
+		return backend.WebLoadHostNotFound
+	case code == -102 || code == -109 || strings.Contains(lower, "refused") || strings.Contains(lower, "unreachable"):
+		return backend.WebLoadServerUnreachable
+	case code == -106 || code == -100 || code == -101 || strings.Contains(lower, "disconnected") || strings.Contains(lower, "connection"):
+		return backend.WebLoadConnectionLost
+	case strings.Contains(lower, "cert") || strings.Contains(lower, "ssl") || strings.Contains(lower, "tls"):
+		return backend.WebLoadBadCertificate
+	case strings.Contains(lower, "redirect"):
+		return backend.WebLoadRedirectFailed
+	default:
+		return backend.WebLoadUnknownError
+	}
+}
+
+func mapWebProcessFailure(reason string) backend.WebProcessFailure {
+	lower := strings.ToLower(reason)
+	switch {
+	case strings.Contains(lower, "crash") || strings.Contains(lower, "abnormal"):
+		return backend.WebProcessCrashed
+	case strings.Contains(lower, "kill") || strings.Contains(lower, "oom") || strings.Contains(lower, "memory") || strings.Contains(lower, "normal"):
+		return backend.WebProcessKilled
+	case strings.Contains(lower, "unresponsive") || strings.Contains(lower, "hung"):
+		return backend.WebProcessUnresponsive
+	case strings.Contains(lower, "launch") || strings.Contains(lower, "start"):
+		return backend.WebProcessLaunchFailed
+	default:
+		return backend.WebProcessUnknown
+	}
+}
 
 func copyNativeViews(views []backend.NativeView) []backend.NativeView {
 	out := append([]backend.NativeView(nil), views...)

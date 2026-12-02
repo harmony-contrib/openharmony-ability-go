@@ -90,12 +90,22 @@ func (p *Device) UploadGLES(pixels host.Pixels) (Texture, error) {
 	}
 	return Texture(id), nil
 }
+func (p *Device) CreateTextureGLES() (Texture, error) {
+	id := C.vr_create_texture()
+	if id == 0 {
+		return 0, fmt.Errorf("ability GLES texture create: %s", C.GoString(C.vr_error()))
+	}
+	return Texture(id), nil
+}
 func (p *Device) TextureGLES(t Texture, r, c Rect, clipped bool) error {
+	return p.TextureStyledGLES(t, r, c, clipped, 0, 0)
+}
+func (p *Device) TextureStyledGLES(t Texture, r, c Rect, clipped bool, radius, fade float32) error {
 	v := 0
 	if clipped {
 		v = 1
 	}
-	return glStatus(C.vr_texture(C.uint(t), C.float(r.X), C.float(r.Y), C.float(r.Width), C.float(r.Height), C.int(v), C.float(c.X), C.float(c.Y), C.float(c.Width), C.float(c.Height)))
+	return glStatus(C.vr_texture_styled(C.uint(t), C.float(r.X), C.float(r.Y), C.float(r.Width), C.float(r.Height), C.int(v), C.float(c.X), C.float(c.Y), C.float(c.Width), C.float(c.Height), C.float(radius), C.float(fade)))
 }
 func (p *Device) DeleteGLES(t Texture) { C.vr_delete(C.uint(t)) }
 

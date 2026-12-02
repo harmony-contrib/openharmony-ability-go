@@ -77,6 +77,14 @@ type Adapter struct {
 
 	serviceError        error
 	proxyRelease        func()
+	audioRelease        func()
+	videoRelease        func()
+	singleInstRelease   func()
+	authRelease         func()
+	videos              *videoGroup
+	videoTextures       map[uint64]*videoTexture
+	notifications       map[string]*activeNotification
+	notificationID      uint64
 	fullscreen          bool
 	maximized           bool
 	minimized           bool
@@ -111,8 +119,14 @@ type label struct {
 	picture             *picture
 	x, y, width, height float32
 	layer               uint16
+	shapesBefore        uint32
 	clip                gpu.Rect
 	clipped             bool
+	radius, fade        float32
+	textureID           uint64
+	textureHandle       uintptr
+	textureVersion      uint32
+	textureW, textureH  int
 }
 
 func New(s *host.Session) (*Adapter, error) {
@@ -874,6 +888,27 @@ func (a *Adapter) Close(*host.Session) {
 		a.proxyRelease()
 		a.proxyRelease = nil
 	}
+	if a.audioRelease != nil {
+		a.audioRelease()
+		a.audioRelease = nil
+	}
+	if a.videoRelease != nil {
+		a.videoRelease()
+		a.videoRelease = nil
+	}
+	if a.videos != nil {
+		a.videos.close()
+		a.videos = nil
+	}
+	if a.singleInstRelease != nil {
+		a.singleInstRelease()
+		a.singleInstRelease = nil
+	}
+	if a.authRelease != nil {
+		a.authRelease()
+		a.authRelease = nil
+	}
+	clear(a.notifications)
 	if native, ok := a.session.Platform().(services.GlobalShortcut); ok && a.parent == nil {
 		native.WatchShortcuts(nil)
 		for key := range a.shortcuts {
@@ -1078,8 +1113,29 @@ func (a *Adapter) syncBackdrop() {
 }
 
 func (a *Adapter) render(f host.Frame) error {
-	slices.SortStableFunc(a.rectangles, func(a, b render.Rectangle) int { return int(a.Layer) - int(b.Layer) })
-	slices.SortStableFunc(a.labels, func(a, b label) int { return int(a.layer) - int(b.layer) })
+	rectOrder := make([]int, len(a.rectangles))
+	for i := range rectOrder {
+		rectOrder[i] = i
+	}
+	slices.SortStableFunc(rectOrder, func(left, right int) int {
+		return int(a.rectangles[left].Layer) - int(a.rectangles[right].Layer)
+	})
+	labelOrder := make([]int, len(a.labels))
+	for i := range labelOrder {
+		labelOrder[i] = i
+	}
+	slices.SortStableFunc(labelOrder, func(left, right int) int {
+		if layers := int(a.labels[left].layer) - int(a.labels[right].layer); layers != 0 {
+			return layers
+		}
+		if a.labels[left].shapesBefore < a.labels[right].shapesBefore {
+			return -1
+		}
+		if a.labels[left].shapesBefore > a.labels[right].shapesBefore {
+			return 1
+		}
+		return 0
+	})
 	var views []backend.NativeView
 	for _, v := range a.nativeViews {
 		if a.webViews[v.ID] != nil && v.Bounds.Width > 0 && v.Bounds.Height > 0 {
@@ -1089,47 +1145,23 @@ func (a *Adapter) render(f host.Frame) error {
 	slices.SortStableFunc(views, func(a, b backend.NativeView) int { return int(a.Layer) - int(b.Layer) })
 	ri, li, vi := 0, 0, 0
 	d := a.device
-	for ri < len(a.rectangles) || li < len(a.labels) || vi < len(views) {
-		layer := uint16(65535)
-		if ri < len(a.rectangles) {
-			layer = a.rectangles[ri].Layer
-		}
-		if li < len(a.labels) && a.labels[li].layer < layer {
-			layer = a.labels[li].layer
-		}
-		if vi < len(views) && views[vi].Layer < layer {
-			layer = views[vi].Layer
-		}
-		var primitives []gpu.Primitive
-		for ri < len(a.rectangles) && a.rectangles[ri].Layer == layer {
-			r := a.rectangles[ri]
-			ri++
-			v := gpu.Primitive{Bounds: gpu.Rect(r.Bounds), Color: gpu.Color{R: r.Color.Red, G: r.Color.Green, B: r.Color.Blue, A: r.Color.Alpha}, Radius: r.Radius, Layer: r.Layer, Clipped: r.Clipped, Clip: gpu.Rect(r.Clip), EdgeMask: r.EdgeMask, Shaded: r.Shade.On}
-			switch r.Kind {
-			case scene.KindTriangle:
-				v.Kind = gpu.Triangle
-				for i := range r.Points {
-					v.Points[i] = gpu.Point(r.Points[i])
-				}
-				for i := range r.Shade.Colors {
-					c := r.Shade.Colors[i]
-					v.Shades[i] = gpu.Color{R: c.Red, G: c.Green, B: c.Blue, A: c.Alpha}
-				}
-			case scene.KindShadow:
-				v.Kind = gpu.Shadow
-				v.ShadowOffset = gpu.Point{X: r.Shadow.OffsetX, Y: r.Shadow.OffsetY}
-				v.ShadowSpread = r.Shadow.Spread
-				v.ShadowBlur = r.Shadow.Blur
+	drawLabel := func(l label) error {
+		var tex gpu.Texture
+		if l.textureID != 0 {
+			var ok bool
+			var err error
+			tex, ok, err = a.resolveVideoTexture(l)
+			if err != nil {
+				return err
 			}
-			primitives = append(primitives, v)
-		}
-		if err := d.DrawGLES(primitives); err != nil {
-			return err
-		}
-		for li < len(a.labels) && a.labels[li].layer == layer {
-			l := a.labels[li]
-			li++
+			if !ok {
+				return nil
+			}
+		} else {
 			p := l.picture
+			if p == nil {
+				return nil
+			}
 			if p.texture == 0 {
 				t, err := d.UploadGLES(host.Pixels{Bytes: p.pix, Width: p.width, Height: p.height, Stride: p.stride, Format: host.BGRA})
 				if err != nil {
@@ -1138,8 +1170,68 @@ func (a *Adapter) render(f host.Frame) error {
 				p.texture = t
 			}
 			p.used = a.pictureClock
-			if err := d.TextureGLES(p.texture, gpu.Rect{X: l.x, Y: l.y, Width: l.width, Height: l.height}, l.clip, l.clipped); err != nil {
-				return err
+			tex = p.texture
+		}
+		bounds := gpu.Rect{X: l.x, Y: l.y, Width: l.width, Height: l.height}
+		if styled, ok := d.(gpu.StyledTextureGLES); ok && (l.radius > 0 || l.fade > 0) {
+			return styled.TextureStyledGLES(tex, bounds, l.clip, l.clipped, l.radius, l.fade)
+		}
+		return d.TextureGLES(tex, bounds, l.clip, l.clipped)
+	}
+	for ri < len(rectOrder) || li < len(labelOrder) || vi < len(views) {
+		layer := uint16(65535)
+		if ri < len(rectOrder) {
+			layer = a.rectangles[rectOrder[ri]].Layer
+		}
+		if li < len(labelOrder) && a.labels[labelOrder[li]].layer < layer {
+			layer = a.labels[labelOrder[li]].layer
+		}
+		if vi < len(views) && views[vi].Layer < layer {
+			layer = views[vi].Layer
+		}
+		rectEnd := ri
+		for rectEnd < len(rectOrder) && a.rectangles[rectOrder[rectEnd]].Layer == layer {
+			rectEnd++
+		}
+		labelEnd := li
+		for labelEnd < len(labelOrder) && a.labels[labelOrder[labelEnd]].layer == layer {
+			labelEnd++
+		}
+		for ri < rectEnd || li < labelEnd {
+			if li < labelEnd && (ri >= rectEnd || uint64(a.labels[labelOrder[li]].shapesBefore) <= uint64(rectOrder[ri])) {
+				if err := drawLabel(a.labels[labelOrder[li]]); err != nil {
+					return err
+				}
+				li++
+				continue
+			}
+			var primitives []gpu.Primitive
+			for ri < rectEnd && (li >= labelEnd || uint64(rectOrder[ri]) < uint64(a.labels[labelOrder[li]].shapesBefore)) {
+				r := a.rectangles[rectOrder[ri]]
+				ri++
+				v := gpu.Primitive{Bounds: gpu.Rect(r.Bounds), Color: gpu.Color{R: r.Color.Red, G: r.Color.Green, B: r.Color.Blue, A: r.Color.Alpha}, Radius: r.Radius, Layer: r.Layer, Clipped: r.Clipped, Clip: gpu.Rect(r.Clip), EdgeMask: r.EdgeMask, Shaded: r.Shade.On}
+				switch r.Kind {
+				case scene.KindTriangle:
+					v.Kind = gpu.Triangle
+					for i := range r.Points {
+						v.Points[i] = gpu.Point(r.Points[i])
+					}
+					for i := range r.Shade.Colors {
+						c := r.Shade.Colors[i]
+						v.Shades[i] = gpu.Color{R: c.Red, G: c.Green, B: c.Blue, A: c.Alpha}
+					}
+				case scene.KindShadow:
+					v.Kind = gpu.Shadow
+					v.ShadowOffset = gpu.Point{X: r.Shadow.OffsetX, Y: r.Shadow.OffsetY}
+					v.ShadowSpread = r.Shadow.Spread
+					v.ShadowBlur = r.Shadow.Blur
+				}
+				primitives = append(primitives, v)
+			}
+			if len(primitives) > 0 {
+				if err := d.DrawGLES(primitives); err != nil {
+					return err
+				}
 			}
 		}
 		for vi < len(views) && views[vi].Layer == layer {

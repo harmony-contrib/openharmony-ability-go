@@ -13,4 +13,15 @@ func (b registeredBackend) NewOffscreen(c vivahost.OffscreenConfig) (vivahost.Of
 }
 func (b registeredBackend) SetOpenURLHandler(h func(string)) { b.Adapter.SetOpenURLHandler(h) }
 
-var _ vivahost.OffscreenBackend = registeredBackend{}
+var (
+	_ vivahost.Backend                = registeredBackend{}
+	_ vivahost.HostedBackend          = registeredBackend{}
+	_ vivahost.OffscreenBackend       = registeredBackend{}
+	_ vivahost.Application            = registeredBackend{}
+	_ vivahost.ApplicationMenuBar     = registeredBackend{}
+	_ vivahost.ApplicationDragPreview = registeredBackend{}
+	_ vivahost.ApplicationOpenURL     = registeredBackend{}
+	_ vivahost.ApplicationOpenFile    = registeredBackend{}
+	_ vivahost.ApplicationQuitRequest = registeredBackend{}
+	_ vivahost.ApplicationReopen      = registeredBackend{}
+)

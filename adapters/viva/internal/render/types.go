@@ -57,3 +57,15 @@ type GLES interface {
 // NativeViewsGLES clears a region at its compositing layer so native pages
 // beneath the drawing surface show through. Higher layers can still paint UI.
 type NativeViewsGLES interface{ ClearRegionGLES(Rect) error }
+
+// StyledTextureGLES optionally draws a texture with rounded corners (logical
+// pixels) and fade (1 - opacity, in [0, 1]).
+type StyledTextureGLES interface {
+	TextureStyledGLES(t Texture, bounds, clip Rect, clipped bool, radius, fade float32) error
+}
+
+// DynamicTextureGLES optionally allocates an empty GL_TEXTURE_2D handle so a
+// hardware video decoder can upload directly into it on the active GLES context.
+type DynamicTextureGLES interface {
+	CreateTextureGLES() (Texture, error)
+}

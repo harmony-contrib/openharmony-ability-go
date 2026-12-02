@@ -31,6 +31,10 @@ func Register(name string, entry func() error, opts ...Option) {
 			return nil, err
 		}
 		b.InstallSystemProxy()
+		b.InstallAudio()
+		b.InstallVideo()
+		b.InstallSingleInstance()
+		b.InstallSystemAuth()
 		if err = entry(); err != nil {
 			b.Close(s)
 			return nil, err

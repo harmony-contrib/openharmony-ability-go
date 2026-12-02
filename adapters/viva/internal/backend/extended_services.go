@@ -5,6 +5,7 @@ import (
 	backend "github.com/vivaui/viva/host"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -39,6 +40,9 @@ func (a *Adapter) extendedServices(result backend.Services) backend.Services {
 		}
 	}
 	if native, ok := a.session.Platform().(services.Clipboard); ok {
+		result.SetClipboardImage = func(png []byte) error {
+			return vivaError(native.WriteClipboard([]services.Record{{{Format: "image/png", Bytes: slices.Clone(png)}}}))
+		}
 		result.SetClipboardHTML = func(html, alt string) error {
 			return vivaError(native.WriteClipboard([]services.Record{{{Format: "text/html", Bytes: []byte(html)}, {Format: "text/plain", Bytes: []byte(alt)}}}))
 		}
@@ -80,6 +84,30 @@ func (a *Adapter) extendedServices(result backend.Services) backend.Services {
 			return paths, nil
 		}
 	}
+	if native, ok := a.session.Platform().(services.Drag); ok {
+		result.StartFileDrag = func(paths []string, _ backend.DragEffect) error {
+			if len(paths) == 0 {
+				return fmt.Errorf("viva: no files to drag")
+			}
+			uris := make([]string, 0, len(paths))
+			entries := make([]services.DragEntry, 0, len(paths)*2)
+			for i, path := range paths {
+				if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
+					return fmt.Errorf("viva: drag file must be an absolute path")
+				}
+				uri := (&url.URL{Scheme: "file", Path: path}).String()
+				uris = append(uris, uri)
+				entries = append(entries, services.DragEntry{Type: "general.file-uri", Data: []byte(uri), Item: uint32(i)})
+			}
+			uriList := []byte(strings.Join(uris, "\r\n"))
+			entries = append(entries, services.DragEntry{Type: "text/uri-list", Data: uriList, Item: 0})
+			return vivaError(native.StartDrag(services.DragData{
+				WindowID: uint32(max(0, a.id)),
+				URIs:     uris,
+				Entries:  entries,
+			}))
+		}
+	}
 	return result
 }
 
@@ -91,9 +119,12 @@ func (a *Adapter) capabilities() app.Capabilities {
 	}
 	if _, ok := p.(services.System); ok {
 		c |= app.CapabilityOpenURL | app.CapabilityFileDialogs | app.CapabilityFileDialogsAsync | app.CapabilityDirectoryDialogs | app.CapabilityNotifications | app.CapabilityFullscreen | app.CapabilityWindowFrame | app.CapabilityWindowMinimize | app.CapabilityWindowMaximize | app.CapabilityPageVisibility
+		if _, hasNotifResp := p.(services.NotificationResponses); hasNotifResp {
+			c |= app.CapabilityNotificationActivation
+		}
 	}
 	if _, ok := p.(services.Drag); ok {
-		c |= app.CapabilityFileDrop
+		c |= app.CapabilityFileDrop | app.CapabilityFileDrag
 	}
 	if _, ok := p.(services.NetworkProxy); ok {
 		c |= app.CapabilitySystemProxy
@@ -105,7 +136,7 @@ func (a *Adapter) capabilities() app.Capabilities {
 		c |= app.CapabilityStatusItem
 	}
 	if _, ok := p.(services.Clipboard); ok {
-		c |= app.CapabilityClipboardText | app.CapabilityClipboardTextAsync | app.CapabilityClipboardImage | app.CapabilityClipboardImageAsync | app.CapabilityClipboardFiles | app.CapabilityClipboardHTML
+		c |= app.CapabilityClipboardText | app.CapabilityClipboardTextAsync | app.CapabilityClipboardImage | app.CapabilityClipboardImageAsync | app.CapabilityClipboardImageWrite | app.CapabilityClipboardImageWriteAsync | app.CapabilityClipboardFiles | app.CapabilityClipboardHTML
 	}
 	if _, ok := p.(services.Secrets); ok {
 		c |= app.CapabilitySecretStore | app.CapabilitySecretStoreAsync
