@@ -232,14 +232,11 @@ func (a *Adapter) renderEditor(f host.Frame) error {
 		appendRect(x+min(from, to), y+input.Height-2, float32(math.Abs(float64(to-from))), float32(1/f.Surface.Scale), gpu.Color{R: float32(input.Color.Red), G: float32(input.Color.Green), B: float32(input.Color.Blue), A: float32(input.Color.Alpha)})
 	}
 	if shown != "" {
-		base := a.labels
-		a.labels = nil
-		err := a.setLabels([]backend.TextLabel{{Value: shown, X: x, Y: y, Width: max(width, input.Width), Height: input.Height, FontSize: input.FontSize, Weight: gfx.WeightRegular, Color: input.Color, Layer: input.Layer, Mono: input.Terminal, MonoFace: input.MonoFace, Clipped: true, Clip: gfx.Rect{X: clip.X, Y: clip.Y, Width: clip.Width, Height: clip.Height}}}, f.Surface.Scale)
-		extra := a.labels
-		a.labels = append(base, extra...)
+		extra, err := a.buildLabels([]backend.TextLabel{{Value: shown, X: x, Y: y, Width: max(width, input.Width), Height: input.Height, FontSize: input.FontSize, Weight: gfx.WeightRegular, Color: input.Color, Layer: input.Layer, Mono: input.Terminal, MonoFace: input.MonoFace, Clipped: true, Clip: gfx.Rect{X: clip.X, Y: clip.Y, Width: clip.Width, Height: clip.Height}}}, f.Surface.Scale)
 		if err != nil {
 			return err
 		}
+		a.labels = append(a.labels, extra...)
 	}
 	return a.render(f)
 }

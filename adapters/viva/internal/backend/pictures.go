@@ -37,7 +37,58 @@ type picture struct {
 	used                  uint64
 }
 
+func cloneSourceLabels(labels []backend.TextLabel) []backend.TextLabel {
+	if len(labels) == 0 {
+		return nil
+	}
+	out := make([]backend.TextLabel, len(labels))
+	for i, l := range labels {
+		if len(l.Runs) > 0 {
+			l.Runs = slices.Clone(l.Runs)
+		}
+		// Named bitmaps are retained in a.pictures by (BitmapID, BitmapVersion);
+		// keep bytes only for anonymous bitmaps so scale resyncs never read borrowed memory.
+		if l.BitmapID == 0 && len(l.Bitmap) > 0 {
+			l.Bitmap = slices.Clone(l.Bitmap)
+		} else {
+			l.Bitmap = nil
+		}
+		out[i] = l
+	}
+	return out
+}
+
 func (a *Adapter) setLabels(labels []backend.TextLabel, scale float64) error {
+	if scale <= 0 {
+		scale = 1
+	}
+	built, err := a.buildLabels(labels, scale)
+	if err != nil {
+		return err
+	}
+	a.labels = built
+	a.sourceLabels = cloneSourceLabels(labels)
+	a.labelScale = scale
+	return nil
+}
+
+func (a *Adapter) resyncLabels(scale float64) error {
+	if scale <= 0 {
+		scale = 1
+	}
+	if a.labelScale == scale || len(a.sourceLabels) == 0 {
+		return nil
+	}
+	built, err := a.buildLabels(a.sourceLabels, scale)
+	if err != nil {
+		return err
+	}
+	a.labels = built
+	a.labelScale = scale
+	return nil
+}
+
+func (a *Adapter) buildLabels(labels []backend.TextLabel, scale float64) ([]label, error) {
 	if scale <= 0 {
 		scale = 1
 	}
@@ -45,7 +96,7 @@ func (a *Adapter) setLabels(labels []backend.TextLabel, scale float64) error {
 		a.pictures = make(map[pictureKey]*picture)
 	}
 	a.pictureClock++
-	a.labels = a.labels[:0]
+	built := make([]label, 0, len(labels))
 	for _, l := range labels {
 		bitmap := l.BitmapID != 0 || l.BitmapWidth > 0 || len(l.Bitmap) > 0
 		if l.Width <= 0 || l.Height <= 0 || l.Value == "" && !bitmap {
@@ -91,7 +142,7 @@ func (a *Adapter) setLabels(labels []backend.TextLabel, scale float64) error {
 			if bitmap {
 				pixels := host.Pixels{Bytes: l.Bitmap, Width: l.BitmapWidth, Height: l.BitmapHeight, Stride: l.BitmapStride, Format: host.BGRA}
 				if err := pixels.Validate(); err != nil {
-					return fmt.Errorf("viva bitmap %d/%d: %w", l.BitmapID, l.BitmapVersion, err)
+					return nil, fmt.Errorf("viva bitmap %d/%d: %w", l.BitmapID, l.BitmapVersion, err)
 				}
 				p.width, p.height, p.stride = l.BitmapWidth, l.BitmapHeight, l.BitmapStride
 				p.pix = slices.Clone(l.Bitmap[:(p.height-1)*p.stride+p.width*4])
@@ -106,10 +157,10 @@ func (a *Adapter) setLabels(labels []backend.TextLabel, scale float64) error {
 					image, err = a.text.provider.Rasterize(l.Value, typography.Style{Family: a.text.family, Size: float64(l.FontSize), Weight: float64(l.Weight), Italic: l.Italic, TextColor: color, HasTextColor: true}, scale)
 				}
 				if err != nil {
-					return err
+					return nil, err
 				}
 				if image.Pixels == nil {
-					return fmt.Errorf("viva: native text rasterizer returned no pixels")
+					return nil, fmt.Errorf("viva: native text rasterizer returned no pixels")
 				}
 				rgba := image.Pixels
 				p.width, p.height, p.stride = rgba.Rect.Dx(), rgba.Rect.Dy(), rgba.Stride
@@ -131,9 +182,9 @@ func (a *Adapter) setLabels(labels []backend.TextLabel, scale float64) error {
 			w, h = float32(float64(p.width)/scale), float32(float64(p.height)/scale)
 			y += (l.Height - h) / 2
 		}
-		a.labels = append(a.labels, label{picture: p, x: x, y: y, width: w, height: h, layer: l.Layer, clipped: l.Clipped, clip: gpu.Rect(l.Clip)})
+		built = append(built, label{picture: p, x: x, y: y, width: w, height: h, layer: l.Layer, clipped: l.Clipped, clip: gpu.Rect(l.Clip)})
 	}
-	return nil
+	return built, nil
 }
 
 func (a *Adapter) trimPictures() {

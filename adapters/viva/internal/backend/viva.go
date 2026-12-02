@@ -87,6 +87,8 @@ type Adapter struct {
 	config              *backend.Config
 	rectangles          []render.Rectangle
 	labels              []label
+	sourceLabels        []backend.TextLabel
+	labelScale          float64
 	pictures            map[pictureKey]*picture
 	discarded           []gpu.Texture
 	pictureClock        uint64
@@ -720,6 +722,11 @@ applied:
 	if err != nil {
 		return err
 	}
+	if e.Kind == host.SurfaceCreated || e.Kind == host.SurfaceChanged {
+		if err := a.resyncLabels(a.windowScale()); err != nil {
+			return err
+		}
+	}
 	if e.Kind == host.PointerInput {
 		edited, editErr := a.pointerEditor(e.Pointer)
 		if editErr != nil {
@@ -779,6 +786,9 @@ func (a *Adapter) frameWindow(f host.Frame) (err error) {
 	}
 	if a.text != nil && a.text.err != nil {
 		return a.text.err
+	}
+	if err = a.resyncLabels(f.Surface.Scale); err != nil {
+		return err
 	}
 	if err = a.device.BeginGLES(f.Surface); err != nil {
 		return err
@@ -902,6 +912,8 @@ func (a *Adapter) Close(*host.Session) {
 	a.closeWindow()
 	_ = a.session.Platform().SetTextInput(host.TextState{})
 	a.labels = nil
+	a.sourceLabels = nil
+	a.labelScale = 0
 	a.rectangles = nil
 }
 func (a *Adapter) Diagnostics() string {
