@@ -22,6 +22,7 @@ import (
 	"github.com/vivaui/viva/app/singleinstance"
 	"github.com/vivaui/viva/app/systemauth"
 	"github.com/vivaui/viva/audio"
+	"github.com/vivaui/viva/gfx"
 	backend "github.com/vivaui/viva/host"
 	"github.com/vivaui/viva/host/filewatch"
 	"github.com/vivaui/viva/host/render"
@@ -1052,5 +1053,94 @@ func TestParseInotifyBufferAndFileWatchOpener(t *testing.T) {
 	w.Close()
 	if !closed.Load() {
 		t.Fatal("filewatch close function did not run")
+	}
+}
+
+func TestTouchPointerForwardsDevicePointerIDAndSkipsMouseOnlyBehaviors(t *testing.T) {
+	p := newParityPlatform()
+	s := host.New(p)
+	a := &Adapter{session: s, device: &pictureDevice{}, text: newTextEngine(&pictureProvider{}), visible: true}
+	var (
+		gotEvents  []backend.PointerEvent
+		pressCalls int
+	)
+	if _, err := a.OpenWindow(backend.Config{
+		Width: 400, Height: 700,
+		PressAt: func(float32, float32) backend.PressKind {
+			pressCalls++
+			return backend.PressMove
+		},
+		OnPointer: func(e backend.PointerEvent) (backend.Frame, error) {
+			gotEvents = append(gotEvents, e)
+			return backend.Frame{}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Unix(100, 0)
+	// Multi-finger touch sequence (finger 7 down/move, finger 9 down/move/cancel, finger 7 up).
+	inputs := []host.Pointer{
+		{Action: host.PointerDown, ID: 7, X: 100, Y: 200, ScreenX: 100, ScreenY: 200, Button: 1, Touch: true},
+		{Action: host.PointerDown, ID: 9, X: 180, Y: 200, ScreenX: 180, ScreenY: 200, Button: 1, Touch: true},
+		{Action: host.PointerMove, ID: 9, X: 220, Y: 200, ScreenX: 220, ScreenY: 200, Button: 1, Touch: true},
+		{Action: host.PointerCancel, ID: 9, X: 220, Y: 200, ScreenX: 220, ScreenY: 200, Button: 1, Touch: true},
+		{Action: host.PointerUp, ID: 7, X: 100, Y: 200, ScreenX: 100, ScreenY: 200, Button: 1, Touch: true},
+	}
+	for i, pt := range inputs {
+		if err := a.Event(s, host.Event{Kind: host.PointerInput, Time: now.Add(time.Duration(i) * 16 * time.Millisecond), Pointer: pt}); err != nil {
+			t.Fatalf("touch event %d: %v", i, err)
+		}
+	}
+	if pressCalls != 0 {
+		t.Fatalf("PressAt called %d times on touch, want 0", pressCalls)
+	}
+	if len(gotEvents) != len(inputs) {
+		t.Fatalf("got %d pointer events, want %d", len(gotEvents), len(inputs))
+	}
+	wantKinds := []backend.PointerEventKind{backend.PointerDown, backend.PointerDown, backend.PointerMove, backend.PointerCancel, backend.PointerUp}
+	wantIDs := []int32{7, 9, 9, 9, 7}
+	for i, ev := range gotEvents {
+		if ev.Device != gfx.PointerTouch || ev.PointerID != wantIDs[i] || ev.Kind != wantKinds[i] {
+			t.Fatalf("event[%d] = (device=%v id=%d kind=%v), want (PointerTouch, %d, %v)", i, ev.Device, ev.PointerID, ev.Kind, wantIDs[i], wantKinds[i])
+		}
+	}
+
+	// Mouse press still uses PointerMouse and invokes PressAt.
+	if err := a.Event(s, host.Event{Kind: host.PointerInput, Time: now.Add(time.Second), Pointer: host.Pointer{Action: host.PointerDown, ID: 1, X: 10, Y: 10, Button: 1, Touch: false}}); err != nil {
+		t.Fatalf("mouse event: %v", err)
+	}
+	if pressCalls != 1 {
+		t.Fatalf("PressAt called %d times on mouse, want 1", pressCalls)
+	}
+}
+
+func TestFrameWindowNotifiesFramePresentedAfterRedraw(t *testing.T) {
+	p := newParityPlatform()
+	s := host.New(p)
+	dev := &styledRecordDevice{}
+	a := &Adapter{session: s, device: dev, text: newTextEngine(&pictureProvider{}), visible: true}
+	waker := &backend.Waker{}
+	var order []string
+	if _, err := a.OpenWindow(backend.Config{
+		Width: 300, Height: 400,
+		Waker: waker,
+		OnRedraw: func() (backend.Frame, error) {
+			order = append(order, "redraw")
+			return backend.Frame{}, nil
+		},
+		FramePresented: func() {
+			order = append(order, "presented")
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waker.Wake()
+	if err := a.Frame(s, host.Frame{Surface: host.Surface{Generation: 1, Width: 300, Height: 400, Scale: 1}}); err != nil {
+		t.Fatalf("Frame: %v", err)
+	}
+	want := []string{"redraw", "presented"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("frame lifecycle order = %v, want %v", order, want)
 	}
 }

@@ -542,11 +542,15 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		force = true
 	case host.PointerInput:
 		p := e.Pointer
+		device := gfx.PointerMouse
+		if p.Touch {
+			device = gfx.PointerTouch
+		}
 		k := backend.PointerMove
 		clickCount := 0
 		switch p.Action {
 		case host.PointerDown:
-			if p.Button == 1 && c.PressAt != nil {
+			if !p.Touch && p.Button == 1 && c.PressAt != nil {
 				switch c.PressAt(float32(p.X), float32(p.Y)) {
 				case backend.PressMove:
 					a.pressDragCandidate = false
@@ -560,14 +564,16 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			} else {
 				a.pressDragCandidate = false
 			}
-			clickCount = e.ClickCount
-			if clickCount <= 0 {
-				clickCount = a.clicks.press(e.Time, p.Button, p.X, p.Y)
+			if !p.Touch {
+				clickCount = e.ClickCount
+				if clickCount <= 0 {
+					clickCount = a.clicks.press(e.Time, p.Button, p.X, p.Y)
+				}
+				a.lastClickCount = clickCount
 			}
-			a.lastClickCount = clickCount
 			k = backend.PointerDown
 		case host.PointerMove:
-			if a.pressDragCandidate && math.Hypot(p.X-a.pressDragX, p.Y-a.pressDragY) > 4 {
+			if !p.Touch && a.pressDragCandidate && math.Hypot(p.X-a.pressDragX, p.Y-a.pressDragY) > 4 {
 				a.pressDragCandidate = false
 				if c.OnPointer != nil {
 					f, err = c.OnPointer(backend.PointerEvent{
@@ -577,6 +583,8 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 						ScreenX:   float32(p.ScreenX),
 						ScreenY:   float32(p.ScreenY),
 						Button:    1,
+						Device:    device,
+						PointerID: p.ID,
 						Modifiers: a.modifiers,
 					})
 					_, _ = a.apply(f, err)
@@ -585,9 +593,11 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			}
 		case host.PointerUp:
 			a.pressDragCandidate = false
-			clickCount = e.ClickCount
-			if clickCount <= 0 {
-				clickCount = max(1, a.lastClickCount)
+			if !p.Touch {
+				clickCount = e.ClickCount
+				if clickCount <= 0 {
+					clickCount = max(1, a.lastClickCount)
+				}
 			}
 			k = backend.PointerUp
 		case host.PointerLeave:
@@ -603,6 +613,8 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 					ScreenX:   float32(p.ScreenX),
 					ScreenY:   float32(p.ScreenY),
 					Button:    gfx.PointerButton(p.Button),
+					Device:    device,
+					PointerID: p.ID,
 					Modifiers: a.modifiers,
 				})
 			}
@@ -617,6 +629,8 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 				ScreenY:    float32(p.ScreenY),
 				Button:     gfx.PointerButton(p.Button),
 				ClickCount: clickCount,
+				Device:     device,
+				PointerID:  p.ID,
 				Modifiers:  a.modifiers,
 			})
 		}
@@ -799,6 +813,11 @@ func (a *Adapter) frameWindow(f host.Frame) (err error) {
 		return nil
 	}
 	if a.redraw.Swap(false) && a.config.OnRedraw != nil {
+		defer func() {
+			if a.config != nil && a.config.FramePresented != nil {
+				a.config.FramePresented()
+			}
+		}()
 		if _, err = a.apply(a.config.OnRedraw()); err != nil {
 			return err
 		}

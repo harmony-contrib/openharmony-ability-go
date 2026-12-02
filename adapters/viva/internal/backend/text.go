@@ -324,6 +324,9 @@ var _ gfx.FontRegistrar = (*textEngine)(nil)
 // Viva still owns its value, undo and composition; the backend supplies shaped
 // hit testing and sends its ordinary selection event.
 func (a *Adapter) pointerEditor(p host.Pointer) (bool, error) {
+	if p.Touch {
+		return false, nil
+	}
 	if p.Action == host.PointerCancel || p.Action == host.PointerUp {
 		a.dragging = false
 		return false, nil
