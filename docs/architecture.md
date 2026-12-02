@@ -7,7 +7,7 @@
 
 ```mermaid
 flowchart TD
-  V[Viva 原应用与控件] --> VB[app.Backend / BackendServices / TextEngine]
+  V[Viva 原应用与控件] --> VB[host / host.scene / host.render / host.raster]
   M[MyGo 原应用与控件] --> MB[host / host.text / host.render / host.gles / host.media]
   VB --> VA[adapters/viva]
   MB --> MA[adapters/mygo + 原 GL renderer]
@@ -38,8 +38,8 @@ flowchart TD
 
 | 维度 | MyGo（`adapters/mygo`） | Viva（`adapters/viva`） |
 | --- | --- | --- |
-| 构建标签 | `mygo_host` | `viva_custom_backend` |
-| 后端注册 | `github.com/egoist/mygo/host.Use` | `github.com/vivaui/viva/app.UseBackend` |
+| 构建标签 | `mygo_host` | `viva_host` |
+| 后端注册 | `github.com/egoist/mygo/host.Use` | `github.com/vivaui/viva/host.Use` |
 | 宿主循环 | `HostedBackend.RunHosted`，关闭时触发 `stopped` | `HostedBackend`，由窗口关闭收尾 |
 | GPU 渲染 | `host/render.Factory` + `host/gles` 复用原 GL renderer | 消费原 painter 帧，在 `adapters/viva/internal/render` 中以 GLES 3 绘制 |
 | 字体 | `host/text.UseFontProvider` 接入原生排版与字形 | 原 `TextEngine` 接入原生排版与字形 |

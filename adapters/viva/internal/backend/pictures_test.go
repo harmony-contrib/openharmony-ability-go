@@ -4,7 +4,7 @@ import (
 	gpu "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
-	"github.com/vivaui/viva/app"
+	backend "github.com/vivaui/viva/host"
 	"image"
 	"testing"
 )
@@ -41,8 +41,8 @@ func (p *pictureProvider) Rasterize(string, typography.Style, float64) (typograp
 func TestBitmapReferenceReusesTextureAtItsDrawnSize(t *testing.T) {
 	d := &pictureDevice{}
 	a := &Adapter{device: d, text: newTextEngine(&pictureProvider{})}
-	l := app.BackendTextLabel{Width: 100, Height: 50, Bitmap: make([]byte, 16), BitmapWidth: 2, BitmapHeight: 2, BitmapStride: 8, BitmapID: 7, BitmapVersion: 1, BitmapUpload: true}
-	if err := a.setLabels([]app.BackendTextLabel{l}, 2); err != nil {
+	l := backend.TextLabel{Width: 100, Height: 50, Bitmap: make([]byte, 16), BitmapWidth: 2, BitmapHeight: 2, BitmapStride: 8, BitmapID: 7, BitmapVersion: 1, BitmapUpload: true}
+	if err := a.setLabels([]backend.TextLabel{l}, 2); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.render(host.Frame{}); err != nil {
@@ -51,7 +51,7 @@ func TestBitmapReferenceReusesTextureAtItsDrawnSize(t *testing.T) {
 	l.Bitmap = nil
 	l.BitmapUpload = false
 	l.X = 60
-	if err := a.setLabels([]app.BackendTextLabel{l}, 2); err != nil {
+	if err := a.setLabels([]backend.TextLabel{l}, 2); err != nil {
 		t.Fatal("lost retained bitmap", err)
 	}
 	if err := a.render(host.Frame{}); err != nil {
@@ -61,17 +61,17 @@ func TestBitmapReferenceReusesTextureAtItsDrawnSize(t *testing.T) {
 		t.Fatal("bitmap was uploaded again or drawn at source size", d)
 	}
 	l.BitmapVersion++
-	if err := a.setLabels([]app.BackendTextLabel{l}, 2); err == nil {
+	if err := a.setLabels([]backend.TextLabel{l}, 2); err == nil {
 		t.Fatal("accepted an unknown bitmap version without pixels")
 	}
 }
 func TestMovingTextReusesNativePictureAndTexture(t *testing.T) {
 	d, p := &pictureDevice{}, &pictureProvider{}
 	a := &Adapter{device: d, text: newTextEngine(p)}
-	l := app.BackendTextLabel{Value: "中文", Width: 100, Height: 20, FontSize: 14, Weight: 400}
+	l := backend.TextLabel{Value: "中文", Width: 100, Height: 20, FontSize: 14, Weight: 400}
 	for n := range 2 {
 		l.X = float32(n * 10)
-		if err := a.setLabels([]app.BackendTextLabel{l}, 2); err != nil {
+		if err := a.setLabels([]backend.TextLabel{l}, 2); err != nil {
 			t.Fatal(err)
 		}
 		if err := a.render(host.Frame{}); err != nil {

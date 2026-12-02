@@ -2,18 +2,21 @@ package viva
 
 import (
 	"fmt"
+	"math"
+
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
 	"github.com/vivaui/viva/app"
-	"math"
+	backend "github.com/vivaui/viva/host"
+	"github.com/vivaui/viva/host/raster"
 )
 
-func (a *Adapter) NewOffscreen(c app.BackendOffscreenConfig) (app.BackendOffscreen, error) {
+func (a *Adapter) NewOffscreen(c backend.OffscreenConfig) (backend.Offscreen, error) {
 	if a.text == nil || a.text.provider == nil {
 		return nil, app.ErrUnsupported
 	}
-	return app.NewRasterOffscreen(c, a.rasterizeOffscreenLabel)
+	return raster.New(c, a.rasterizeOffscreenLabel)
 }
-func (a *Adapter) rasterizeOffscreenLabel(l app.BackendTextLabel, scale float32, width, height int) ([]byte, error) {
+func (a *Adapter) rasterizeOffscreenLabel(l backend.TextLabel, scale float32, width, height int) ([]byte, error) {
 	if width < 1 || height < 1 || width > 16384 || height > 16384 || width*height > 16<<20 || scale <= 0 || math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) {
 		return nil, fmt.Errorf("viva: invalid offscreen label dimensions")
 	}
@@ -35,7 +38,7 @@ func (a *Adapter) rasterizeOffscreenLabel(l app.BackendTextLabel, scale float32,
 	}
 	rgba := glyph.Pixels
 	out := make([]byte, width*height*4)
-	// NewRasterOffscreen applies OriginX/Y to the label's placement. Applying
+	// raster.New applies OriginX/Y to the label's placement. Applying
 	// them here again would shift text twice. Match the onscreen vertical layout.
 	offsetY := 0
 	if !grid {
@@ -55,4 +58,4 @@ func (a *Adapter) rasterizeOffscreenLabel(l app.BackendTextLabel, scale float32,
 	return out, nil
 }
 
-var _ app.OffscreenBackend = (*Adapter)(nil)
+var _ backend.OffscreenBackend = (*Adapter)(nil)

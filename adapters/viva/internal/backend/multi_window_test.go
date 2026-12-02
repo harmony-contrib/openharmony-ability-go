@@ -2,6 +2,8 @@ package viva
 
 import (
 	"errors"
+	backend "github.com/vivaui/viva/host"
+	"github.com/vivaui/viva/host/render"
 	"reflect"
 	"testing"
 
@@ -9,7 +11,6 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/testsupport"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -77,7 +78,7 @@ func multiAdapter(t *testing.T) (*Adapter, *multiPlatform, *multiDevice) {
 	}
 	return a, p, d
 }
-func addWindow(t *testing.T, a *Adapter, c app.BackendConfig) window {
+func addWindow(t *testing.T, a *Adapter, c backend.Config) window {
 	t.Helper()
 	if c.Width == 0 {
 		c.Width, c.Height = 240, 160
@@ -98,14 +99,14 @@ func TestSubWindowCreationImmediateAndDeferred(t *testing.T) {
 	for _, deferred := range []bool{false, true} {
 		t.Run(map[bool]string{false: "immediate", true: "deferred"}[deferred], func(t *testing.T) {
 			a, p, _ := multiAdapter(t)
-			addWindow(t, a, app.BackendConfig{})
+			addWindow(t, a, backend.Config{})
 			if !deferred {
 				dispatchSurface(t, a, 0, host.SurfaceCreated)
 			}
-			actions := new(app.BackendWindowActions)
+			actions := new(backend.WindowActions)
 			ready := 0
-			web := &app.BackendWebHost{Ready: func() { ready++ }}
-			sub := addWindow(t, a, app.BackendConfig{Title: "Sub", Width: 240, Height: 160, MinWidth: 80, HasOrigin: true, Origin: gfx.Point{X: 20, Y: 30}, Actions: actions, Web: web})
+			web := &backend.WebHost{Ready: func() { ready++ }}
+			sub := addWindow(t, a, backend.Config{Title: "Sub", Width: 240, Height: 160, MinWidth: 80, HasOrigin: true, Origin: gfx.Point{X: 20, Y: 30}, Actions: actions, Web: web})
 			if deferred {
 				if sub.id >= 0 || len(p.configs) != 0 {
 					t.Fatal("created before main surface")
@@ -142,7 +143,7 @@ func TestSubWindowCreationImmediateAndDeferred(t *testing.T) {
 			if p.Requests[len(p.Requests)-1].WindowID != 7 {
 				t.Fatal(p.Requests)
 			}
-			v, err := web.Open(app.BackendWebViewConfig{ID: 1})
+			v, err := web.Open(backend.WebViewConfig{ID: 1})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,9 +155,9 @@ func TestSubWindowCreationImmediateAndDeferred(t *testing.T) {
 }
 func TestMultiWindowIndependentGLESLeases(t *testing.T) {
 	a, _, d := multiAdapter(t)
-	addWindow(t, a, app.BackendConfig{})
+	addWindow(t, a, backend.Config{})
 	dispatchSurface(t, a, 0, host.SurfaceCreated)
-	sub := addWindow(t, a, app.BackendConfig{})
+	sub := addWindow(t, a, backend.Config{})
 	dispatchSurface(t, a, sub.id, host.SurfaceCreated)
 	if err := a.Frame(a.session, host.Frame{Surface: a.session.Surface()}); err != nil {
 		t.Fatal(err)
@@ -180,30 +181,30 @@ func TestMultiWindowIndependentGLESLeases(t *testing.T) {
 func TestMultiWindowEventRouting(t *testing.T) {
 	a, _, _ := multiAdapter(t)
 	mainEvents, subEvents := map[string]int{}, map[string]int{}
-	config := func(events map[string]int) app.BackendConfig {
-		return app.BackendConfig{
-			OnPointer: func(app.BackendPointerEvent) (app.BackendFrame, error) {
+	config := func(events map[string]int) backend.Config {
+		return backend.Config{
+			OnPointer: func(backend.PointerEvent) (backend.Frame, error) {
 				events["pointer"]++
-				return app.BackendFrame{}, nil
+				return backend.Frame{}, nil
 			},
-			OnScroll: func(app.BackendScrollEvent) (app.BackendFrame, error) {
+			OnScroll: func(backend.ScrollEvent) (backend.Frame, error) {
 				events["scroll"]++
-				return app.BackendFrame{}, nil
+				return backend.Frame{}, nil
 			},
-			OnKey:         func(app.BackendKeyEvent) (app.BackendFrame, error) { events["key"]++; return app.BackendFrame{}, nil },
-			OnFocusLost:   func() (app.BackendFrame, error) { events["blur"]++; return app.BackendFrame{}, nil },
-			OnResize:      func(app.BackendSize) (app.BackendFrame, error) { events["resize"]++; return app.BackendFrame{}, nil },
+			OnKey:         func(backend.KeyEvent) (backend.Frame, error) { events["key"]++; return backend.Frame{}, nil },
+			OnFocusLost:   func() (backend.Frame, error) { events["blur"]++; return backend.Frame{}, nil },
+			OnResize:      func(backend.Size) (backend.Frame, error) { events["resize"]++; return backend.Frame{}, nil },
 			OnFrameChange: func(gfx.Rect) { events["move"]++ },
-			OnFileDrop: func(app.BackendFileDropEvent) (app.BackendFrame, bool, error) {
+			OnFileDrop: func(backend.FileDropEvent) (backend.Frame, bool, error) {
 				events["drag"]++
-				return app.BackendFrame{}, true, nil
+				return backend.Frame{}, true, nil
 			},
-			TextInput: &app.BackendTextInput{Placed: true, State: app.BackendTextState{Value: "abc"}, OnEvent: func(app.BackendTextEvent) (app.BackendTextState, error) {
+			TextInput: &backend.TextInput{Placed: true, State: backend.TextState{Value: "abc"}, OnEvent: func(backend.TextEvent) (backend.TextState, error) {
 				events["text"]++
-				return app.BackendTextState{Value: "abc"}, nil
+				return backend.TextState{Value: "abc"}, nil
 			}},
-			Accessibility: []app.BackendAccessibilityNode{{ID: gfx.IDFromBits(1), Role: app.BackendA11yRoleButton}},
-			OnAccessibility: func(app.BackendAccessibilityRequest, func(app.BackendFrame) error) (bool, error) {
+			Accessibility: []backend.AccessibilityNode{{ID: gfx.IDFromBits(1), Role: backend.A11yRoleButton}},
+			OnAccessibility: func(backend.AccessibilityRequest, func(backend.Frame) error) (bool, error) {
 				events["access"]++
 				return true, nil
 			},
@@ -244,11 +245,11 @@ func TestSubWindowCloseAndNativeClose(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			a, p, _ := multiAdapter(t)
 			mainClosed, subClosed := 0, 0
-			drop := func(app.BackendFileDropEvent) (app.BackendFrame, bool, error) { return app.BackendFrame{}, true, nil }
-			addWindow(t, a, app.BackendConfig{OnClosed: func() { mainClosed++ }, OnFileDrop: drop})
+			drop := func(backend.FileDropEvent) (backend.Frame, bool, error) { return backend.Frame{}, true, nil }
+			addWindow(t, a, backend.Config{OnClosed: func() { mainClosed++ }, OnFileDrop: drop})
 			dispatchSurface(t, a, 0, host.SurfaceCreated)
 			var confirm func()
-			sub := addWindow(t, a, app.BackendConfig{OnClosed: func() { subClosed++ }, OnCloseRequest: func(f func()) { confirm = f }, OnFileDrop: drop})
+			sub := addWindow(t, a, backend.Config{OnClosed: func() { subClosed++ }, OnCloseRequest: func(f func()) { confirm = f }, OnFileDrop: drop})
 			dispatchSurface(t, a, sub.id, host.SurfaceCreated)
 			if mode == "native" {
 				_ = a.session.Dispatch(host.Event{WindowID: sub.id, Kind: host.WindowClosed})
@@ -284,13 +285,13 @@ func TestSubWindowCloseAndNativeClose(t *testing.T) {
 }
 func TestSubWindowUnsupportedFailureAndDeferredClose(t *testing.T) {
 	a, _ := serviceAdapter()
-	addWindow(t, a, app.BackendConfig{})
-	if _, err := a.OpenWindow(app.BackendConfig{}); !errors.Is(err, host.ErrUnsupported) {
+	addWindow(t, a, backend.Config{})
+	if _, err := a.OpenWindow(backend.Config{}); !errors.Is(err, host.ErrUnsupported) {
 		t.Fatal(err)
 	}
 	a, p, _ := multiAdapter(t)
-	addWindow(t, a, app.BackendConfig{})
-	sub := addWindow(t, a, app.BackendConfig{})
+	addWindow(t, a, backend.Config{})
+	sub := addWindow(t, a, backend.Config{})
 	sub.Close()
 	pump(t, a)
 	dispatchSurface(t, a, 0, host.SurfaceCreated)
@@ -298,7 +299,7 @@ func TestSubWindowUnsupportedFailureAndDeferredClose(t *testing.T) {
 		t.Fatal("closed deferred window created")
 	}
 	p.createErr = errors.New("creation failed")
-	if _, err := a.OpenWindow(app.BackendConfig{}); !errors.Is(err, p.createErr) || len(a.subWindows) != 0 {
+	if _, err := a.OpenWindow(backend.Config{}); !errors.Is(err, p.createErr) || len(a.subWindows) != 0 {
 		t.Fatal(err)
 	}
 }
@@ -306,8 +307,8 @@ func TestSubWindowUnsupportedFailureAndDeferredClose(t *testing.T) {
 func TestDeferredCreationFailureDoesNotBlockMainAndCanRetry(t *testing.T) {
 	a, p, _ := multiAdapter(t)
 	resized := 0
-	addWindow(t, a, app.BackendConfig{OnResize: func(app.BackendSize) (app.BackendFrame, error) { resized++; return app.BackendFrame{}, nil }})
-	sub := addWindow(t, a, app.BackendConfig{})
+	addWindow(t, a, backend.Config{OnResize: func(backend.Size) (backend.Frame, error) { resized++; return backend.Frame{}, nil }})
+	sub := addWindow(t, a, backend.Config{})
 	p.createErr = errors.New("temporarily unavailable")
 	dispatchSurface(t, a, 0, host.SurfaceCreated)
 	if resized != 1 || sub.id >= 0 || !errors.Is(a.serviceError, p.createErr) {
@@ -321,13 +322,13 @@ func TestDeferredCreationFailureDoesNotBlockMainAndCanRetry(t *testing.T) {
 }
 func TestWindowWakersAndWebIDsStayIndependent(t *testing.T) {
 	a, p, _ := multiAdapter(t)
-	mainWake, subWake := new(app.BackendWaker), new(app.BackendWaker)
+	mainWake, subWake := new(backend.Waker), new(backend.Waker)
 	mainDraws, subDraws := 0, 0
-	main := addWindow(t, a, app.BackendConfig{Waker: mainWake, OnRedraw: func() (app.BackendFrame, error) { mainDraws++; return app.BackendFrame{}, nil }})
+	main := addWindow(t, a, backend.Config{Waker: mainWake, OnRedraw: func() (backend.Frame, error) { mainDraws++; return backend.Frame{}, nil }})
 	dispatchSurface(t, a, 0, host.SurfaceCreated)
-	sub := addWindow(t, a, app.BackendConfig{Waker: subWake, OnRedraw: func() (app.BackendFrame, error) {
+	sub := addWindow(t, a, backend.Config{Waker: subWake, OnRedraw: func() (backend.Frame, error) {
 		subDraws++
-		return app.BackendFrame{Rectangles: []app.BackendRectangle{{}}}, nil
+		return backend.Frame{Rectangles: []render.Rectangle{{}}}, nil
 	}})
 	dispatchSurface(t, a, sub.id, host.SurfaceCreated)
 	pump(t, a)
@@ -337,11 +338,11 @@ func TestWindowWakersAndWebIDsStayIndependent(t *testing.T) {
 	if mainDraws != 0 || subDraws != 1 || len(a.rectangles) != 0 || len(sub.rectangles) != 1 {
 		t.Fatal(mainDraws, subDraws)
 	}
-	mainWeb, err := main.openWebView(app.BackendWebViewConfig{ID: 1})
+	mainWeb, err := main.openWebView(backend.WebViewConfig{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	subWeb, err := sub.openWebView(app.BackendWebViewConfig{ID: 1})
+	subWeb, err := sub.openWebView(backend.WebViewConfig{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,9 +360,9 @@ func TestWindowWakersAndWebIDsStayIndependent(t *testing.T) {
 
 func TestFrameQueriesConcurrentWithWindowClose(t *testing.T) {
 	a, _, _ := multiAdapter(t)
-	addWindow(t, a, app.BackendConfig{})
+	addWindow(t, a, backend.Config{})
 	dispatchSurface(t, a, 0, host.SurfaceCreated)
-	sub := addWindow(t, a, app.BackendConfig{})
+	sub := addWindow(t, a, backend.Config{})
 	dispatchSurface(t, a, sub.id, host.SurfaceCreated)
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -387,10 +388,10 @@ func TestFrameQueriesConcurrentWithWindowClose(t *testing.T) {
 }
 func TestInvalidSubWindowContentDestroysBeforeOnClosed(t *testing.T) {
 	a, p, _ := multiAdapter(t)
-	addWindow(t, a, app.BackendConfig{})
+	addWindow(t, a, backend.Config{})
 	dispatchSurface(t, a, 0, host.SurfaceCreated)
 	closed := 0
-	_, err := a.OpenWindow(app.BackendConfig{TextLabels: []app.BackendTextLabel{{Width: 1, Height: 1, BitmapID: 1, BitmapWidth: 1, BitmapHeight: 1}}, OnClosed: func() {
+	_, err := a.OpenWindow(backend.Config{TextLabels: []backend.TextLabel{{Width: 1, Height: 1, BitmapID: 1, BitmapWidth: 1, BitmapHeight: 1}}, OnClosed: func() {
 		closed++
 		if !reflect.DeepEqual(p.destroyed, []int{7}) {
 			t.Fatal("OnClosed ran before destroy", p.destroyed)

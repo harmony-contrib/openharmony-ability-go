@@ -7,6 +7,7 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	backend "github.com/vivaui/viva/host"
 	filter "golang.org/x/image/draw"
 	"image"
 	"image/draw"
@@ -34,7 +35,7 @@ func (a *Adapter) queueWindow(r services.WindowRequest) error {
 		}
 	})
 }
-func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices {
+func (a *Adapter) systemServices(result backend.Services) backend.Services {
 	result.WatchAppearance = func() {}
 	result.WatchSettings = a.watchSettings
 	result.StoreSecret = func(service, account string, data []byte) error {
@@ -106,7 +107,7 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 	// The host draws native buttons. Custom-header support is requested separately.
 	result.DrawsWindowControls = func() bool { return false }
 	result.TitlebarInsets = func() (float32, float32) {
-		if a.config != nil && a.config.WindowMode == app.BackendWindowCustomTitlebar {
+		if a.config != nil && a.config.WindowMode == backend.WindowCustomTitlebar {
 			if controls, ok := a.session.Platform().(services.WindowControls); ok {
 				if rect, err := controls.WindowTitleButtonRect(max(0, a.id)); err == nil && rect.Width > 0 {
 					return 0, float32(max(0, rect.X) + rect.Width)
@@ -192,15 +193,12 @@ func (a *Adapter) systemServices(result app.BackendServices) app.BackendServices
 		}
 		return paths, err
 	}
-	result.OpenDirectory = func(o app.OpenDirectoryOptions) (string, error) {
-		paths, err := system.ChooseFiles(services.FileDialog{Kind: "open-folder"})
-		if err != nil {
-			return "", err
+	result.OpenDirectories = func(o app.OpenDirectoryOptions, multiple bool) ([]string, error) {
+		paths, err := system.ChooseFiles(services.FileDialog{Kind: "open-folder", Multiple: multiple})
+		if err == nil && len(paths) == 0 {
+			err = app.ErrCanceled
 		}
-		if len(paths) == 0 {
-			return "", app.ErrCanceled
-		}
-		return paths[0], nil
+		return paths, err
 	}
 	result.SaveFileWithCheckbox = func(app.SaveFileOptions, app.SaveFileCheckbox) (app.SaveFileSelection, error) {
 		return app.SaveFileSelection{}, fmt.Errorf("%w: native save picker checkbox", app.ErrUnsupported)
@@ -399,13 +397,13 @@ func secretError(err error) error {
 	}
 	return err
 }
-func (a *Adapter) watchSettings(fn func(app.BackendSetting)) func() {
+func (a *Adapter) watchSettings(fn func(backend.DesktopSetting)) func() {
 	if fn == nil {
 		return func() {}
 	}
 	a.settingsMu.Lock()
 	if a.settingsObservers == nil {
-		a.settingsObservers = make(map[uint64]func(app.BackendSetting))
+		a.settingsObservers = make(map[uint64]func(backend.DesktopSetting))
 	}
 	if len(a.settingsObservers) == 0 {
 		if e, ok := a.session.Platform().(services.Environment); ok {
@@ -422,12 +420,12 @@ func (a *Adapter) settingsChanged(c host.Configuration) {
 	a.settingsMu.Lock()
 	old := a.settingsConfig
 	a.settingsConfig = c
-	var changed app.BackendSetting
+	var changed backend.DesktopSetting
 	if old.FontScale != c.FontScale || old.TextScale != c.TextScale {
-		changed |= app.BackendSettingFonts
+		changed |= backend.SettingFonts
 	}
 	if old.ReduceMotion != c.ReduceMotion {
-		changed |= app.BackendSettingMotion
+		changed |= backend.SettingMotion
 	}
 	var ids []uint64
 	for id := range a.settingsObservers {

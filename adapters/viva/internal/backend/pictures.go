@@ -4,13 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	backend "github.com/vivaui/viva/host"
 	"math"
 	"slices"
 
 	gpu "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
-	"github.com/vivaui/viva/app"
 )
 
 // Content keys exclude placement and clipping. Scrolling and hover redraws
@@ -37,7 +37,7 @@ type picture struct {
 	used                  uint64
 }
 
-func (a *Adapter) setLabels(labels []app.BackendTextLabel, scale float64) error {
+func (a *Adapter) setLabels(labels []backend.TextLabel, scale float64) error {
 	if scale <= 0 {
 		scale = 1
 	}

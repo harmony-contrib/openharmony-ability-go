@@ -2,10 +2,10 @@ package viva
 
 import (
 	"fmt"
+	backend "github.com/vivaui/viva/host"
 	"math"
 
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -97,6 +97,6 @@ func (a *Adapter) placeDesktopBounds(origin *gfx.Point, width, height int, resiz
 	return native.SetWindowBoundsOnDisplay(a.id, id, pixels)
 }
 
-func (a *Adapter) placeDesktopContent(c app.BackendConfig) error {
+func (a *Adapter) placeDesktopContent(c backend.Config) error {
 	return a.placeDesktopBounds(&c.Origin, c.Width, c.Height, true)
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	gpu "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/render"
+	backend "github.com/vivaui/viva/host"
+	"github.com/vivaui/viva/host/render"
 	"image"
 	"reflect"
 	"strings"
@@ -84,8 +86,8 @@ func TestOpenURLsQueuedOnceAndHandlerReplacement(t *testing.T) {
 func TestStatusLifecycleAndDisabledMenu(t *testing.T) {
 	a, p := serviceAdapter()
 	clicked, selected := 0, 0
-	s, err := a.AddStatusItem(app.BackendStatusItemConfig{Tooltip: "tip", Icon: app.BackendStatusIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}}, OnClick: func(app.BackendStatusClick) { clicked++ }, Menu: func() []app.BackendMenuItem {
-		return []app.BackendMenuItem{{Title: "Open", OnSelect: func() { selected++ }}, {Title: "Disabled", Disabled: true, OnSelect: func() { selected += 100 }}}
+	s, err := a.AddStatusItem(backend.StatusItemConfig{Tooltip: "tip", Icon: backend.StatusIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}}, OnClick: func(backend.StatusClick) { clicked++ }, Menu: func() []backend.MenuItem {
+		return []backend.MenuItem{{Title: "Open", OnSelect: func() { selected++ }}, {Title: "Disabled", Disabled: true, OnSelect: func() { selected += 100 }}}
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +103,7 @@ func TestStatusLifecycleAndDisabledMenu(t *testing.T) {
 	if clicked != 1 || selected != 1 {
 		t.Fatal(clicked, selected)
 	}
-	if err = s.SetIcon(app.BackendStatusIcon{Size: 1, RGBA: []byte{4, 5, 6, 255}}); err != nil {
+	if err = s.SetIcon(backend.StatusIcon{Size: 1, RGBA: []byte{4, 5, 6, 255}}); err != nil {
 		t.Fatal(err)
 	}
 	s.SetTooltip("changed")
@@ -115,7 +117,7 @@ func TestStatusLifecycleAndDisabledMenu(t *testing.T) {
 	if len(p.Status) != 0 || clicked != 1 {
 		t.Fatal("removed item received queued click")
 	}
-	if err = s.SetIcon(app.BackendStatusIcon{Size: 1, RGBA: make([]byte, 4)}); !errors.Is(err, host.ErrClosed) {
+	if err = s.SetIcon(backend.StatusIcon{Size: 1, RGBA: make([]byte, 4)}); !errors.Is(err, host.ErrClosed) {
 		t.Fatal(err)
 	}
 }
@@ -127,7 +129,7 @@ func TestDefaultWindowSkipsBridgeCalls(t *testing.T) {
 			if !withSystem {
 				a.session = host.New(&testsupport.Base{})
 			}
-			if _, err := a.OpenWindow(app.BackendConfig{}); err != nil {
+			if _, err := a.OpenWindow(backend.Config{}); err != nil {
 				t.Fatal(err)
 			}
 			pump(t, a)
@@ -141,14 +143,14 @@ func TestDefaultWindowSkipsBridgeCalls(t *testing.T) {
 func TestInitialWindowOptionalSettings(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
-		config app.BackendConfig
+		config backend.Config
 		want   services.WindowRequest
 	}{
-		{"title", app.BackendConfig{Title: "Window"}, services.WindowRequest{Action: services.WindowTitle, Text: "Window"}},
-		{"minimum width", app.BackendConfig{MinWidth: 120}, services.WindowRequest{Action: services.WindowLimits, A: 120}},
-		{"minimum height", app.BackendConfig{MinHeight: 80}, services.WindowRequest{Action: services.WindowLimits, B: 80}},
-		{"explicit origin", app.BackendConfig{HasOrigin: true}, services.WindowRequest{Action: services.WindowMove}},
-		{"frameless", app.BackendConfig{WindowMode: app.BackendWindowFrameless}, services.WindowRequest{Action: services.WindowDecorations}},
+		{"title", backend.Config{Title: "Window"}, services.WindowRequest{Action: services.WindowTitle, Text: "Window"}},
+		{"minimum width", backend.Config{MinWidth: 120}, services.WindowRequest{Action: services.WindowLimits, A: 120}},
+		{"minimum height", backend.Config{MinHeight: 80}, services.WindowRequest{Action: services.WindowLimits, B: 80}},
+		{"explicit origin", backend.Config{HasOrigin: true}, services.WindowRequest{Action: services.WindowMove}},
+		{"frameless", backend.Config{WindowMode: backend.WindowFrameless}, services.WindowRequest{Action: services.WindowDecorations}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a, p := serviceAdapter()
@@ -166,7 +168,7 @@ func TestInitialWindowOptionalSettings(t *testing.T) {
 func TestInitialWindowOptionsAndDrag(t *testing.T) {
 	a, p := serviceAdapter()
 	a.text = newTextEngine(offscreenFont{})
-	c := app.BackendConfig{Title: "hello", MinWidth: 120, MinHeight: 80, HasOrigin: true, Origin: gfx.Point{X: 12, Y: 30}, WindowMode: app.BackendWindowCustomTitlebar, Icon: app.BackendWindowIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}}, PressAt: func(float32, float32) app.BackendPressKind { return app.BackendPressMove }}
+	c := backend.Config{Title: "hello", MinWidth: 120, MinHeight: 80, HasOrigin: true, Origin: gfx.Point{X: 12, Y: 30}, WindowMode: backend.WindowCustomTitlebar, Icon: backend.WindowIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}}, PressAt: func(float32, float32) backend.PressKind { return backend.PressMove }}
 	if _, err := a.OpenWindow(c); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +206,7 @@ func (offscreenFont) Rasterize(string, typography.Style, float64) (typography.Im
 }
 func TestOffscreenPremultipliedBGRAAndPlacement(t *testing.T) {
 	a := &Adapter{text: newTextEngine(offscreenFont{})}
-	l := app.BackendTextLabel{Value: "a", Width: 3, Height: 3, FontSize: 1, Color: app.BackendColor{Alpha: 1}, OriginX: 1}
+	l := backend.TextLabel{Value: "a", Width: 3, Height: 3, FontSize: 1, Color: backend.Color{Alpha: 1}, OriginX: 1}
 	b, err := a.rasterizeOffscreenLabel(l, 1, 3, 3)
 	if err != nil {
 		t.Fatal(err)
@@ -212,12 +214,12 @@ func TestOffscreenPremultipliedBGRAAndPlacement(t *testing.T) {
 	if len(b) != 36 || !reflect.DeepEqual(b[12:20], []byte{30, 20, 10, 128, 60, 50, 40, 255}) || b[0] != 0 {
 		t.Fatal(b)
 	}
-	off, err := a.NewOffscreen(app.BackendOffscreenConfig{Width: 6, Height: 4, Scale: 1})
+	off, err := a.NewOffscreen(backend.OffscreenConfig{Width: 6, Height: 4, Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer off.Close()
-	if err = off.Set(app.BackendFrame{TextLabels: []app.BackendTextLabel{l}}); err != nil {
+	if err = off.Set(backend.Frame{TextLabels: []backend.TextLabel{l}}); err != nil {
 		t.Fatal(err)
 	}
 	im, err := off.Image()
@@ -243,20 +245,20 @@ func TestOffscreenPremultipliedBGRAAndPlacement(t *testing.T) {
 func TestWebHostPlacementCallbacksAndClose(t *testing.T) {
 	a, p := serviceAdapter()
 	ready := 0
-	h := &app.BackendWebHost{Ready: func() { ready++ }}
-	a.config = &app.BackendConfig{Web: h}
+	h := &backend.WebHost{Ready: func() { ready++ }}
+	a.config = &backend.Config{Web: h}
 	a.bindWeb(h)
 	pump(t, a)
 	if ready != 1 || h.Open == nil {
 		t.Fatal("host not ready")
 	}
-	var loads []app.BackendWebLoadPhase
-	v, err := h.Open(app.BackendWebViewConfig{ID: 7, URL: "https://example.test", OnLoad: func(l app.BackendWebLoad) { loads = append(loads, l.Phase) }})
+	var loads []backend.WebLoadPhase
+	v, err := h.Open(backend.WebViewConfig{ID: 7, URL: "https://example.test", OnLoad: func(l backend.WebLoad) { loads = append(loads, l.Phase) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := v.(*webView).id
-	_, err = a.apply(app.BackendFrame{NativeViews: []app.BackendNativeView{{ID: 7, Bounds: gfx.Rect{X: 2, Y: 4, Width: 80, Height: 40}}}}, nil)
+	_, err = a.apply(backend.Frame{NativeViews: []backend.NativeView{{ID: 7, Bounds: gfx.Rect{X: 2, Y: 4, Width: 80, Height: 40}}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +286,7 @@ func TestWebHostPlacementCallbacksAndClose(t *testing.T) {
 	if len(p.Calls) != 8 || !strings.Contains(p.Calls[1].Text, "&#34;") {
 		t.Fatal(p.Calls)
 	}
-	_, err = a.apply(app.BackendFrame{NativeViews: []app.BackendNativeView{}}, nil)
+	_, err = a.apply(backend.Frame{NativeViews: []backend.NativeView{}}, nil)
 	if err != nil || p.Web[id].Visible {
 		t.Fatal(err, p.Web[id])
 	}
@@ -298,7 +300,7 @@ func TestWebHostPlacementCallbacksAndClose(t *testing.T) {
 }
 func TestWebSchemeAndUnsupportedCapabilities(t *testing.T) {
 	a, p := serviceAdapter()
-	v, err := a.openWebView(app.BackendWebViewConfig{ID: 1, Scheme: &app.BackendWebScheme{Name: "test", Serve: func(path string) (string, []byte, bool) { return "text/plain", []byte(path), true }}})
+	v, err := a.openWebView(backend.WebViewConfig{ID: 1, Scheme: &backend.WebScheme{Name: "test", Serve: func(path string) (string, []byte, bool) { return "text/plain", []byte(path), true }}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +309,7 @@ func TestWebSchemeAndUnsupportedCapabilities(t *testing.T) {
 		t.Fatal(response, err)
 	}
 	var message string
-	messages, err := a.openWebView(app.BackendWebViewConfig{ID: 2, OnMessage: func(s string) { message = s }})
+	messages, err := a.openWebView(backend.WebViewConfig{ID: 2, OnMessage: func(s string) { message = s }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +322,7 @@ func TestWebSchemeAndUnsupportedCapabilities(t *testing.T) {
 		t.Fatal(message, err)
 	}
 	a.session = host.New(&testsupport.Base{})
-	if _, err = a.openWebView(app.BackendWebViewConfig{ID: 3}); !errors.Is(err, app.ErrUnsupported) {
+	if _, err = a.openWebView(backend.WebViewConfig{ID: 3}); !errors.Is(err, app.ErrUnsupported) {
 		t.Fatal(err)
 	}
 }
@@ -339,7 +341,7 @@ func (d *holeDevice) DrawGLES(p []gpu.Primitive) error {
 func (d *holeDevice) ClearRegionGLES(r gpu.Rect) error { d.order = append(d.order, "hole"); return nil }
 func TestNativeViewsRespectCompositingLayers(t *testing.T) {
 	d := &holeDevice{}
-	a := &Adapter{device: d, rectangles: []app.BackendRectangle{{Layer: 3}, {Layer: 1}}, nativeViews: []app.BackendNativeView{{ID: 1, Layer: 2, Bounds: gfx.Rect{Width: 20, Height: 10}}}, webViews: map[uint32]*webView{1: {}}}
+	a := &Adapter{device: d, rectangles: []render.Rectangle{{Layer: 3}, {Layer: 1}}, nativeViews: []backend.NativeView{{ID: 1, Layer: 2, Bounds: gfx.Rect{Width: 20, Height: 10}}}, webViews: map[uint32]*webView{1: {}}}
 	if err := a.render(host.Frame{}); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +354,7 @@ func TestCloseUnregistersWatchersAndDropsQueuedEvents(t *testing.T) {
 	a.device = &pictureDevice{}
 	calls := 0
 	a.SetOpenURLHandler(func(string) { calls++ })
-	s, err := a.AddStatusItem(app.BackendStatusItemConfig{Icon: app.BackendStatusIcon{Size: 1, RGBA: make([]byte, 4)}, OnClick: func(app.BackendStatusClick) { calls++ }})
+	s, err := a.AddStatusItem(backend.StatusItemConfig{Icon: backend.StatusIcon{Size: 1, RGBA: make([]byte, 4)}, OnClick: func(backend.StatusClick) { calls++ }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,12 +409,12 @@ func TestSecretsSoundClipboardAndWatchers(t *testing.T) {
 		t.Fatal(p.Sound, err)
 	}
 	s.WatchAppearance()
-	var settings []app.BackendSetting
-	stop := s.WatchSettings(func(v app.BackendSetting) { settings = append(settings, v) })
+	var settings []backend.DesktopSetting
+	stop := s.WatchSettings(func(v backend.DesktopSetting) { settings = append(settings, v) })
 	changed := host.Configuration{FontScale: 1.5, TextScale: 1, ReduceMotion: true}
 	_ = a.Event(a.session, host.Event{Kind: host.ConfigurationChanged, Configuration: changed})
 	_ = a.Event(a.session, host.Event{Kind: host.ConfigurationChanged, Configuration: changed})
-	if !reflect.DeepEqual(settings, []app.BackendSetting{app.BackendSettingFonts | app.BackendSettingMotion}) {
+	if !reflect.DeepEqual(settings, []backend.DesktopSetting{backend.SettingFonts | backend.SettingMotion}) {
 		t.Fatal(settings)
 	}
 	stop()
@@ -424,7 +426,7 @@ func TestSecretsSoundClipboardAndWatchers(t *testing.T) {
 	}
 	failure := errors.New("clipboard unavailable")
 	imageCalls := 0
-	s = a.systemServices(app.BackendServices{ClipboardImagePNG: func() ([]byte, error) { return []byte{1, 2}, failure }})
+	s = a.systemServices(backend.Services{ClipboardImagePNG: func() ([]byte, error) { return []byte{1, 2}, failure }})
 	s.RequestClipboardImage(func(b []byte, err error) {
 		imageCalls++
 		if !reflect.DeepEqual(b, []byte{1, 2}) || !errors.Is(err, failure) {
@@ -457,20 +459,20 @@ func TestSecretsSoundClipboardAndWatchers(t *testing.T) {
 func TestFileDropAndAccessibilityLifecycle(t *testing.T) {
 	a, p := serviceAdapter()
 	first, second := gfx.IDFromBits(1<<63|13), gfx.IDFromBits(1<<62|14)
-	nodes := []app.BackendAccessibilityNode{
-		{ID: first, Role: app.BackendA11yRoleButton, Label: "Run", Width: 100, Height: 40, Focusable: true},
-		{ID: second, Role: app.BackendA11yRoleText, Label: "Ready", X: 10, Y: 45, Width: 50, Height: 20, Live: gfx.LiveAssertive},
+	nodes := []backend.AccessibilityNode{
+		{ID: first, Role: backend.A11yRoleButton, Label: "Run", Width: 100, Height: 40, Focusable: true},
+		{ID: second, Role: backend.A11yRoleText, Label: "Ready", X: 10, Y: 45, Width: 50, Height: 20, Live: gfx.LiveAssertive},
 	}
-	var drops []app.BackendFileDropEvent
-	var actions []app.BackendAccessibilityRequest
-	_, err := a.OpenWindow(app.BackendConfig{Accessibility: nodes,
-		OnFileDrop: func(e app.BackendFileDropEvent) (app.BackendFrame, bool, error) {
+	var drops []backend.FileDropEvent
+	var actions []backend.AccessibilityRequest
+	_, err := a.OpenWindow(backend.Config{Accessibility: nodes,
+		OnFileDrop: func(e backend.FileDropEvent) (backend.Frame, bool, error) {
 			drops = append(drops, e)
-			return app.BackendFrame{}, true, nil
+			return backend.Frame{}, true, nil
 		},
-		OnAccessibility: func(r app.BackendAccessibilityRequest, present func(app.BackendFrame) error) (bool, error) {
+		OnAccessibility: func(r backend.AccessibilityRequest, present func(backend.Frame) error) (bool, error) {
 			actions = append(actions, r)
-			return true, present(app.BackendFrame{})
+			return true, present(backend.Frame{})
 		},
 	})
 	if err != nil {
@@ -489,23 +491,23 @@ func TestFileDropAndAccessibilityLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(drops) != 4 || drops[0].Phase != app.BackendFileDropOver || drops[2].Phase != app.BackendFileDropLeave || !reflect.DeepEqual(drops[3].Paths, []string{"/tmp/a b", "/tmp/local"}) || drops[3].X != 10 || p.DropOperation != 0 {
+	if len(drops) != 4 || drops[0].Phase != backend.FileDropOver || drops[2].Phase != backend.FileDropLeave || !reflect.DeepEqual(drops[3].Paths, []string{"/tmp/a b", "/tmp/local"}) || drops[3].X != 10 || p.DropOperation != 0 {
 		t.Fatal(drops)
 	}
 	if err := a.Event(a.session, host.Event{Kind: host.AccessibilityAction, AccessAction: host.AccessAction{NodeID: nativeID, Action: int32(services.AccessClick)}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(actions) != 1 || actions[0].Node != first || actions[0].Action != app.BackendAccessibilityPress {
+	if len(actions) != 1 || actions[0].Node != first || actions[0].Action != backend.AccessibilityPress {
 		t.Fatal(actions)
 	}
 	nodes[1].Label = "Finished"
-	if _, err := a.apply(app.BackendFrame{Accessibility: nodes}, nil); err != nil {
+	if _, err := a.apply(backend.Frame{Accessibility: nodes}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if p.AccessNodes[1].ID != nativeID || !reflect.DeepEqual(p.Announcements, []string{"Finished"}) || !p.Assertive[0] {
 		t.Fatal(p.AccessNodes, p.Announcements)
 	}
-	if _, err := a.apply(app.BackendFrame{Accessibility: []app.BackendAccessibilityNode{}}, nil); err != nil {
+	if _, err := a.apply(backend.Frame{Accessibility: []backend.AccessibilityNode{}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	_ = a.Event(a.session, host.Event{Kind: host.AccessibilityAction, AccessAction: host.AccessAction{NodeID: nativeID, Action: int32(services.AccessClick)}})
@@ -540,8 +542,8 @@ func TestNativeWebNavigation(t *testing.T) {
 
 func TestTemplateStatusIcons(t *testing.T) {
 	a, p := serviceAdapter()
-	icon := app.BackendStatusIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}, Template: true}
-	s, err := a.AddStatusItem(app.BackendStatusItemConfig{Icon: icon})
+	icon := backend.StatusIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}, Template: true}
+	s, err := a.AddStatusItem(backend.StatusItemConfig{Icon: icon})
 	if err != nil {
 		t.Fatal(err)
 	}

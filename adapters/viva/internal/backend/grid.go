@@ -3,8 +3,8 @@ package viva
 import (
 	"fmt"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	backend "github.com/vivaui/viva/host"
 	filter "golang.org/x/image/draw"
 	"image"
 	"image/color"
@@ -17,13 +17,13 @@ import (
 // rasterGrid makes one glyph texture for a retained grid label. Geometry and
 // complete windows remain GPU rendered; cell placement and decorations follow
 // the same production rules as Viva's built-in fixed-pitch renderers.
-func (a *Adapter) rasterGrid(l app.BackendTextLabel, scale float64) (typography.Image, error) {
+func (a *Adapter) rasterGrid(l backend.TextLabel, scale float64) (typography.Image, error) {
 	w, h := int(math.Ceil(float64(l.Width)*scale)), int(math.Ceil(float64(l.Height)*scale))
 	if w < 1 || h < 1 || w > 16384 || h > 16384 || w*h > 16<<20 {
 		return typography.Image{}, fmt.Errorf("viva: grid texture exceeds limit")
 	}
 	if !(l.CellWidth > 0) {
-		l.CellWidth = app.BackendTerminalPreeditCellWidth(l.FontSize)
+		l.CellWidth = backend.TerminalPreeditCellWidth(l.FontSize)
 	}
 	family := gfx.MonoFamilyName(l.MonoFace)
 	if family == "" {
@@ -34,10 +34,10 @@ func (a *Adapter) rasterGrid(l app.BackendTextLabel, scale float64) (typography.
 	}
 	runs := l.Runs
 	if len(runs) == 0 {
-		runs = app.BackendTerminalPreeditRuns(nil, l.Value, gfx.Color{Red: float32(l.Color.Red), Green: float32(l.Color.Green), Blue: float32(l.Color.Blue), Alpha: float32(l.Color.Alpha)})
+		runs = backend.TerminalPreeditRuns(nil, l.Value, gfx.Color{Red: float32(l.Color.Red), Green: float32(l.Color.Green), Blue: float32(l.Color.Blue), Alpha: float32(l.Color.Alpha)})
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	baseline := float64(app.BackendLabelBaseline(h, float64(l.FontSize)*scale))
+	baseline := float64(backend.LabelBaseline(h, float64(l.FontSize)*scale))
 	if l.Baseline > 0 {
 		baseline = float64(l.Baseline) * scale
 	}

@@ -3,8 +3,8 @@ package viva
 import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	backend "github.com/vivaui/viva/host"
 	"image"
 	"image/color"
 	"testing"
@@ -30,8 +30,8 @@ func TestGridPlacesAndCachesStyledRuns(t *testing.T) {
 	p := new(gridProvider)
 	d := new(pictureDevice)
 	a := &Adapter{device: d, text: newTextEngine(p)}
-	l := app.BackendTextLabel{Value: "AB中", Width: 40, Height: 20, FontSize: 10, Weight: 400, Mono: true, CellWidth: 10, Runs: []gfx.TextRun{{Bytes: 2, Cells: 2, Color: gfx.RGB(255, 0, 0)}, {Column: 2, Bytes: 3, Cells: 2, Color: gfx.RGB(0, 255, 0), Weight: 700, Italic: true, Underline: true}}}
-	if err := a.setLabels([]app.BackendTextLabel{l}, 1); err != nil {
+	l := backend.TextLabel{Value: "AB中", Width: 40, Height: 20, FontSize: 10, Weight: 400, Mono: true, CellWidth: 10, Runs: []gfx.TextRun{{Bytes: 2, Cells: 2, Color: gfx.RGB(255, 0, 0)}, {Column: 2, Bytes: 3, Cells: 2, Color: gfx.RGB(0, 255, 0), Weight: 700, Italic: true, Underline: true}}}
+	if err := a.setLabels([]backend.TextLabel{l}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.styles) != 3 || p.styles[2].Weight != 700 || !p.styles[2].Italic {
@@ -41,7 +41,7 @@ func TestGridPlacesAndCachesStyledRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.X = 100
-	if err := a.setLabels([]app.BackendTextLabel{l}, 1); err != nil {
+	if err := a.setLabels([]backend.TextLabel{l}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.render(host.Frame{}); err != nil {
@@ -51,7 +51,7 @@ func TestGridPlacesAndCachesStyledRuns(t *testing.T) {
 		t.Fatal("grid movement rebuilt glyphs", len(p.styles), d)
 	}
 	l.Runs[1].Color = gfx.RGB(0, 0, 255)
-	if err := a.setLabels([]app.BackendTextLabel{l}, 1); err != nil {
+	if err := a.setLabels([]backend.TextLabel{l}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.styles) != 6 {
@@ -60,7 +60,7 @@ func TestGridPlacesAndCachesStyledRuns(t *testing.T) {
 }
 func TestPlacedEditorUsesFrameworkCaretWithoutDuplicateText(t *testing.T) {
 	p := new(gridProvider)
-	a := &Adapter{device: new(pictureDevice), text: newTextEngine(p), input: &app.BackendTextInput{Placed: true, FontSize: 16, CaretX: 44, CaretY: 88, CaretWidth: 2, CaretHeight: 22, State: app.BackendTextState{Value: "multiline"}}}
+	a := &Adapter{device: new(pictureDevice), text: newTextEngine(p), input: &backend.TextInput{Placed: true, FontSize: 16, CaretX: 44, CaretY: 88, CaretWidth: 2, CaretHeight: 22, State: backend.TextState{Value: "multiline"}}}
 	if err := a.renderEditor(host.Frame{Surface: host.Surface{Scale: 2}}); err != nil {
 		t.Fatal(err)
 	}

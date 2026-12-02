@@ -3,6 +3,7 @@ package viva
 import (
 	"encoding/json"
 	"fmt"
+	backend "github.com/vivaui/viva/host"
 	"html"
 	"net/url"
 	"strconv"
@@ -17,7 +18,7 @@ type webView struct {
 	a         *Adapter
 	native    services.WebView
 	id        string
-	config    app.BackendWebViewConfig
+	config    backend.WebViewConfig
 	title     string
 	loading   bool
 	canGoBack bool
@@ -25,7 +26,7 @@ type webView struct {
 	closed    bool
 }
 
-func (a *Adapter) bindWeb(h *app.BackendWebHost) {
+func (a *Adapter) bindWeb(h *backend.WebHost) {
 	if h == nil {
 		return
 	}
@@ -38,7 +39,7 @@ func (a *Adapter) bindWeb(h *app.BackendWebHost) {
 		})
 	}
 }
-func (a *Adapter) openWebView(c app.BackendWebViewConfig) (app.BackendWebView, error) {
+func (a *Adapter) openWebView(c backend.WebViewConfig) (backend.WebView, error) {
 	if a.closed {
 		return nil, host.ErrClosed
 	}
@@ -109,13 +110,13 @@ func (a *Adapter) openWebView(c app.BackendWebViewConfig) (app.BackendWebView, e
 		a.webViews = map[uint32]*webView{}
 	}
 	a.webViews[c.ID] = v
-	notify := func(phase app.BackendWebLoadPhase, u string) {
+	notify := func(phase backend.WebLoadPhase, u string) {
 		_ = a.session.Post(func() {
 			if v.closed || a.closed {
 				return
 			}
-			v.loading = phase != app.BackendWebLoadFinished
-			if phase == app.BackendWebLoadFinished {
+			v.loading = phase != backend.WebLoadFinished
+			if phase == backend.WebLoadFinished {
 				if back, err := native.WebViewCanGoBack(v.id); err == nil {
 					v.canGoBack = back
 				}
@@ -124,13 +125,13 @@ func (a *Adapter) openWebView(c app.BackendWebViewConfig) (app.BackendWebView, e
 				}
 			}
 			if c.OnLoad != nil {
-				c.OnLoad(app.BackendWebLoad{Phase: phase, URL: u, Title: v.title})
+				c.OnLoad(backend.WebLoad{Phase: phase, URL: u, Title: v.title})
 			}
 		})
 	}
 	native.WatchWebView(v.id, services.WebViewCallbacks{
-		PageBegin: func(u string) { notify(app.BackendWebLoadStarted, u) },
-		PageEnd:   func(u string) { notify(app.BackendWebLoadCommitted, u); notify(app.BackendWebLoadFinished, u) },
+		PageBegin: func(u string) { notify(backend.WebLoadStarted, u) },
+		PageEnd:   func(u string) { notify(backend.WebLoadCommitted, u); notify(backend.WebLoadFinished, u) },
 		TitleChange: func(title string) {
 			_ = a.session.Post(func() {
 				if !v.closed && !a.closed {
@@ -147,7 +148,7 @@ func (a *Adapter) openWebView(c app.BackendWebViewConfig) (app.BackendWebView, e
 	return v, nil
 }
 func (a *Adapter) syncWebViews() error {
-	placed := map[uint32]app.BackendNativeView{}
+	placed := map[uint32]backend.NativeView{}
 	for _, p := range a.nativeViews {
 		placed[p.ID] = p
 	}
@@ -238,8 +239,8 @@ func (v *webView) IsLoading() bool {
 	}
 	return v.loading
 }
-func (v *webView) ProcessFailure() app.BackendWebProcessFailure {
-	return app.BackendWebProcessNoFailure
+func (v *webView) ProcessFailure() backend.WebProcessFailure {
+	return backend.WebProcessNoFailure
 }
 func (v *webView) Close() {
 	if v.closed {
@@ -251,10 +252,10 @@ func (v *webView) Close() {
 	delete(v.a.webViews, v.config.ID)
 }
 
-var _ app.BackendWebView = (*webView)(nil)
+var _ backend.WebView = (*webView)(nil)
 
-func copyNativeViews(views []app.BackendNativeView) []app.BackendNativeView {
-	out := append([]app.BackendNativeView(nil), views...)
+func copyNativeViews(views []backend.NativeView) []backend.NativeView {
+	out := append([]backend.NativeView(nil), views...)
 	for i := range out {
 		out[i].Covers = append([]gfx.Rect(nil), out[i].Covers...)
 	}

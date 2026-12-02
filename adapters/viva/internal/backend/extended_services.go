@@ -2,6 +2,7 @@ package viva
 
 import (
 	"fmt"
+	backend "github.com/vivaui/viva/host"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ import (
 
 type shortcutBinding struct{ pressed func() }
 
-func (a *Adapter) extendedServices(result app.BackendServices) app.BackendServices {
+func (a *Adapter) extendedServices(result backend.Services) backend.Services {
 	result.Capabilities = a.capabilities
 	result.RegisterGlobalShortcut = a.root().registerShortcut
 	if native, ok := a.session.Platform().(services.SleepPrevention); ok {

@@ -8,7 +8,7 @@
 project/
   southorange/
     mygo/                         # 含 mygo_host / package host 扩展
-    viva/                         # 含 viva_custom_backend 扩展
+    viva/                         # 含 viva_host / package host 扩展
   ohos-rs/
     openharmony-ability-go/       # 本仓库
     openharmony-ability-c/        # Ability C 宿主与插件
@@ -34,11 +34,11 @@ export GOTOOLCHAIN=local
 "$OHOS_GO_ROOT/bin/go" test -race ./...
 "$OHOS_GO_ROOT/bin/go" vet ./...
 (cd adapters/mygo && "$OHOS_GO_ROOT/bin/go" test -mod=readonly -race -tags mygo_host ./... && "$OHOS_GO_ROOT/bin/go" vet -tags mygo_host ./...)
-(cd adapters/viva && "$OHOS_GO_ROOT/bin/go" test -mod=readonly -tags viva_custom_backend ./...)
+(cd adapters/viva && "$OHOS_GO_ROOT/bin/go" test -mod=readonly -race -tags viva_host ./... && "$OHOS_GO_ROOT/bin/go" vet -tags viva_host ./...)
 bash scripts/test-gles-color.sh
 ```
 
-框架侧通用后端契约见 MyGo 的 `docs/host-backends.md` 与 Viva 的 `docs/custom-backends.md`。
+框架侧通用后端契约见 MyGo 与 Viva 各自的 `docs/host-backends.md`。
 
 ## 构建与运行 HAP
 

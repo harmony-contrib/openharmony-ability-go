@@ -6,10 +6,10 @@ import (
 	impl "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/backend"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/driver/cgo"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
-	core "github.com/vivaui/viva/app"
+	vivahost "github.com/vivaui/viva/host"
 )
 
-// Register installs the framework's custom backend before entry runs.
+// Register installs Viva's host backend before entry runs.
 // Call once from init; entry constructs the application's normal framework UI.
 func Register(name string, entry func() error, opts ...Option) {
 	if entry == nil {
@@ -27,7 +27,7 @@ func Register(name string, entry func() error, opts ...Option) {
 			return nil, err
 		}
 		b.Detail = o.detail
-		if err = core.UseBackend(registeredBackend{b}); err != nil {
+		if err = vivahost.Use(registeredBackend{b}); err != nil {
 			return nil, err
 		}
 		b.InstallSystemProxy()

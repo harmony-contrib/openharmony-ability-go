@@ -2,27 +2,27 @@ package viva
 
 import (
 	"fmt"
+	backend "github.com/vivaui/viva/host"
 	"strconv"
 	"strings"
 
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
-func (a *Adapter) fileDrop(e host.Event) (app.BackendFrame, error) {
+func (a *Adapter) fileDrop(e host.Event) (backend.Frame, error) {
 	if a.config.OnFileDrop == nil {
-		return app.BackendFrame{}, nil
+		return backend.Frame{}, nil
 	}
-	phase := app.BackendFileDropOver
+	phase := backend.FileDropOver
 	if e.Kind == host.DragLeave {
-		phase = app.BackendFileDropLeave
+		phase = backend.FileDropLeave
 	}
 	if e.Kind == host.DragDrop {
-		phase = app.BackendFileDropDrop
+		phase = backend.FileDropDrop
 	}
-	event := app.BackendFileDropEvent{Phase: phase, X: float32(e.Drag.X), Y: float32(e.Drag.Y)}
+	event := backend.FileDropEvent{Phase: phase, X: float32(e.Drag.X), Y: float32(e.Drag.Y)}
 	if e.Kind == host.DragDrop {
 		event.Paths = services.LocalFilePaths(e.Drag.URIs)
 	}
@@ -34,7 +34,7 @@ func (a *Adapter) fileDrop(e host.Event) (app.BackendFrame, error) {
 	return frame, err
 }
 
-func (a *Adapter) updateAccessibility(nodes []app.BackendAccessibilityNode) error {
+func (a *Adapter) updateAccessibility(nodes []backend.AccessibilityNode) error {
 	native, ok := a.session.Platform().(services.AccessibilityTree)
 	if !ok {
 		return host.ErrUnsupported
@@ -49,14 +49,14 @@ func (a *Adapter) updateAccessibility(nodes []app.BackendAccessibilityNode) erro
 	}
 	converted := make([]services.AccessibilityNode, len(nodes))
 	roles := map[uint8]string{
-		app.BackendA11yRoleApplication: "application", app.BackendA11yRoleGroup: "group",
-		app.BackendA11yRoleButton: "button", app.BackendA11yRoleText: "text", app.BackendA11yRoleTextField: "textinput",
-		app.BackendA11yRoleCheckbox: "checkbox", app.BackendA11yRoleSlider: "slider", app.BackendA11yRoleImage: "image",
-		app.BackendA11yRoleLink: "link", app.BackendA11yRoleRadio: "radio", app.BackendA11yRoleTab: "tab",
-		app.BackendA11yRoleMenuItem: "menuitem", app.BackendA11yRoleCombobox: "select", app.BackendA11yRoleSwitch: "switch",
-		app.BackendA11yRoleMenu: "menu", app.BackendA11yRoleMenubar: "menubar", app.BackendA11yRoleListBox: "list",
-		app.BackendA11yRoleOption: "listitem", app.BackendA11yRoleGrid: "grid", app.BackendA11yRoleGridCell: "gridcell",
-		app.BackendA11yRoleHeading: "heading", app.BackendA11yRoleStatus: "text", app.BackendA11yRoleSeparator: "separator",
+		backend.A11yRoleApplication: "application", backend.A11yRoleGroup: "group",
+		backend.A11yRoleButton: "button", backend.A11yRoleText: "text", backend.A11yRoleTextField: "textinput",
+		backend.A11yRoleCheckbox: "checkbox", backend.A11yRoleSlider: "slider", backend.A11yRoleImage: "image",
+		backend.A11yRoleLink: "link", backend.A11yRoleRadio: "radio", backend.A11yRoleTab: "tab",
+		backend.A11yRoleMenuItem: "menuitem", backend.A11yRoleCombobox: "select", backend.A11yRoleSwitch: "switch",
+		backend.A11yRoleMenu: "menu", backend.A11yRoleMenubar: "menubar", backend.A11yRoleListBox: "list",
+		backend.A11yRoleOption: "listitem", backend.A11yRoleGrid: "grid", backend.A11yRoleGridCell: "gridcell",
+		backend.A11yRoleHeading: "heading", backend.A11yRoleStatus: "text", backend.A11yRoleSeparator: "separator",
 	}
 	for i, n := range nodes {
 		role := roles[n.Role]
@@ -70,17 +70,17 @@ func (a *Adapter) updateAccessibility(nodes []app.BackendAccessibilityNode) erro
 		v := services.AccessibilityNode{ID: ids[i], ParentID: -1, Role: role, Label: n.Label, Value: n.Value, Description: desc,
 			X: float64(n.X), Y: float64(n.Y), Width: float64(n.Width), Height: float64(n.Height), Focused: n.Focused,
 			Focusable: n.Focusable, Disabled: n.Disabled, Checked: n.Checked, Selected: n.Selected, Password: n.Secure,
-			HasChecked: n.Role == app.BackendA11yRoleCheckbox || n.Role == app.BackendA11yRoleRadio || n.Role == app.BackendA11yRoleSwitch,
-			Editable:   (n.Role == app.BackendA11yRoleTextField || n.Role == app.BackendA11yRoleCombobox) && !n.ReadOnly}
+			HasChecked: n.Role == backend.A11yRoleCheckbox || n.Role == backend.A11yRoleRadio || n.Role == backend.A11yRoleSwitch,
+			Editable:   (n.Role == backend.A11yRoleTextField || n.Role == backend.A11yRoleCombobox) && !n.ReadOnly}
 		patterns := n.Patterns()
 		if n.Operable() {
-			if patterns&(app.BackendPatternInvoke|app.BackendPatternToggle|app.BackendPatternSelectionItem|app.BackendPatternExpandCollapse) != 0 {
+			if patterns&(backend.PatternInvoke|backend.PatternToggle|backend.PatternSelectionItem|backend.PatternExpandCollapse) != 0 {
 				v.Actions |= services.AccessClick
 			}
 			if n.Focusable {
 				v.Actions |= services.AccessFocus
 			}
-			if patterns&app.BackendPatternRangeValue != 0 {
+			if patterns&backend.PatternRangeValue != 0 {
 				v.Actions |= services.AccessScrollForward | services.AccessScrollBackward
 			}
 			if v.Editable {
@@ -96,12 +96,12 @@ func (a *Adapter) updateAccessibility(nodes []app.BackendAccessibilityNode) erro
 	if err := native.UpdateAccessibilityTree(rooted); err != nil {
 		return err
 	}
-	old := make(map[gfx.ID]app.BackendAccessibilityNode, len(a.accessNodes))
+	old := make(map[gfx.ID]backend.AccessibilityNode, len(a.accessNodes))
 	for _, n := range a.accessNodes {
 		old[n.ID] = n
 	}
 	a.accessIDs = mapping
-	a.accessNodes = append([]app.BackendAccessibilityNode{}, nodes...)
+	a.accessNodes = append([]backend.AccessibilityNode{}, nodes...)
 	for _, n := range nodes {
 		before, existed := old[n.ID]
 		if n.Live == gfx.LiveOff || !existed || (n.Label == before.Label && n.Value == before.Value) {
@@ -125,20 +125,20 @@ func (a *Adapter) accessibilityAction(action host.AccessAction) error {
 	if !ok {
 		return nil
 	}
-	req := app.BackendAccessibilityRequest{Node: gfx.IDFromBits(id), Text: action.Argument}
+	req := backend.AccessibilityRequest{Node: gfx.IDFromBits(id), Text: action.Argument}
 	switch uint32(action.Action) {
 	case services.AccessClick:
-		req.Action = app.BackendAccessibilityPress
+		req.Action = backend.AccessibilityPress
 	case services.AccessFocus:
-		req.Action = app.BackendAccessibilityFocus
+		req.Action = backend.AccessibilityFocus
 	case services.AccessScrollForward:
-		req.Action = app.BackendAccessibilityIncrement
+		req.Action = backend.AccessibilityIncrement
 	case services.AccessScrollBackward:
-		req.Action = app.BackendAccessibilityDecrement
+		req.Action = backend.AccessibilityDecrement
 	case services.AccessSetText:
-		req.Action = app.BackendAccessibilitySetText
+		req.Action = backend.AccessibilitySetText
 	case services.AccessSelectText, services.AccessSetCursor:
-		req.Action = app.BackendAccessibilitySetSelection
+		req.Action = backend.AccessibilitySetSelection
 		parts := strings.Split(action.Argument, ",")
 		if len(parts) < 1 || len(parts) > 2 {
 			return fmt.Errorf("viva: invalid accessibility selection")
@@ -158,7 +158,7 @@ func (a *Adapter) accessibilityAction(action host.AccessAction) error {
 	default:
 		return nil
 	}
-	_, err := a.config.OnAccessibility(req, func(frame app.BackendFrame) error {
+	_, err := a.config.OnAccessibility(req, func(frame backend.Frame) error {
 		if a.closed || a.config == nil {
 			return host.ErrClosed
 		}

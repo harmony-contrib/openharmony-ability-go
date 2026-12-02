@@ -13,7 +13,7 @@ Dispatch framework events serially. Empty sessions arm no polling timer. Frame
 requests coalesce. Surface generations reject stale buffers after resize/detach.
 Optional services stay opt-in and report unsupported capabilities explicitly.
 Reuse matching Ability C plugins instead of duplicating service implementations.
-Framework cores must use generic host/backend contracts (`mygo_host` / `viva_custom_backend`)
+Framework cores must use generic host/backend contracts (`mygo_host` / `viva_host`)
 and contain no OHOS code.
 
 Always pass an explicit `--target` to `hdc` commands. Signing configurations and

@@ -3,6 +3,7 @@ package viva
 import (
 	"errors"
 	"fmt"
+	backend "github.com/vivaui/viva/host"
 	"net/url"
 	"strconv"
 	"strings"
@@ -145,7 +146,7 @@ func vivaMenuShortcut(key string, modifiers uint32) string {
 	return strings.Join(parts, "+")
 }
 
-func (a *Adapter) SetMenuBar(menus []app.BackendMenuBarMenu) error {
+func (a *Adapter) SetMenuBar(menus []backend.MenuBarMenu) error {
 	native, ok := a.session.Platform().(services.Menu)
 	if !ok {
 		return fmt.Errorf("%w: the application menu bar", app.ErrUnsupported)
@@ -155,8 +156,8 @@ func (a *Adapter) SetMenuBar(menus []app.BackendMenuBarMenu) error {
 	}
 	actions := map[string]func(){}
 	next := 0
-	var convert func([]app.BackendMenuBarItem, bool) []services.MenuItem
-	convert = func(items []app.BackendMenuBarItem, enabled bool) []services.MenuItem {
+	var convert func([]backend.MenuBarItem, bool) []services.MenuItem
+	convert = func(items []backend.MenuBarItem, enabled bool) []services.MenuItem {
 		out := make([]services.MenuItem, 0, len(items))
 		for _, item := range items {
 			next++
@@ -205,7 +206,7 @@ func (a *Adapter) SetMenuBar(menus []app.BackendMenuBarMenu) error {
 	return vivaError(native.SetMenubarVisible(max(0, a.id), len(top) > 0))
 }
 
-func (a *Adapter) initialWindow(c app.BackendConfig) {
+func (a *Adapter) initialWindow(c backend.Config) {
 	apply := func(r services.WindowRequest) {
 		if err := a.queueWindow(r); err != nil {
 			a.serviceError = err
@@ -230,16 +231,16 @@ func (a *Adapter) initialWindow(c app.BackendConfig) {
 		}
 	}
 	switch c.WindowMode {
-	case app.BackendWindowFrameless:
+	case backend.WindowFrameless:
 		apply(services.WindowRequest{Action: services.WindowDecorations, On: false})
-	case app.BackendWindowCustomTitlebar:
+	case backend.WindowCustomTitlebar:
 		apply(services.WindowRequest{Action: services.WindowHeaderVisible, On: false})
 		apply(services.WindowRequest{Action: services.WindowTitlebarButtonsVisible, On: true})
-	case app.BackendWindowPanel:
+	case backend.WindowPanel:
 		apply(services.WindowRequest{Action: services.WindowDecorations, On: false})
 		apply(services.WindowRequest{Action: services.WindowTopmost, On: true})
 		apply(services.WindowRequest{Action: services.WindowFocusable, On: true})
-	case app.BackendWindowPreview:
+	case backend.WindowPreview:
 		apply(services.WindowRequest{Action: services.WindowDecorations, On: false})
 		apply(services.WindowRequest{Action: services.WindowTopmost, On: true})
 		apply(services.WindowRequest{Action: services.WindowFocusable, On: false})
@@ -262,7 +263,7 @@ type statusItem struct {
 	a       *Adapter
 	native  services.Statusbar
 	id      string
-	config  app.BackendStatusItemConfig
+	config  backend.StatusItemConfig
 	actions map[string]func()
 	removed atomic.Bool
 }
@@ -273,8 +274,8 @@ func (s *statusItem) menu() []services.MenuItem {
 		return nil
 	}
 	next := 0
-	var convert func([]app.BackendMenuItem, bool) []services.MenuItem
-	convert = func(items []app.BackendMenuItem, enabled bool) []services.MenuItem {
+	var convert func([]backend.MenuItem, bool) []services.MenuItem
+	convert = func(items []backend.MenuItem, enabled bool) []services.MenuItem {
 		out := make([]services.MenuItem, 0, len(items))
 		for _, item := range items {
 			next++
@@ -289,7 +290,7 @@ func (s *statusItem) menu() []services.MenuItem {
 	}
 	return convert(s.config.Menu(), true)
 }
-func (a *Adapter) AddStatusItem(c app.BackendStatusItemConfig) (app.BackendStatusItem, error) {
+func (a *Adapter) AddStatusItem(c backend.StatusItemConfig) (backend.StatusItem, error) {
 	native, ok := a.session.Platform().(services.Statusbar)
 	if !ok {
 		return nil, app.ErrUnsupported
@@ -323,7 +324,7 @@ func (a *Adapter) AddStatusItem(c app.BackendStatusItemConfig) (app.BackendStatu
 				if dismissed {
 					a.panelDismissedAt = time.Time{}
 				}
-				s.config.OnClick(app.BackendStatusClick{Button: 1, PanelDismissed: dismissed})
+				s.config.OnClick(backend.StatusClick{Button: 1, PanelDismissed: dismissed})
 			}
 		})
 	}, func(id, menuID string) {
@@ -338,7 +339,7 @@ func (a *Adapter) AddStatusItem(c app.BackendStatusItemConfig) (app.BackendStatu
 	})
 	return s, nil
 }
-func (s *statusItem) SetIcon(icon app.BackendStatusIcon) error {
+func (s *statusItem) SetIcon(icon backend.StatusIcon) error {
 	if s.removed.Load() {
 		return host.ErrClosed
 	}
@@ -350,6 +351,12 @@ func (s *statusItem) SetIcon(icon app.BackendStatusIcon) error {
 func (s *statusItem) SetTooltip(text string) {
 	if !s.removed.Load() {
 		s.a.serviceError = s.native.UpdateStatusItemTooltip(s.id, text)
+	}
+}
+func (s *statusItem) SetHover(func(backend.StatusHover)) bool { return false }
+func (s *statusItem) RefreshMenu() {
+	if !s.removed.Load() && s.config.Menu != nil {
+		s.a.serviceError = s.native.UpdateStatusItemMenu(s.id, s.menu())
 	}
 }
 func (s *statusItem) Remove() {

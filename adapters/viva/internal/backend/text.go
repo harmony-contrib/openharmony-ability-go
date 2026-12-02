@@ -5,8 +5,9 @@ import (
 	gpu "github.com/harmony-contrib/openharmony-ability-go/adapters/viva/internal/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	backend "github.com/vivaui/viva/host"
+	"github.com/vivaui/viva/host/render"
 	"github.com/vivaui/viva/text"
 	"math"
 	"slices"
@@ -212,7 +213,7 @@ func (a *Adapter) renderEditor(f host.Frame) error {
 	a.inputCaret = host.Rect{X: float64(min(max(x+caret, input.X), input.X+input.Width)), Y: float64(y + 2), Width: 1 / f.Surface.Scale, Height: float64(max(1, input.Height-4))}
 	clip := gpu.Rect{X: input.X, Y: input.Y, Width: input.Width, Height: input.Height}
 	appendRect := func(x0, y0, w, h float32, c gpu.Color) {
-		r := app.BackendRectangle{Layer: input.Layer, Clipped: true}
+		r := render.Rectangle{Layer: input.Layer, Clipped: true}
 		r.Bounds.X, r.Bounds.Y, r.Bounds.Width, r.Bounds.Height = x0, y0, w, h
 		r.Clip.X, r.Clip.Y, r.Clip.Width, r.Clip.Height = clip.X, clip.Y, clip.Width, clip.Height
 		r.Color.Red, r.Color.Green, r.Color.Blue, r.Color.Alpha = c.R, c.G, c.B, c.A
@@ -233,7 +234,7 @@ func (a *Adapter) renderEditor(f host.Frame) error {
 	if shown != "" {
 		base := a.labels
 		a.labels = nil
-		err := a.setLabels([]app.BackendTextLabel{{Value: shown, X: x, Y: y, Width: max(width, input.Width), Height: input.Height, FontSize: input.FontSize, Weight: gfx.WeightRegular, Color: input.Color, Layer: input.Layer, Mono: input.Terminal, MonoFace: input.MonoFace, Clipped: true, Clip: gfx.Rect{X: clip.X, Y: clip.Y, Width: clip.Width, Height: clip.Height}}}, f.Surface.Scale)
+		err := a.setLabels([]backend.TextLabel{{Value: shown, X: x, Y: y, Width: max(width, input.Width), Height: input.Height, FontSize: input.FontSize, Weight: gfx.WeightRegular, Color: input.Color, Layer: input.Layer, Mono: input.Terminal, MonoFace: input.MonoFace, Clipped: true, Clip: gfx.Rect{X: clip.X, Y: clip.Y, Width: clip.Width, Height: clip.Height}}}, f.Surface.Scale)
 		extra := a.labels
 		a.labels = append(base, extra...)
 		if err != nil {
@@ -291,7 +292,7 @@ func (a *Adapter) pointerEditor(p host.Pointer) (bool, error) {
 	if p.Action == host.PointerDown {
 		a.dragAnchor = index
 	}
-	return true, a.edit(app.BackendTextEvent{Kind: app.BackendTextSetSelection, Selection: text.Range{Start: min(a.dragAnchor, index), End: max(a.dragAnchor, index)}})
+	return true, a.edit(backend.TextEvent{Kind: backend.TextSetSelection, Selection: text.Range{Start: min(a.dragAnchor, index), End: max(a.dragAnchor, index)}})
 }
 
 // The native IME counts UTF-16 units. Deleting a supplementary character
@@ -320,7 +321,7 @@ func (a *Adapter) deleteNativeText(forward bool, count int) error {
 			start = runeAtUnits(value, max(0, caret-count))
 		}
 	}
-	return a.edit(app.BackendTextEvent{Kind: app.BackendTextInsert, Text: "", HasReplacement: true, Replacement: text.Range{Start: start, End: end}})
+	return a.edit(backend.TextEvent{Kind: backend.TextInsert, Text: "", HasReplacement: true, Replacement: text.Range{Start: start, End: end}})
 }
 
 func (e *textEngine) WidthStyle(v string, size, weight float32, italic bool) float32 {
@@ -356,7 +357,7 @@ func (e *textEngine) RasterizeText(value string, style gfx.TextStyle, scale floa
 		return gfx.Bitmap{Pix: make([]byte, width*height*4), Width: width, Height: height, Stride: width * 4}, nil
 	}
 	a := Adapter{text: e}
-	label := app.BackendTextLabel{Value: value, Width: float32(width) / scale, Height: float32(height) / scale, FontSize: style.Size, Weight: style.Weight, Italic: style.Italic, Color: app.BackendColor{Red: float64(style.Color.Red), Green: float64(style.Color.Green), Blue: float64(style.Color.Blue), Alpha: float64(style.Color.Alpha)}}
+	label := backend.TextLabel{Value: value, Width: float32(width) / scale, Height: float32(height) / scale, FontSize: style.Size, Weight: style.Weight, Italic: style.Italic, Color: backend.Color{Red: float64(style.Color.Red), Green: float64(style.Color.Green), Blue: float64(style.Color.Blue), Alpha: float64(style.Color.Alpha)}}
 	pixels, err := a.rasterizeOffscreenLabel(label, scale, width, height)
 	if err != nil {
 		return gfx.Bitmap{}, err

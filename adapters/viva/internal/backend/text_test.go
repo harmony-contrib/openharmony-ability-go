@@ -1,7 +1,7 @@
 package viva
 
 import (
-	"github.com/vivaui/viva/app"
+	backend "github.com/vivaui/viva/host"
 	"github.com/vivaui/viva/text"
 	"testing"
 )
@@ -14,9 +14,9 @@ func TestNativeDeletionDoesNotSplitSurrogateOrDeleteNeighbour(t *testing.T) {
 		{false, 3, 1, 2, 3}, {false, 3, 2, 2, 3}, {false, 3, 3, 1, 3},
 		{true, 2, 1, 2, 3}, {true, 2, 2, 2, 3},
 	} {
-		var event app.BackendTextEvent
-		state := app.BackendTextState{Value: "你好😊", Selection: text.Range{Start: test.caret, End: test.caret}}
-		a := &Adapter{input: &app.BackendTextInput{State: state, OnEvent: func(e app.BackendTextEvent) (app.BackendTextState, error) { event = e; return state, nil }}}
+		var event backend.TextEvent
+		state := backend.TextState{Value: "你好😊", Selection: text.Range{Start: test.caret, End: test.caret}}
+		a := &Adapter{input: &backend.TextInput{State: state, OnEvent: func(e backend.TextEvent) (backend.TextState, error) { event = e; return state, nil }}}
 		if err := a.deleteNativeText(test.forward, test.units); err != nil {
 			t.Fatal(err)
 		}

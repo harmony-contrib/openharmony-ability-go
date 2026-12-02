@@ -3,6 +3,7 @@ package viva
 import (
 	"bytes"
 	"errors"
+	backend "github.com/vivaui/viva/host"
 	"reflect"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func (p *extraVivaPlatform) RefreshRate() float64 { return 60 }
 
 func TestVivaCapabilitiesFileIconLanguagesInsetsAndWindowOps(t *testing.T) {
 	p := newExtraVivaPlatform()
-	a := &Adapter{session: host.New(p), visible: true, config: &app.BackendConfig{WindowMode: app.BackendWindowCustomTitlebar}}
+	a := &Adapter{session: host.New(p), visible: true, config: &backend.Config{WindowMode: backend.WindowCustomTitlebar}}
 	caps := a.Services().Capabilities()
 	for _, c := range []app.Capability{app.CapabilityPageVisibility, app.CapabilityFileDrop} {
 		if !caps.Has(c) {
@@ -146,7 +147,7 @@ func TestVivaCapabilitiesFileIconLanguagesInsetsAndWindowOps(t *testing.T) {
 
 	// Non-desktop fallback
 	simple := testsupport.New()
-	sa := &Adapter{session: host.New(simple), visible: true, config: &app.BackendConfig{}}
+	sa := &Adapter{session: host.New(simple), visible: true, config: &backend.Config{}}
 	sw := window{sa}
 	sw.MoveTo(gfx.Point{X: 50, Y: 60})
 	if err := sw.SetSize(300, 200); err != nil {
@@ -181,7 +182,7 @@ func TestVivaHandlersMenuBarPanelPreviewAndBackdrop(t *testing.T) {
 	quitCalled, reopenCalled, selected := 0, 0, 0
 	a.SetQuitRequestHandler(func() { quitCalled++ })
 	a.SetReopenHandler(func() { reopenCalled++ })
-	a.config = &app.BackendConfig{}
+	a.config = &backend.Config{}
 	// First Foreground is startup; reopen only fires on subsequent Background -> Foreground.
 	_ = a.Event(a.session, host.Event{Kind: host.Foreground})
 	_ = a.Event(a.session, host.Event{Kind: host.Background})
@@ -191,9 +192,9 @@ func TestVivaHandlersMenuBarPanelPreviewAndBackdrop(t *testing.T) {
 		t.Fatalf("reopen=%d quit=%d", reopenCalled, quitCalled)
 	}
 
-	err := a.SetMenuBar([]app.BackendMenuBarMenu{{
+	err := a.SetMenuBar([]backend.MenuBarMenu{{
 		Title: "File",
-		Items: []app.BackendMenuBarItem{{
+		Items: []backend.MenuBarItem{{
 			Title: "Save", Key: "s", Modifiers: (1 << 20) | (1 << 17), OnSelect: func() { selected++ },
 		}},
 	}})
@@ -211,10 +212,10 @@ func TestVivaHandlersMenuBarPanelPreviewAndBackdrop(t *testing.T) {
 	}
 
 	// Panel positioning, status click PanelDismissed, Preview mode.
-	var clicks []app.BackendStatusClick
-	si, err := a.AddStatusItem(app.BackendStatusItemConfig{
-		Icon:    app.BackendStatusIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}},
-		OnClick: func(c app.BackendStatusClick) { clicks = append(clicks, c) },
+	var clicks []backend.StatusClick
+	si, err := a.AddStatusItem(backend.StatusItemConfig{
+		Icon:    backend.StatusIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}},
+		OnClick: func(c backend.StatusClick) { clicks = append(clicks, c) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -227,8 +228,8 @@ func TestVivaHandlersMenuBarPanelPreviewAndBackdrop(t *testing.T) {
 		t.Fatal(err)
 	}
 	panelClosed := 0
-	panelCfg := app.BackendConfig{
-		WindowMode: app.BackendWindowPanel, Width: 200, Height: 120,
+	panelCfg := backend.Config{
+		WindowMode: backend.WindowPanel, Width: 200, Height: 120,
 		HasAnchor: true,
 		OnClosed:  func() { panelClosed++ },
 	}
@@ -244,7 +245,7 @@ func TestVivaHandlersMenuBarPanelPreviewAndBackdrop(t *testing.T) {
 		t.Fatalf("panelClosed=%d clicks=%+v", panelClosed, clicks)
 	}
 
-	_, err = a.OpenWindow(app.BackendConfig{WindowMode: app.BackendWindowPreview, Width: 120, Height: 60})
+	_, err = a.OpenWindow(backend.Config{WindowMode: backend.WindowPreview, Width: 120, Height: 60})
 	if err != nil || len(p.subConfigs) != 2 || p.subConfigs[1].Focus {
 		t.Fatalf("preview err=%v cfg=%+v", err, p.subConfigs)
 	}
@@ -252,10 +253,10 @@ func TestVivaHandlersMenuBarPanelPreviewAndBackdrop(t *testing.T) {
 	// Backdrop & OnVisibility & OnActivate
 	var vis, bd []bool
 	activated := 0
-	a.config = &app.BackendConfig{
+	a.config = &backend.Config{
 		OnVisibility:     func(v bool) { vis = append(vis, v) },
 		OnActivate:       func() { activated++ },
-		WindowBackdrop:   func() app.BackendBackdropStyle { return app.BackendBackdropStyle{Kind: app.BackendBackdropAcrylic} },
+		WindowBackdrop:   func() backend.BackdropStyle { return backend.BackdropStyle{Kind: backend.BackdropAcrylic} },
 		OnBackdropChange: func(on bool) { bd = append(bd, on) },
 	}
 	a.syncBackdrop()
@@ -269,20 +270,20 @@ func TestVivaHandlersMenuBarPanelPreviewAndBackdrop(t *testing.T) {
 
 func TestVivaPointerPressMoveOnDragCancelAndInputModes(t *testing.T) {
 	a, p := serviceAdapter()
-	var ptrs []app.BackendPointerEvent
-	var keys []app.BackendKeyEvent
-	ti := &app.BackendTextInput{NavigationKeys: true}
-	a.config = &app.BackendConfig{
-		PressAt: func(x, y float32) app.BackendPressKind {
-			return app.BackendPressMoveOnDrag
+	var ptrs []backend.PointerEvent
+	var keys []backend.KeyEvent
+	ti := &backend.TextInput{NavigationKeys: true}
+	a.config = &backend.Config{
+		PressAt: func(x, y float32) backend.PressKind {
+			return backend.PressMoveOnDrag
 		},
-		OnPointer: func(e app.BackendPointerEvent) (app.BackendFrame, error) {
+		OnPointer: func(e backend.PointerEvent) (backend.Frame, error) {
 			ptrs = append(ptrs, e)
-			return app.BackendFrame{}, nil
+			return backend.Frame{}, nil
 		},
-		OnKey: func(e app.BackendKeyEvent) (app.BackendFrame, error) {
+		OnKey: func(e backend.KeyEvent) (backend.Frame, error) {
 			keys = append(keys, e)
-			return app.BackendFrame{}, nil
+			return backend.Frame{}, nil
 		},
 		ModifierTaps: true,
 		TextInput:    ti,
@@ -294,7 +295,7 @@ func TestVivaPointerPressMoveOnDragCancelAndInputModes(t *testing.T) {
 	_ = a.Event(a.session, host.Event{Kind: host.PointerInput, Time: t0.Add(100 * time.Millisecond), Pointer: host.Pointer{Action: host.PointerDown, X: 11, Y: 10, ScreenX: 111, ScreenY: 210, Button: 1}})
 	_ = a.Event(a.session, host.Event{Kind: host.PointerInput, Pointer: host.Pointer{Action: host.PointerMove, X: 30, Y: 10, ScreenX: 130, ScreenY: 210, Button: 1}})
 	pump(t, a)
-	if len(ptrs) != 3 || ptrs[1].ClickCount != 2 || ptrs[1].ScreenX != 111 || ptrs[2].Kind != app.BackendPointerCancel {
+	if len(ptrs) != 3 || ptrs[1].ClickCount != 2 || ptrs[1].ScreenX != 111 || ptrs[2].Kind != backend.PointerCancel {
 		t.Fatalf("ptrs=%+v", ptrs)
 	}
 	if len(p.Requests) == 0 || p.Requests[len(p.Requests)-1].Action != services.WindowStartDrag {

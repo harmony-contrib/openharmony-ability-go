@@ -5,8 +5,8 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/testsupport"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	backend "github.com/vivaui/viva/host"
 	"testing"
 )
 
@@ -34,7 +34,7 @@ func TestDisplaysChangedRefreshesAllWindowSnapshots(t *testing.T) {
 	a.subWindows = []*Adapter{sub}
 	var reported []gfx.Rect
 	for _, w := range []*Adapter{a, sub} {
-		w.config = &app.BackendConfig{OnFrameChange: func(b gfx.Rect) { reported = append(reported, b) }}
+		w.config = &backend.Config{OnFrameChange: func(b gfx.Rect) { reported = append(reported, b) }}
 	}
 	if err := a.Event(a.session, host.Event{Kind: host.DisplaysChanged}); err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestDesktopContentPlacementAndFrameSnapshot(t *testing.T) {
 	if r, ok := a.FrameBounds(); !ok || r != want {
 		t.Fatal(r, ok)
 	}
-	c := app.BackendConfig{HasOrigin: true, Origin: gfx.Point{X: want.X, Y: want.Y}, Width: 590, Height: 315}
+	c := backend.Config{HasOrigin: true, Origin: gfx.Point{X: want.X, Y: want.Y}, Width: 590, Height: 315}
 	if err := a.placeDesktopContent(c); err != nil {
 		t.Fatal(err)
 	}

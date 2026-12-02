@@ -7,6 +7,9 @@ import (
 	"fmt"
 	nativegpu "github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
+	backend "github.com/vivaui/viva/host"
+	"github.com/vivaui/viva/host/render"
+	"github.com/vivaui/viva/host/scene"
 	"math"
 	"slices"
 	"sync"
@@ -37,10 +40,10 @@ type Adapter struct {
 
 	settingsMu        sync.Mutex
 	settingsNext      uint64
-	settingsObservers map[uint64]func(app.BackendSetting)
+	settingsObservers map[uint64]func(backend.DesktopSetting)
 	settingsConfig    host.Configuration
 	accessIDs         services.AccessibilityIDs
-	accessNodes       []app.BackendAccessibilityNode
+	accessNodes       []backend.AccessibilityNode
 
 	openURL          func(string)
 	openFile         func(string)
@@ -56,7 +59,7 @@ type Adapter struct {
 	webID            uint64
 	statusItems      map[string]*statusItem
 	webViews         map[uint32]*webView
-	nativeViews      []app.BackendNativeView
+	nativeViews      []backend.NativeView
 
 	clicks             clickCounter
 	lastClickCount     int
@@ -81,13 +84,13 @@ type Adapter struct {
 	session             *host.Session
 	device              gpu.GLES
 	text                *textEngine
-	config              *app.BackendConfig
-	rectangles          []app.BackendRectangle
+	config              *backend.Config
+	rectangles          []render.Rectangle
 	labels              []label
 	pictures            map[pictureKey]*picture
 	discarded           []gpu.Texture
 	pictureClock        uint64
-	input               *app.BackendTextInput
+	input               *backend.TextInput
 	inputCaret          host.Rect
 	dragging            bool
 	dragAnchor          int
@@ -126,7 +129,7 @@ func New(s *host.Session) (*Adapter, error) {
 }
 func (a *Adapter) ExternallyDriven() bool     { return true }
 func (a *Adapter) TextEngine() gfx.TextEngine { return a.text }
-func (a *Adapter) Services() app.BackendServices {
+func (a *Adapter) Services() backend.Services {
 	families := func(mono bool) []string {
 		registry, ok := a.session.Platform().(typography.Registry)
 		if !ok {
@@ -144,7 +147,7 @@ func (a *Adapter) Services() app.BackendServices {
 		}
 		return out
 	}
-	result := app.BackendServices{FontFamilies: func() []string { return families(false) }, MonospaceFamilies: func() []string { return families(true) }}
+	result := backend.Services{FontFamilies: func() []string { return families(false) }, MonospaceFamilies: func() []string { return families(true) }}
 	if native, ok := a.session.Platform().(services.Clipboard); ok {
 		mapError := func(err error) error {
 			if errors.Is(err, services.ErrDenied) {
@@ -165,9 +168,9 @@ func (a *Adapter) Services() app.BackendServices {
 	}
 	return a.extendedServices(a.systemServices(result))
 }
-func (a *Adapter) Run(config app.BackendConfig) error                     { _, err := a.OpenWindow(config); return err }
-func (a *Adapter) RunApplication(start app.BackendApplicationStart) error { return start(a) }
-func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error) {
+func (a *Adapter) Run(config backend.Config) error                     { _, err := a.OpenWindow(config); return err }
+func (a *Adapter) RunApplication(start backend.ApplicationStart) error { return start(a) }
+func (a *Adapter) OpenWindow(config backend.Config) (backend.Window, error) {
 	if a.closed {
 		return nil, host.ErrClosed
 	}
@@ -176,7 +179,7 @@ func (a *Adapter) OpenWindow(config app.BackendConfig) (app.BackendWindow, error
 	}
 	return a.openWindow(config)
 }
-func (a *Adapter) openWindow(config app.BackendConfig) (app.BackendWindow, error) {
+func (a *Adapter) openWindow(config backend.Config) (backend.Window, error) {
 	a.config = &config
 	a.visible = true
 	if a.parent == nil && a.focusedWindow == nil {
@@ -298,7 +301,7 @@ func (a *Adapter) FrameBounds() (gfx.Rect, bool) {
 }
 func (w window) Frame() (gfx.Rect, bool) { return w.FrameBounds() }
 
-func (a *Adapter) apply(f app.BackendFrame, err error) (bool, error) {
+func (a *Adapter) apply(f backend.Frame, err error) (bool, error) {
 	if err != nil {
 		return false, err
 	}
@@ -365,7 +368,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		return nil
 	}
 	c := a.config
-	var f app.BackendFrame
+	var f backend.Frame
 	var err error
 	force := false
 	switch e.Kind {
@@ -404,7 +407,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		}
 		force = true
 	case host.ConfigurationChanged:
-		app.BackendAppearanceChanged()
+		backend.AppearanceChanged()
 		a.refreshDesktopFrame()
 		force = true
 	case host.CloseRequested:
@@ -440,7 +443,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		a.frameMu.Unlock()
 		a.refreshDesktopFrame()
 		if c.OnResize != nil {
-			f, err = c.OnResize(app.BackendSize{Width: float32(w), Height: float32(h), Scale: float32(e.Surface.Scale)})
+			f, err = c.OnResize(backend.Size{Width: float32(w), Height: float32(h), Scale: float32(e.Surface.Scale)})
 		}
 		if a.accessNodes != nil {
 			if err := a.updateAccessibility(a.accessNodes); err != nil {
@@ -499,7 +502,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			}
 			a.modifiers = 0
 			a.dragging = false
-			if c.WindowMode == app.BackendWindowPanel {
+			if c.WindowMode == backend.WindowPanel {
 				a.root().panelDismissedAt = time.Now()
 				if a.parent != nil {
 					a.closeSubWindow(true)
@@ -515,16 +518,16 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		force = true
 	case host.PointerInput:
 		p := e.Pointer
-		k := app.BackendPointerMove
+		k := backend.PointerMove
 		clickCount := 0
 		switch p.Action {
 		case host.PointerDown:
 			if p.Button == 1 && c.PressAt != nil {
 				switch c.PressAt(float32(p.X), float32(p.Y)) {
-				case app.BackendPressMove:
+				case backend.PressMove:
 					a.pressDragCandidate = false
 					return a.queueWindow(services.WindowRequest{Action: services.WindowStartDrag})
-				case app.BackendPressMoveOnDrag:
+				case backend.PressMoveOnDrag:
 					a.pressDragCandidate = true
 					a.pressDragX, a.pressDragY = p.X, p.Y
 				default:
@@ -538,13 +541,13 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 				clickCount = a.clicks.press(e.Time, p.Button, p.X, p.Y)
 			}
 			a.lastClickCount = clickCount
-			k = app.BackendPointerDown
+			k = backend.PointerDown
 		case host.PointerMove:
 			if a.pressDragCandidate && math.Hypot(p.X-a.pressDragX, p.Y-a.pressDragY) > 4 {
 				a.pressDragCandidate = false
 				if c.OnPointer != nil {
-					f, err = c.OnPointer(app.BackendPointerEvent{
-						Kind:      app.BackendPointerCancel,
+					f, err = c.OnPointer(backend.PointerEvent{
+						Kind:      backend.PointerCancel,
 						X:         float32(p.X),
 						Y:         float32(p.Y),
 						ScreenX:   float32(p.ScreenX),
@@ -562,15 +565,15 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			if clickCount <= 0 {
 				clickCount = max(1, a.lastClickCount)
 			}
-			k = app.BackendPointerUp
+			k = backend.PointerUp
 		case host.PointerLeave:
 			a.pressDragCandidate = false
-			k = app.BackendPointerExit
+			k = backend.PointerExit
 		case host.PointerCancel:
 			a.pressDragCandidate = false
 			if c.OnPointer != nil {
-				f, err = c.OnPointer(app.BackendPointerEvent{
-					Kind:      app.BackendPointerCancel,
+				f, err = c.OnPointer(backend.PointerEvent{
+					Kind:      backend.PointerCancel,
 					X:         float32(p.X),
 					Y:         float32(p.Y),
 					ScreenX:   float32(p.ScreenX),
@@ -582,7 +585,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			goto applied
 		}
 		if c.OnPointer != nil {
-			f, err = c.OnPointer(app.BackendPointerEvent{
+			f, err = c.OnPointer(backend.PointerEvent{
 				Kind:       k,
 				X:          float32(p.X),
 				Y:          float32(p.Y),
@@ -595,7 +598,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		}
 	case host.ScrollInput:
 		if c.OnScroll != nil {
-			f, err = c.OnScroll(app.BackendScrollEvent{X: float32(e.Pointer.X), Y: float32(e.Pointer.Y), DeltaX: float32(e.X), DeltaY: float32(e.Y), Precise: e.Precise, Modifiers: a.modifiers})
+			f, err = c.OnScroll(backend.ScrollEvent{X: float32(e.Pointer.X), Y: float32(e.Pointer.Y), DeltaX: float32(e.X), DeltaY: float32(e.Y), Precise: e.Precise, Modifiers: a.modifiers})
 		}
 	case host.KeyInput:
 		modifier := vivaModifier(e.Key.Code)
@@ -615,31 +618,31 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 				character = base
 			}
 		}
-		event := app.BackendKeyEvent{Key: key, Text: character, Typed: typed, Code: uint32(e.Key.Code), Release: !e.Key.Down, Modifiers: mods}
+		event := backend.KeyEvent{Key: key, Text: character, Typed: typed, Code: uint32(e.Key.Code), Release: !e.Key.Down, Modifiers: mods}
 		if a.input != nil && e.Key.Down && !a.input.Terminal && !a.input.State.Composing && !rawRowOrNavigationKey(a.input, event) {
-			if action := app.BackendTextClipboardAction(event); action != 0 {
+			if action := backend.TextClipboardAction(event); action != 0 {
 				err = a.clipboardEdit(action)
 				force = true
 				break
 			}
-			command, handled := app.BackendTextEditingCommand(event)
+			command, handled := backend.TextEditingCommand(event)
 			if !handled {
-				command, handled = app.BackendTextHistoryCommand(event)
+				command, handled = backend.TextHistoryCommand(event)
 			}
 			if !handled {
 				switch key {
 				case gfx.KeyBackspace:
-					command, handled = app.BackendTextDeleteBackward, true
+					command, handled = backend.TextDeleteBackward, true
 				case gfx.KeyDelete:
-					command, handled = app.BackendTextDeleteForward, true
+					command, handled = backend.TextDeleteForward, true
 				case gfx.KeyEnter:
 					if a.input.Multiline {
-						command, handled = app.BackendTextInsertNewline, true
+						command, handled = backend.TextInsertNewline, true
 					}
 				}
 			}
 			if handled {
-				err = a.edit(app.BackendTextEvent{Kind: app.BackendTextCommandEvent, Command: command})
+				err = a.edit(backend.TextEvent{Kind: backend.TextCommandEvent, Command: command})
 				force = true
 				break
 			}
@@ -656,17 +659,17 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			f, err = c.OnKey(event)
 		}
 	case host.TextInput:
-		err = a.edit(app.BackendTextEvent{Kind: app.BackendTextInsert, Text: e.Text})
+		err = a.edit(backend.TextEvent{Kind: backend.TextInsert, Text: e.Text})
 		force = true
 	case host.DeleteBackward:
 		err = a.deleteNativeText(false, e.Count)
 		force = true
 	case host.Enter:
-		err = a.edit(app.BackendTextEvent{Kind: app.BackendTextCommandEvent, Command: app.BackendTextInsertNewline})
+		err = a.edit(backend.TextEvent{Kind: backend.TextCommandEvent, Command: backend.TextInsertNewline})
 		force = true
 	case host.TextPreedit:
 		value := []rune(e.Text)
-		event := app.BackendTextEvent{Kind: app.BackendTextSetMarked, Text: e.Text, MarkedSelection: text.Range{Start: len(value), End: len(value)}}
+		event := backend.TextEvent{Kind: backend.TextSetMarked, Text: e.Text, MarkedSelection: text.Range{Start: len(value), End: len(value)}}
 		if a.input != nil && e.Range.Start >= 0 && e.Range.End >= 0 {
 			event.HasReplacement = true
 			event.Replacement = text.Range{Start: runeAtUnits(a.input.State.Value, e.Range.Start), End: runeAtUnits(a.input.State.Value, e.Range.End)}
@@ -674,11 +677,11 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		err = a.edit(event)
 		force = true
 	case host.TextPreeditEnd:
-		err = a.edit(app.BackendTextEvent{Kind: app.BackendTextUnmark})
+		err = a.edit(backend.TextEvent{Kind: backend.TextUnmark})
 		force = true
 	case host.TextSelection:
 		if a.input != nil {
-			err = a.edit(app.BackendTextEvent{Kind: app.BackendTextSetSelection, Selection: text.Range{Start: runeAtUnits(a.input.State.Value, e.Range.Start), End: runeAtUnits(a.input.State.Value, e.Range.End)}})
+			err = a.edit(backend.TextEvent{Kind: backend.TextSetSelection, Selection: text.Range{Start: runeAtUnits(a.input.State.Value, e.Range.Start), End: runeAtUnits(a.input.State.Value, e.Range.End)}})
 		}
 		force = true
 	case host.DeleteForward:
@@ -692,14 +695,14 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 				key = gfx.KeyDown
 			}
 			if c.OnKey != nil {
-				f, err = c.OnKey(app.BackendKeyEvent{Key: key, Modifiers: a.modifiers})
+				f, err = c.OnKey(backend.KeyEvent{Key: key, Modifiers: a.modifiers})
 			}
 		case 3, 4:
-			command := app.BackendTextMoveLeft
+			command := backend.TextMoveLeft
 			if e.Command == 4 {
-				command = app.BackendTextMoveRight
+				command = backend.TextMoveRight
 			}
-			err = a.edit(app.BackendTextEvent{Kind: app.BackendTextCommandEvent, Command: command})
+			err = a.edit(backend.TextEvent{Kind: backend.TextCommandEvent, Command: command})
 		}
 		force = true
 	case host.TextCommand:
@@ -707,7 +710,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 			err = a.clipboardEdit(action)
 		}
 		if e.Command == 0 {
-			err = a.edit(app.BackendTextEvent{Kind: app.BackendTextCommandEvent, Command: app.BackendTextSelectAll})
+			err = a.edit(backend.TextEvent{Kind: backend.TextCommandEvent, Command: backend.TextSelectAll})
 		}
 		force = true
 
@@ -729,7 +732,7 @@ applied:
 	}
 	return nil
 }
-func (a *Adapter) edit(e app.BackendTextEvent) error {
+func (a *Adapter) edit(e backend.TextEvent) error {
 	if a.input == nil || a.input.OnEvent == nil {
 		return nil
 	}
@@ -960,7 +963,7 @@ func vivaEventModifiers(m host.Modifiers) gfx.Modifiers {
 	return out
 }
 
-func rawRowOrNavigationKey(in *app.BackendTextInput, ev app.BackendKeyEvent) bool {
+func rawRowOrNavigationKey(in *backend.TextInput, ev backend.KeyEvent) bool {
 	if in == nil || in.Terminal || in.State.Composing {
 		return false
 	}
@@ -1020,9 +1023,9 @@ func (a *Adapter) syncBackdrop() {
 	}
 	radius := 0.0
 	switch a.config.WindowBackdrop().Kind {
-	case app.BackendBackdropMica, app.BackendBackdropMicaAlt:
+	case backend.BackdropMica, backend.BackdropMicaAlt:
 		radius = 24
-	case app.BackendBackdropAcrylic:
+	case backend.BackdropAcrylic:
 		radius = 40
 	}
 	if env, ok := a.session.Platform().(services.Environment); ok && env.Configuration().HighContrast {
@@ -1063,15 +1066,15 @@ func (a *Adapter) syncBackdrop() {
 }
 
 func (a *Adapter) render(f host.Frame) error {
-	slices.SortStableFunc(a.rectangles, func(a, b app.BackendRectangle) int { return int(a.Layer) - int(b.Layer) })
+	slices.SortStableFunc(a.rectangles, func(a, b render.Rectangle) int { return int(a.Layer) - int(b.Layer) })
 	slices.SortStableFunc(a.labels, func(a, b label) int { return int(a.layer) - int(b.layer) })
-	var views []app.BackendNativeView
+	var views []backend.NativeView
 	for _, v := range a.nativeViews {
 		if a.webViews[v.ID] != nil && v.Bounds.Width > 0 && v.Bounds.Height > 0 {
 			views = append(views, v)
 		}
 	}
-	slices.SortStableFunc(views, func(a, b app.BackendNativeView) int { return int(a.Layer) - int(b.Layer) })
+	slices.SortStableFunc(views, func(a, b backend.NativeView) int { return int(a.Layer) - int(b.Layer) })
 	ri, li, vi := 0, 0, 0
 	d := a.device
 	for ri < len(a.rectangles) || li < len(a.labels) || vi < len(views) {
@@ -1091,7 +1094,7 @@ func (a *Adapter) render(f host.Frame) error {
 			ri++
 			v := gpu.Primitive{Bounds: gpu.Rect(r.Bounds), Color: gpu.Color{R: r.Color.Red, G: r.Color.Green, B: r.Color.Blue, A: r.Color.Alpha}, Radius: r.Radius, Layer: r.Layer, Clipped: r.Clipped, Clip: gpu.Rect(r.Clip), EdgeMask: r.EdgeMask, Shaded: r.Shade.On}
 			switch r.Kind {
-			case app.BackendTriangleKind:
+			case scene.KindTriangle:
 				v.Kind = gpu.Triangle
 				for i := range r.Points {
 					v.Points[i] = gpu.Point(r.Points[i])
@@ -1100,7 +1103,7 @@ func (a *Adapter) render(f host.Frame) error {
 					c := r.Shade.Colors[i]
 					v.Shades[i] = gpu.Color{R: c.Red, G: c.Green, B: c.Blue, A: c.Alpha}
 				}
-			case app.BackendShadowKind:
+			case scene.KindShadow:
 				v.Kind = gpu.Shadow
 				v.ShadowOffset = gpu.Point{X: r.Shadow.OffsetX, Y: r.Shadow.OffsetY}
 				v.ShadowSpread = r.Shadow.Spread
@@ -1163,7 +1166,7 @@ func (a *Adapter) clipboardEdit(action byte) error {
 	if io.ClipboardText == nil || io.SetClipboardText == nil {
 		return host.ErrUnsupported
 	}
-	event, changed, err := app.BackendTextClipboardEvent(a.input.State, a.input.Secure, action, io.ClipboardText, io.SetClipboardText)
+	event, changed, err := backend.TextClipboardEvent(a.input.State, a.input.Secure, action, io.ClipboardText, io.SetClipboardText)
 	if err != nil {
 		return err
 	}
