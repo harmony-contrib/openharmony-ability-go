@@ -3,7 +3,7 @@ module github.com/harmony-contrib/openharmony-ability-go/adapters/viva
 go 1.27.3
 
 require (
-	github.com/harmony-contrib/openharmony-ability-go v0.0.0-20261202114158-6e2ff14b24a2
+	github.com/harmony-contrib/openharmony-ability-go v0.0.0-20261202124345-1457a9bdb4ee
 	github.com/vivaui/viva v0.0.0-00010101000000-000000000000
 	golang.org/x/image v0.46.0
 )

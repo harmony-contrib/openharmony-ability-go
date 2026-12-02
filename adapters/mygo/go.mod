@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/egoist/mygo v0.0.0-00010101000000-000000000000
-	github.com/harmony-contrib/openharmony-ability-go v0.0.0-20261202114158-6e2ff14b24a2
+	github.com/harmony-contrib/openharmony-ability-go v0.0.0-20261202124345-1457a9bdb4ee
 )
 
 require (
