@@ -31,6 +31,9 @@ func (p *Platform) Configuration() services.Configuration {
 	// HighContrast remains false: the native plugin has no query.
 	return out
 }
+func (p *Platform) DeviceType() string { return C.GoString(C.OHAbility_GetDeviceType()) }
+func (p *Platform) IsDesktop() bool    { return bool(C.OHAbility_IsDesktopDevice()) }
+
 func (p *Platform) WindowBounds() (host.Bounds, error) {
 	var rect C.OHAbility_Rect
 	if code := C.OHAbility_GetWindowRect(&rect); code != 0 {

@@ -145,12 +145,15 @@ func (*Platform) StartDrag(data services.DragData) error {
 	})
 }
 
-func (*Platform) UpdateAccessibilityTree(nodes []services.AccessibilityNode) error {
+func (*Platform) UpdateAccessibilityTree(windowID int, nodes []services.AccessibilityNode) error {
+	if windowID < 0 {
+		return nil
+	}
 	if len(nodes) > 4096 {
 		return fmt.Errorf("ability: accessibility tree too large")
 	}
 	if len(nodes) == 0 {
-		return pluginError(int(C.OHAbility_UpdateAccessibilityTree(nil, 0)), "clear accessibility tree")
+		return pluginError(int(C.OHAbility_UpdateAccessibilityTree(C.uint32_t(windowID), nil, 0)), "clear accessibility tree")
 	}
 	a := new(cArena)
 	defer a.free()
@@ -161,11 +164,17 @@ func (*Platform) UpdateAccessibilityTree(nodes []services.AccessibilityNode) err
 	out := unsafe.Slice((*C.OHAbility_AccessibilityNode)(mem), len(nodes))
 	var width, height C.int
 	var scale, ox, oy C.double
-	C.og_metrics(&width, &height, &scale)
+	if windowID > 0 {
+		var x, y C.int
+		C.og_metrics_for(C.uint32_t(windowID), &width, &height, &x, &y, &scale)
+		ox, oy = C.double(x), C.double(y)
+	} else {
+		C.og_metrics(&width, &height, &scale)
+		C.og_surface_origin(&ox, &oy)
+	}
 	if scale <= 0 {
 		scale = 1
 	}
-	C.og_surface_origin(&ox, &oy)
 	for i, n := range nodes {
 		children := a.alloc(len(n.ChildIDs), unsafe.Sizeof(C.int64_t(0)))
 		if a.err != nil {
@@ -183,7 +192,7 @@ func (*Platform) UpdateAccessibilityTree(nodes []services.AccessibilityNode) err
 	if a.err != nil {
 		return a.err
 	}
-	return pluginError(int(C.OHAbility_UpdateAccessibilityTree((*C.OHAbility_AccessibilityNode)(mem), C.size_t(len(nodes)))), "update accessibility tree")
+	return pluginError(int(C.OHAbility_UpdateAccessibilityTree(C.uint32_t(windowID), (*C.OHAbility_AccessibilityNode)(mem), C.size_t(len(nodes)))), "update accessibility tree")
 }
 func (*Platform) AnnounceAccessibility(text string, assertive bool) error {
 	a := new(cArena)

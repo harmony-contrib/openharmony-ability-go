@@ -214,7 +214,9 @@ type WebView interface {
 	SetWebViewBackgroundColor(id, color string) error
 	// WebViewOpenDevTools enables remote debugging; it does not open a local inspector.
 	WebViewOpenDevTools(id string) error
-	WebViewPrint(id string) error
+	// WebViewPrint prints the PDF file at pdfPath via the system print dialog.
+	// On success, the host print plugin takes ownership of deleting pdfPath.
+	WebViewPrint(id, pdfPath string) error
 	WebViewCreatePDF(id, path string, options WebViewPDFOptions) error
 	WebViewCaptureScreenshot(id string) ([]byte, error) // PNG
 	WebViewCookies(id, url string) ([]WebViewCookie, error)
@@ -276,7 +278,7 @@ type AccessibilityNode struct {
 	Actions                                                     uint32
 }
 type AccessibilityTree interface {
-	UpdateAccessibilityTree(nodes []AccessibilityNode) error
+	UpdateAccessibilityTree(windowID int, nodes []AccessibilityNode) error
 	AnnounceAccessibility(text string, assertive bool) error
 }
 type Permission interface {

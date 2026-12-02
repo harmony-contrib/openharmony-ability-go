@@ -78,6 +78,8 @@ const (
 	AccessibilityAction
 	WindowClosed    // 30
 	DisplaysChanged // Display membership, mode, refresh rate, or work area changed.
+	InsetsChanged   // 32: Safe-area or keyboard insets changed.
+	BackPressed     // 33: System back button or edge swipe-back intercepted.
 )
 
 type PointerAction uint8
@@ -149,10 +151,16 @@ type AccessAction struct {
 	Argument string
 }
 
+// Insets describes edge insets (system bars, display cutout, keyboard) in logical DIPs.
+type Insets struct {
+	Top, Left, Bottom, Right float64
+}
+
 type Event struct {
 	WindowID      int // 0 is the main window.
 	Drag          Drag
 	AccessAction  AccessAction
+	Insets        Insets
 	Modifiers     Modifiers
 	ClickCount    int
 	Configuration Configuration

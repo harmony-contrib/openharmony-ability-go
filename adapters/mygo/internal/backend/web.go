@@ -530,7 +530,27 @@ func (v *webView) OpenDevTools() {
 	})
 }
 func (v *webView) IsDevToolsOpened() bool { return v.devtools }
-func (v *webView) Print()                 { v.do(func() error { return v.native.WebViewPrint(v.id) }) }
+func (v *webView) Print() {
+	v.do(func() error {
+		f, err := os.CreateTemp("", "mygo-print-*.pdf")
+		if err != nil {
+			return err
+		}
+		path := f.Name()
+		_ = f.Close()
+		options := services.WebViewPDFOptions{Width: 8.5, Height: 11, Background: true}
+		if err := v.native.WebViewCreatePDF(v.id, path, options); err != nil {
+			_ = os.Remove(path)
+			return err
+		}
+		if err := v.native.WebViewPrint(v.id, path); err != nil {
+			_ = os.Remove(path)
+			return err
+		}
+		// On success, WebviewPlugin.printPdf owns deleting path after spooling.
+		return nil
+	})
+}
 func (v *webView) CapturePage(done func([]byte, error)) {
 	if done == nil {
 		return

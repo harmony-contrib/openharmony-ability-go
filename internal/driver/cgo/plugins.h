@@ -37,4 +37,6 @@ int og_plugin_notification_clear(uint64_t);
 int og_plugin_resolve_proxy(uint64_t, const char *);
 int og_plugin_badge(uint64_t, uint32_t);
 int og_plugin_languages(uint64_t);
+int og_plugin_window_status_bar(uint64_t,
+                                const OHAbility_WindowStatusBarRequest *);
 #endif

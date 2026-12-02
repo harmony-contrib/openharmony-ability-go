@@ -113,6 +113,25 @@ type System interface {
 type Configuration = host.Configuration
 type Environment interface{ Configuration() Configuration }
 
+// DeviceInfo reports the OpenHarmony hardware form factor ("phone", "tablet",
+// "2in1", "tv", "wearable", "car", "default", or "").
+type DeviceInfo interface {
+	DeviceType() string
+	IsDesktop() bool
+}
+
+// InsetsProvider reports the current safe-area and keyboard insets of a window
+// in logical DIPs.
+type InsetsProvider interface {
+	Insets(windowID int) host.Insets
+}
+
+// BackController configures whether the host synchronously intercepts system
+// back presses/gestures instead of letting OpenHarmony handle predictive back.
+type BackController interface {
+	SetBackAvailable(on bool)
+}
+
 // WindowIcon accepts tightly packed straight RGBA pixels.
 // The pinned native plugin supports square icons only.
 type WindowIcon interface {

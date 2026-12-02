@@ -61,6 +61,8 @@ static void forget_sub_surface(uint32_t id) {
     sub_surfaces[slot].used = false;
 }
 static int window_focused;
+static atomic_int cached_keyboard_height;
+static atomic_int back_intercept_enabled = 1;
 static _Atomic pthread_t application_thread;
 static atomic_int application_thread_live;
 static atomic_int plugin_calls_in_flight;
@@ -134,6 +136,90 @@ int og_metrics(int *width, int *height, double *scale) {
   if (*scale <= 0)
     *scale = 1;
   return rc;
+}
+static double max_double(double a, double b) { return a > b ? a : b; }
+static void merge_avoid_area(OHAbility_AvoidAreaType type,
+                             const OHAbility_AvoidArea *area, int win_w,
+                             int win_h, double *top, double *left,
+                             double *bottom, double *right) {
+  if (!area)
+    return;
+  // OpenHarmony sets visible=false for TYPE_CUTOUT on many devices even when
+  // cutout rectangles are non-empty; for bars and keyboard, honor visible.
+  if (type != OH_ABILITY_AVOID_AREA_CUTOUT && !area->visible)
+    return;
+  if (area->top_rect.height > 0) {
+    double v = (double)area->top_rect.top + (double)area->top_rect.height;
+    if (v > 0)
+      *top = max_double(*top, v);
+  }
+  if (area->left_rect.width > 0) {
+    double v = (double)area->left_rect.left + (double)area->left_rect.width;
+    if (v > 0)
+      *left = max_double(*left, v);
+  }
+  if (area->bottom_rect.height > 0) {
+    double v = (double)area->bottom_rect.height;
+    if (win_h > 0 && area->bottom_rect.top > 0 && area->bottom_rect.top < win_h)
+      v = max_double(v, (double)(win_h - area->bottom_rect.top));
+    if (v > 0)
+      *bottom = max_double(*bottom, v);
+  }
+  if (area->right_rect.width > 0) {
+    double v = (double)area->right_rect.width;
+    if (win_w > 0 && area->right_rect.left > 0 && area->right_rect.left < win_w)
+      v = max_double(v, (double)(win_w - area->right_rect.left));
+    if (v > 0)
+      *right = max_double(*right, v);
+  }
+}
+void og_insets(uint32_t window_id, double *top, double *left, double *bottom,
+               double *right) {
+  double t = 0, l = 0, b = 0, r = 0;
+  if (window_id == 0) {
+    int w = 0, h = 0;
+    double scale = 1;
+    og_metrics(&w, &h, &scale);
+    static const OHAbility_AvoidAreaType types[4] = {
+        OH_ABILITY_AVOID_AREA_SYSTEM, OH_ABILITY_AVOID_AREA_CUTOUT,
+        OH_ABILITY_AVOID_AREA_KEYBOARD,
+        OH_ABILITY_AVOID_AREA_NAVIGATION_INDICATOR};
+    for (size_t i = 0; i < 4; i++) {
+      OHAbility_AvoidArea area = {0};
+      if (OHAbility_GetAvoidArea(types[i], &area))
+        merge_avoid_area(types[i], &area, w, h, &t, &l, &b, &r);
+    }
+    int kb = atomic_load(&cached_keyboard_height);
+    if (kb > 0)
+      b = max_double(b, (double)kb);
+    if (h > 0) {
+      if (t > (double)h)
+        t = (double)h;
+      if (b > (double)h)
+        b = (double)h;
+    }
+    if (w > 0) {
+      if (l > (double)w)
+        l = (double)w;
+      if (r > (double)w)
+        r = (double)w;
+    }
+    t /= scale;
+    l /= scale;
+    b /= scale;
+    r /= scale;
+  }
+  if (top)
+    *top = t;
+  if (left)
+    *left = l;
+  if (bottom)
+    *bottom = b;
+  if (right)
+    *right = r;
+}
+void og_set_back_available(int on) {
+  atomic_store(&back_intercept_enabled, on ? 1 : 0);
 }
 // The Ability registry tracks live sub-window mounts even before their queued
 // surface events reach the application executor (e.g. during capability
@@ -261,11 +347,27 @@ static void app_event(void *state, const OHAbility_Event *e) {
   case OH_ABILITY_EVENT_CONTENT_RECT_CHANGE:
     out.kind = 21;
     break;
-  case OH_ABILITY_EVENT_BACK_PRESS:
+  case OH_ABILITY_EVENT_WINDOW_CLOSE_REQUESTED:
     out.kind = 22;
+    break;
+  case OH_ABILITY_EVENT_BACK_PRESS:
+    out.kind = 33;
+    break;
+  case OH_ABILITY_EVENT_AVOID_AREA_CHANGE:
+    out.kind = 32;
+    og_insets(e->window_id, &out.inset_top, &out.inset_left, &out.inset_bottom,
+              &out.inset_right);
+    break;
+  case OH_ABILITY_EVENT_KEYBOARD_HEIGHT_CHANGE:
+    atomic_store(&cached_keyboard_height, e->data.keyboard_height.height);
+    out.kind = 32;
+    og_insets(e->window_id, &out.inset_top, &out.inset_left, &out.inset_bottom,
+              &out.inset_right);
     break;
   case OH_ABILITY_EVENT_SURFACE_CREATED:
     out.kind = 1;
+    og_insets(e->window_id, &out.inset_top, &out.inset_left, &out.inset_bottom,
+              &out.inset_right);
     if (e->window_id == 0)
       atomic_store(&surface_live, 1);
     else {
@@ -276,6 +378,8 @@ static void app_event(void *state, const OHAbility_Event *e) {
     break;
   case OH_ABILITY_EVENT_SURFACE_CHANGED:
     out.kind = 2;
+    og_insets(e->window_id, &out.inset_top, &out.inset_left, &out.inset_bottom,
+              &out.inset_right);
     break;
   case OH_ABILITY_EVENT_SURFACE_DESTROYED:
     out.kind = 3;
@@ -581,6 +685,8 @@ static napi_value select_example(napi_env env, napi_callback_info info) {
 }
 static bool intercept_back(void *data) {
   (void)data;
+  if (!atomic_load(&back_intercept_enabled))
+    return false;
   OHAbility_Event event = {.kind = OH_ABILITY_EVENT_BACK_PRESS};
   return OHAbility_PostEvent(&event) == OH_ABILITY_ERROR_OK;
 }

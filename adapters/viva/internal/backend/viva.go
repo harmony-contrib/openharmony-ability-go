@@ -412,7 +412,7 @@ func (a *Adapter) windowEvent(s *host.Session, e host.Event) error {
 		backend.AppearanceChanged()
 		a.refreshDesktopFrame()
 		force = true
-	case host.CloseRequested:
+	case host.CloseRequested, host.BackPressed:
 		if a.parent == nil && a.quitRequest != nil && c.OnCloseRequest == nil {
 			a.quitRequest()
 			return nil
@@ -842,8 +842,8 @@ func (a *Adapter) closeWindow() {
 	a.frameMu.Unlock()
 	a.config = nil
 	a.updateDropEnabled()
-	if n, ok := a.session.Platform().(services.AccessibilityTree); ok && a.accessNodes != nil {
-		a.serviceError = n.UpdateAccessibilityTree(nil)
+	if n, ok := a.session.Platform().(services.AccessibilityTree); ok && a.accessNodes != nil && a.id >= 0 {
+		a.serviceError = n.UpdateAccessibilityTree(a.id, nil)
 	}
 	a.accessNodes = nil
 	_, a.accessIDs, _ = a.accessIDs.Snapshot(nil)

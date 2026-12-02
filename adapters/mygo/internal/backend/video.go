@@ -16,11 +16,12 @@ import (
 )
 
 type videoGroup struct {
-	mu      sync.Mutex
-	native  services.Video
-	closed  bool
-	players map[*videoEngine]bool
-	frames  map[uintptr]services.VideoNativeFrame
+	mu           sync.Mutex
+	native       services.Video
+	closed       bool
+	players      map[*videoEngine]bool
+	frames       map[uintptr]services.VideoNativeFrame
+	cameraFrames map[uintptr]services.CameraNativeFrame
 }
 
 var videoFrameToken atomic.Uintptr
@@ -37,13 +38,79 @@ type videoEngine struct {
 }
 
 func (a *Adapter) InstallVideo() {
-	if native, ok := a.session.Platform().(services.Video); ok {
-		a.videos = &videoGroup{native: native, players: map[*videoEngine]bool{}}
-		releaseFactory := media.UseFactory(a.videos.open)
-		releaseUpload := gles.UseVideoUpload(a.videos.upload)
-		releaseSampler := gles.UseVideoSampler(a.videos.sample)
-		a.videoRelease = func() { releaseFactory(); releaseUpload(); releaseSampler() }
+	native, hasVideo := a.session.Platform().(services.Video)
+	_, hasCamera := a.session.Platform().(services.Camera)
+	if !hasVideo && !hasCamera {
+		return
 	}
+	a.ensureVideoGroup(native)
+	var releaseFactory func()
+	if hasVideo {
+		releaseFactory = media.UseFactory(a.videos.open)
+	}
+	releaseUpload := gles.UseVideoUpload(a.videos.upload)
+	releaseSampler := gles.UseVideoSampler(a.videos.sample)
+	a.videoRelease = func() {
+		if releaseFactory != nil {
+			releaseFactory()
+		}
+		releaseUpload()
+		releaseSampler()
+	}
+}
+
+func (a *Adapter) ensureVideoGroup(native services.Video) *videoGroup {
+	if a.videos == nil {
+		a.videos = &videoGroup{native: native, players: map[*videoEngine]bool{}}
+	} else if native != nil && a.videos.native == nil {
+		a.videos.native = native
+	}
+	return a.videos
+}
+
+func (g *videoGroup) registerCameraFrame(frame services.CameraNativeFrame) uintptr {
+	if g == nil || frame == nil {
+		return 0
+	}
+	token := videoFrameToken.Add(1)
+	if token == 0 {
+		token = videoFrameToken.Add(1)
+	}
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return 0
+	}
+	if g.cameraFrames == nil {
+		g.cameraFrames = make(map[uintptr]services.CameraNativeFrame)
+	}
+	g.cameraFrames[token] = frame
+	g.mu.Unlock()
+	return token
+}
+
+func (g *videoGroup) unregisterCameraFrame(token uintptr) {
+	if g == nil || token == 0 {
+		return
+	}
+	g.mu.Lock()
+	delete(g.cameraFrames, token)
+	g.mu.Unlock()
+}
+
+func (g *videoGroup) retainCameraFrame(token uintptr) services.CameraNativeFrame {
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return nil
+	}
+	if frame := g.cameraFrames[token]; frame != nil {
+		return frame.Retain()
+	}
+	return nil
 }
 func (g *videoGroup) open(source media.Source) (media.Engine, error) {
 	g.mu.Lock()
@@ -170,38 +237,61 @@ func (g *videoGroup) upload(token uintptr, texture uint32) bool {
 }
 
 func (g *videoGroup) sample(token uintptr) *gles.VideoTexture {
-	frame := g.retainFrame(token)
-	if frame == nil {
-		return nil
+	if frame := g.retainFrame(token); frame != nil {
+		importer, ok := frame.(services.VideoGLImporter)
+		if !ok {
+			frame.Release()
+			return nil
+		}
+		view, err := importer.ImportGL()
+		if err != nil {
+			frame.Release()
+			return nil
+		}
+		info := view.Info()
+		if info.Target != 0x8D65 {
+			_ = view.Release()
+			frame.Release()
+			return nil
+		}
+		return &gles.VideoTexture{Texture: info.Texture, Width: info.Width, Height: info.Height,
+			Rotation: info.Rotation, Flip: info.Flip, Transfer: info.Transfer, Gamut: info.Gamut,
+			CropX: info.CropX, CropY: info.CropY, RangeOffset: info.RangeOffset, RangeScale: info.RangeScale,
+			Copy2D: frame.UploadGL,
+			Release: func() error {
+				err := view.Release()
+				if !errors.Is(err, host.ErrSurfaceLost) {
+					frame.Release()
+				}
+				return err
+			},
+		}
 	}
-	importer, ok := frame.(services.VideoGLImporter)
-	if !ok {
-		frame.Release()
-		return nil
+	if camFrame := g.retainCameraFrame(token); camFrame != nil {
+		view, err := camFrame.ImportGL()
+		if err != nil {
+			camFrame.Release()
+			return nil
+		}
+		info := view.Info()
+		if info.Target != 0x8D65 {
+			_ = view.Release()
+			camFrame.Release()
+			return nil
+		}
+		return &gles.VideoTexture{Texture: info.Texture, Width: info.Width, Height: info.Height,
+			Rotation: info.Rotation, Flip: info.Flip, Transfer: info.Transfer, Gamut: info.Gamut,
+			CropX: info.CropX, CropY: info.CropY, RangeOffset: info.RangeOffset, RangeScale: info.RangeScale,
+			Release: func() error {
+				err := view.Release()
+				if !errors.Is(err, host.ErrSurfaceLost) {
+					camFrame.Release()
+				}
+				return err
+			},
+		}
 	}
-	view, err := importer.ImportGL()
-	if err != nil {
-		frame.Release()
-		return nil
-	}
-	info := view.Info()
-	if info.Target != 0x8D65 {
-		_ = view.Release()
-		frame.Release()
-		return nil
-	}
-	return &gles.VideoTexture{Texture: info.Texture, Width: info.Width, Height: info.Height,
-		Rotation: info.Rotation, Flip: info.Flip, Transfer: info.Transfer, Gamut: info.Gamut,
-		CropX: info.CropX, CropY: info.CropY, RangeOffset: info.RangeOffset, RangeScale: info.RangeScale,
-		Copy2D: frame.UploadGL,
-		Release: func() error {
-			err := view.Release()
-			if !errors.Is(err, host.ErrSurfaceLost) {
-				frame.Release()
-			}
-			return err
-		},
-	}
+	return nil
 }
 
 func (v *videoEngine) releaseFrame() {

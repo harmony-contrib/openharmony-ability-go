@@ -24,6 +24,9 @@ type serviceState struct {
 	videoMu                              sync.Mutex
 	videos                               map[*nativeVideo]bool
 	videosClosed                         bool
+	cameraMu                             sync.Mutex
+	cameras                              map[*nativeCamera]bool
+	camerasClosed                        bool
 	reduceMotion                         bool
 	initialURL, latestURL                string
 	pendingURLs                          []string

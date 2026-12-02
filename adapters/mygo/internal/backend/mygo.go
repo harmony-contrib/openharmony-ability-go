@@ -30,6 +30,8 @@ type Adapter struct {
 	applicationMenu, popupMenu *backend.Menu
 	popupWindow                *window
 	popupWait                  *popupWait
+	editMenuWindow             *window
+	editMenuGen                uint64
 	hotkeys                    map[int]string
 	trays                      map[string]*tray
 	initialURLRead             bool
@@ -60,6 +62,12 @@ type Adapter struct {
 	proxyRelease  func()
 	videoRelease  func()
 	videos        *videoGroup
+	pluginEvents  func(plugin, name string, data []byte)
+	pluginWatched bool
+	customPlugins map[string]services.PluginHandler
+	pluginViews   map[string]PluginViewFactory
+	cameras       map[int]*cameraPluginView
+	nextPluginID  int
 	windows       []*window
 	nextWindow    int
 	mainAllocated bool
@@ -93,6 +101,18 @@ func New(s *host.Session) (*Adapter, error) {
 	return &Adapter{session: s, device: device, executor: executor, fonts: p}, nil
 }
 func (a *Adapter) Name() string { return "openharmony/ability-gles" }
+func (a *Adapter) DeviceType() string {
+	if d, ok := a.session.Platform().(services.DeviceInfo); ok {
+		return d.DeviceType()
+	}
+	return ""
+}
+func (a *Adapter) IsDesktop() bool {
+	if d, ok := a.session.Platform().(services.DeviceInfo); ok {
+		return d.IsDesktop()
+	}
+	return false
+}
 func (a *Adapter) Init(h backend.AppHandler, _ backend.AppOptions) error {
 	if a.handler != nil {
 		return fmt.Errorf("mygo ability: already initialized")
@@ -161,7 +181,14 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	}
 	w.focused = w.id == 0
 	w.handle = uintptr(a.nextWindow + 1)
+	if ip, ok := a.session.Platform().(services.InsetsProvider); ok && w.id >= 0 {
+		in := ip.Insets(w.id)
+		w.insets = backend.Insets{Top: in.Top, Left: in.Left, Bottom: in.Bottom, Right: in.Right}
+	}
 	a.windows = append(a.windows, w)
+	if w.id == 0 && !a.IsDesktop() {
+		a.syncBackAvailable()
+	}
 	if err := w.ensureSubWindow(); err != nil && !errors.Is(err, host.ErrSurfaceLost) {
 		a.removeWindow(w)
 		return nil, err
@@ -298,12 +325,24 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 			a.Quit()
 		}
 		return nil
+	case host.BackPressed:
+		return w.handleBackPress()
+	case host.InsetsChanged:
+		next := backend.Insets{Top: e.Insets.Top, Left: e.Insets.Left, Bottom: e.Insets.Bottom, Right: e.Insets.Right}
+		if next != w.insets {
+			w.insets = next
+			w.RequestFrame()
+		}
+		return nil
 	case host.SurfaceMoved:
 		if !w.displaySeeded {
 			w.invalidateDisplay()
 		}
 		w.surface = e.Surface
 		w.surface.WindowID = w.id
+		if e.Insets != (host.Insets{}) {
+			w.insets = backend.Insets{Top: e.Insets.Top, Left: e.Insets.Left, Bottom: e.Insets.Bottom, Right: e.Insets.Right}
+		}
 		w.handler.Moved()
 		w.SetTextInput(w.input)
 		if w.accessTree != nil {
@@ -328,6 +367,9 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 		}
 		w.surface = e.Surface
 		w.surface.WindowID = w.id
+		if e.Insets != (host.Insets{}) {
+			w.insets = backend.Insets{Top: e.Insets.Top, Left: e.Insets.Left, Bottom: e.Insets.Bottom, Right: e.Insets.Right}
+		}
 		if e.Kind == host.SurfaceCreated && w.id > 0 && w.wantShow {
 			w.visible = true
 		}
@@ -602,12 +644,16 @@ func (a *Adapter) Close(s *host.Session) {
 		return
 	}
 	a.closed = true
+	a.closeCameras()
 	if a.videoRelease != nil {
 		a.videoRelease()
 		a.videoRelease = nil
 	}
 	if a.videos != nil {
 		a.videos.close()
+	}
+	if ph, ok := a.session.Platform().(services.PluginHost); ok {
+		ph.WatchPluginEvents(nil)
 	}
 	if a.proxyRelease != nil {
 		a.proxyRelease()
@@ -702,12 +748,20 @@ type window struct {
 	accessTree      *backend.AccessTree
 	dragState       dragState
 
+	insets           backend.Insets
+	backAvailable    bool
+	magnifierVisible bool
+	magnifierX       float64
+	magnifierY       float64
+	barItems         []backend.BarItem
+
 	presenter         pixelPresenter
 	createPresenter   func() (pixelPresenter, error)
 	prewarmedRenderer render.Renderer
 	menu              *backend.Menu
 	page              *webView
 	webViews          map[string]*webView
+	pluginViews       map[int]backend.WebView
 
 	backend.WindowBase
 	a                                 *Adapter
@@ -825,20 +879,32 @@ func (w *window) close(destroy bool) {
 		w.a.popupWait.done = true
 		w.a.Wake()
 	}
+	if w.a.editMenuWindow == w {
+		w.a.editMenuGen++
+		w.a.editMenuWindow = nil
+	}
+	if w.backAvailable {
+		w.backAvailable = false
+		w.a.syncBackAvailable()
+	}
 	w.CancelDataDrag()
 	if len(w.dragState.formats) > 0 {
 		if n, ok := w.a.session.Platform().(services.Drag); ok {
 			w.a.serviceError = n.SetDropEnabled(false)
 		}
 	}
-	if w.accessTree != nil {
+	if w.accessTree != nil && w.id >= 0 {
 		if n, ok := w.a.session.Platform().(services.AccessibilityTree); ok {
-			w.a.serviceError = n.UpdateAccessibilityTree(nil)
+			w.a.serviceError = n.UpdateAccessibilityTree(w.id, nil)
 		}
 	}
 	for _, v := range w.webViews {
 		v.Close()
 	}
+	for _, pv := range w.pluginViews {
+		pv.Close()
+	}
+	w.pluginViews = nil
 	if w.prewarmedRenderer != nil {
 		w.prewarmedRenderer.Release()
 		w.prewarmedRenderer = nil

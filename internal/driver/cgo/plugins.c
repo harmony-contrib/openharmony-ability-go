@@ -142,7 +142,7 @@ window_close_requested(const OHAbility_WindowCloseRequested *request,
   (void)userdata;
   OHAbility_WindowCloseResponse response = {0};
   if (request && GoAbilityApplicationReady()) {
-    OHAbility_Event event = {.kind = OH_ABILITY_EVENT_BACK_PRESS,
+    OHAbility_Event event = {.kind = OH_ABILITY_EVENT_WINDOW_CLOSE_REQUESTED,
                              .window_id = request->window_id};
     // The framework serial executor decides whether to quit. Do not invoke
     // Go UI code while inside the synchronous N-API window callback.
@@ -481,4 +481,10 @@ int og_plugin_languages(uint64_t token) {
   OHAbility_PreferredLanguagesRequest r = {0};
   return OHAbility_SystemState_PreferredLanguages(&r, NULL, languages_done,
                                                   (void *)(uintptr_t)token);
+}
+
+int og_plugin_window_status_bar(uint64_t token,
+                                const OHAbility_WindowStatusBarRequest *r) {
+  return OHAbility_Window_SetStatusBar(r, NULL, window_done,
+                                       (void *)(uintptr_t)token);
 }

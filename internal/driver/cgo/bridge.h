@@ -12,6 +12,7 @@ typedef struct {
       touch, dark, start, end, command, precise;
   double scale, x, y, origin_x, origin_y, pointer_x, pointer_y, screen_x,
       screen_y;
+  double inset_top, inset_left, inset_bottom, inset_right;
   int operation, result;
   int drag_has_global;
   double drag_global_x, drag_global_y;
@@ -49,4 +50,7 @@ napi_value og_set_exit_handler(napi_env, napi_callback_info);
 int og_terminate(void);
 napi_value og_set_surface_origin(napi_env, napi_callback_info);
 void og_surface_origin(double *x, double *y);
+void og_insets(uint32_t window_id, double *top, double *left, double *bottom,
+               double *right);
+void og_set_back_available(int on);
 #endif

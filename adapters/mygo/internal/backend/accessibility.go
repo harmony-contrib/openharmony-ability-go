@@ -109,8 +109,10 @@ func (w *window) updateAccessibility(tree *backend.AccessTree) error {
 	if err != nil {
 		return err
 	}
-	if err := native.UpdateAccessibilityTree(nodes); err != nil {
-		return err
+	if w.id >= 0 {
+		if err := native.UpdateAccessibilityTree(w.id, nodes); err != nil {
+			return err
+		}
 	}
 	w.accessIDs = mapping
 	w.accessTree = nil

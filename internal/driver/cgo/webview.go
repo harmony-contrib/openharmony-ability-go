@@ -237,7 +237,12 @@ func (p *Platform) webPrint(id, path string, options *services.WebViewPDFOptions
 		return C.og_Webview_Print(t, &r)
 	})
 }
-func (p *Platform) WebViewPrint(id string) error { return p.webPrint(id, "", nil) }
+func (p *Platform) WebViewPrint(id, path string) error {
+	if path == "" {
+		return fmt.Errorf("ability: empty print PDF path")
+	}
+	return p.webPrint(id, path, nil)
+}
 func (p *Platform) WebViewCreatePDF(id, path string, options services.WebViewPDFOptions) error {
 	if path == "" {
 		return fmt.Errorf("ability: empty PDF path")

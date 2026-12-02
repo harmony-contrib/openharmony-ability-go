@@ -825,7 +825,36 @@ func (w *window) FlashFrame(on bool) {
 	}
 }
 func (w *window) SetCursor(cursor backend.Cursor) {
-	icons := map[backend.Cursor]int{backend.CursorDefault: 0, backend.CursorPointer: 19, backend.CursorText: 26, backend.CursorMove: 21, backend.CursorResizeEW: 5, backend.CursorResizeNS: 6, backend.CursorResizeNWSE: 12, backend.CursorResizeNESW: 11, backend.CursorNotAllowed: 15, backend.CursorCrosshair: 13, backend.CursorGrab: 18, backend.CursorGrabbing: 17, backend.CursorResizeN: 4, backend.CursorResizeE: 1, backend.CursorResizeS: 3, backend.CursorResizeW: 2, backend.CursorResizeColumn: 22, backend.CursorResizeRow: 23, backend.CursorVerticalText: 39, backend.CursorCopy: 14}
+	icons := map[backend.Cursor]int{
+		backend.CursorDefault:      0,
+		backend.CursorPointer:      19,
+		backend.CursorText:         26,
+		backend.CursorMove:         21,
+		backend.CursorResizeEW:     5,
+		backend.CursorResizeNS:     6,
+		backend.CursorResizeNWSE:   12,
+		backend.CursorResizeNESW:   11,
+		backend.CursorNotAllowed:   15,
+		backend.CursorCrosshair:    13,
+		backend.CursorGrab:         18,
+		backend.CursorGrabbing:     17,
+		backend.CursorResizeN:      4,
+		backend.CursorResizeE:      1,
+		backend.CursorResizeS:      3,
+		backend.CursorResizeW:      2,
+		backend.CursorResizeColumn: 22,
+		backend.CursorResizeRow:    23,
+		backend.CursorVerticalText: 39,
+		backend.CursorCopy:         14,
+		backend.CursorProgress:     43,
+		backend.CursorWait:         42,
+		backend.CursorHelp:         20,
+		backend.CursorCell:         40,
+		backend.CursorZoomIn:       27,
+		backend.CursorZoomOut:      28,
+		backend.CursorAllScroll:    38,
+		backend.CursorNoDrop:       15,
+	}
 	_ = w.a.session.Post(func() {
 		if w.closed || w.a.closed {
 			return

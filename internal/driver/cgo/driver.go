@@ -117,6 +117,23 @@ func (p *Platform) SetTextInput(t host.TextState) error {
 func (*Platform) Capabilities() host.Capabilities {
 	return host.Capabilities{Touch: true, Keyboard: true, TextInput: true, Composition: true, MultipleSurfaces: true, GLES: true}
 }
+
+func (*Platform) Insets(windowID int) host.Insets {
+	if windowID < 0 {
+		return host.Insets{}
+	}
+	var top, left, bottom, right C.double
+	C.og_insets(C.uint32_t(windowID), &top, &left, &bottom, &right)
+	return host.Insets{Top: float64(top), Left: float64(left), Bottom: float64(bottom), Right: float64(right)}
+}
+
+func (*Platform) SetBackAvailable(on bool) {
+	if on {
+		C.og_set_back_available(1)
+	} else {
+		C.og_set_back_available(0)
+	}
+}
 func status(code C.int) error {
 	if code == 0 {
 		return nil
@@ -151,6 +168,7 @@ func activate(name string) error {
 		activating.CompareAndSwap(s, nil)
 		s.Close()
 		p.closeVideos()
+		p.closeCameras()
 		p.closeProtocols()
 		return err
 	}
@@ -158,6 +176,7 @@ func activate(name string) error {
 		activating.CompareAndSwap(s, nil)
 		s.Close()
 		p.closeVideos()
+		p.closeCameras()
 		p.closeProtocols()
 		return err
 	}
@@ -166,6 +185,7 @@ func activate(name string) error {
 	if old != nil {
 		old.Close()
 		old.Platform().(*Platform).closeVideos()
+		old.Platform().(*Platform).closeCameras()
 		old.Platform().(*Platform).closeProtocols()
 	}
 	p.startServices(s)
@@ -176,7 +196,7 @@ func activate(name string) error {
 	var ox, oy C.double
 	C.og_surface_origin(&ox, &oy)
 	if C.og_metrics(&w, &hgt, &scale) == 0 && w > 0 && hgt > 0 {
-		return s.Dispatch(host.Event{Kind: host.SurfaceCreated, Surface: host.Surface{Width: int(w), Height: int(hgt), Scale: float64(scale), OriginX: float64(ox), OriginY: float64(oy)}})
+		return s.Dispatch(host.Event{Kind: host.SurfaceCreated, Insets: p.Insets(0), Surface: host.Surface{Width: int(w), Height: int(hgt), Scale: float64(scale), OriginX: float64(ox), OriginY: float64(oy)}})
 	}
 	return nil
 }
@@ -226,6 +246,7 @@ func GoAbilityEvent(raw *C.OGEvent) {
 		return
 	}
 	e := host.Event{WindowID: int(raw.window_id), Kind: host.EventKind(raw.kind), Time: time.Now(), Text: C.GoString(raw.text), Count: int(raw.count), Range: host.TextRange{Start: int(raw.start), End: int(raw.end)}, Command: int(raw.command), Focused: raw.focused != 0, Dark: raw.dark != 0, Precise: raw.precise != 0,
+		Insets:  host.Insets{Top: float64(raw.inset_top), Left: float64(raw.inset_left), Bottom: float64(raw.inset_bottom), Right: float64(raw.inset_right)},
 		Surface: host.Surface{WindowID: int(raw.window_id), Width: int(raw.width), Height: int(raw.height), Scale: float64(raw.scale), OriginX: float64(raw.origin_x), OriginY: float64(raw.origin_y)},
 		Pointer: host.Pointer{Action: host.PointerAction(raw.action), ID: int32(raw.id), Button: uint8(raw.button), Touch: raw.touch != 0, X: float64(raw.x), Y: float64(raw.y), ScreenX: float64(raw.screen_x), ScreenY: float64(raw.screen_y)},
 		Key:     host.Key{Code: int32(raw.code), Rune: rune(raw.count), Down: raw.down != 0}, X: float64(raw.x), Y: float64(raw.y)}
@@ -280,6 +301,7 @@ func GoAbilityQuit() {
 		s.Platform().(*Platform).closeProtocols()
 		s.Close()
 		s.Platform().(*Platform).closeVideos()
+		s.Platform().(*Platform).closeCameras()
 	}
 }
 

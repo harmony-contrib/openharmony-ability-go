@@ -31,6 +31,7 @@ type Platform struct {
 	DropOperation               int
 	Drag                        services.DragData
 	AccessNodes                 []services.AccessibilityNode
+	WindowAccessNodes           map[int][]services.AccessibilityNode
 	Announcements               []string
 	Assertive                   []bool
 	Back, Forward               bool
@@ -39,6 +40,26 @@ type Platform struct {
 	Base
 	services.System
 	Config                host.Configuration
+	DeviceKind            string
+	WindowInsets          map[int]host.Insets
+	BackAvailable         bool
+	BackAvailableCalls    []bool
+	Haptics               []string
+	Battery               services.BatteryStatus
+	BatteryErr            error
+	SystemBarStyle        string
+	SystemBarHidden       bool
+	SystemBarWindow       int
+	SystemBarCalls        int
+	Orientations          uint32
+	OrientationCalls      int
+	Shared                []services.ShareRequest
+	ShareErr              error
+	ChooseFilesResult     []string
+	CameraOpener          func(services.CameraOptions) (services.CameraSession, error)
+	CameraOpened          []services.CameraOptions
+	PluginHandlers        map[string]services.PluginHandler
+	PluginEventWatch      func(plugin, name string, data []byte)
 	Err                   error
 	Requests              []services.WindowRequest
 	CursorImages          []services.CursorImage
@@ -70,7 +91,53 @@ type Platform struct {
 }
 
 func New() *Platform {
-	return &Platform{Status: map[string]services.StatusItemSpec{}, Shortcuts: map[string]bool{}, Web: map[string]services.WebViewSpec{}, WebCallbacks: map[string]services.WebViewCallbacks{}, Protocols: map[string]services.WebViewProtocolHandler{}, Zoom: 1}
+	return &Platform{WindowInsets: map[int]host.Insets{}, Status: map[string]services.StatusItemSpec{}, Shortcuts: map[string]bool{}, Web: map[string]services.WebViewSpec{}, WebCallbacks: map[string]services.WebViewCallbacks{}, Protocols: map[string]services.WebViewProtocolHandler{}, Zoom: 1}
+}
+func (p *Platform) Insets(windowID int) host.Insets {
+	if p.WindowInsets == nil {
+		return host.Insets{}
+	}
+	return p.WindowInsets[windowID]
+}
+func (p *Platform) SetBackAvailable(on bool) {
+	p.BackAvailable = on
+	p.BackAvailableCalls = append(p.BackAvailableCalls, on)
+}
+func (p *Platform) PlayHaptic(kind string) error {
+	p.Haptics = append(p.Haptics, kind)
+	return p.Err
+}
+func (p *Platform) BatteryStatus() (services.BatteryStatus, error) {
+	if p.BatteryErr != nil {
+		return services.BatteryStatus{Level: -1}, p.BatteryErr
+	}
+	return p.Battery, p.Err
+}
+func (p *Platform) SetSystemBars(windowID int, style string, hidden bool) error {
+	p.SystemBarWindow = windowID
+	p.SystemBarStyle = style
+	p.SystemBarHidden = hidden
+	p.SystemBarCalls++
+	return p.Err
+}
+func (p *Platform) SetOrientations(mask uint32) error {
+	p.Orientations = mask
+	p.OrientationCalls++
+	return p.Err
+}
+func (p *Platform) Share(req services.ShareRequest) error {
+	p.Shared = append(p.Shared, req)
+	if p.ShareErr != nil {
+		return p.ShareErr
+	}
+	return p.Err
+}
+func (p *Platform) ChooseFiles(d services.FileDialog) ([]string, error) {
+	p.Calls = append(p.Calls, Call{Name: "choose-files:" + d.Kind, Text: d.SuggestedName})
+	if p.Err != nil {
+		return nil, p.Err
+	}
+	return slices.Clone(p.ChooseFilesResult), nil
 }
 func (p *Platform) Configuration() host.Configuration { return p.Config }
 func (p *Platform) WindowOperation(r services.WindowRequest) error {
@@ -205,7 +272,16 @@ func (p *Platform) SetWebViewZoom(id string, z float64) error {
 func (p *Platform) SetWebViewUserAgent(id, u string) error       { return p.call("agent", id, u) }
 func (p *Platform) SetWebViewBackgroundColor(id, c string) error { return p.call("color", id, c) }
 func (p *Platform) WebViewOpenDevTools(id string) error          { return p.call("devtools", id, "") }
-func (p *Platform) WebViewPrint(id string) error                 { return p.call("print", id, "") }
+func (p *Platform) WebViewPrint(id, path string) error           { return p.call("print", id, path) }
+func (p *Platform) DeviceType() string {
+	if p.DeviceKind != "" {
+		return p.DeviceKind
+	}
+	return "default"
+}
+func (p *Platform) IsDesktop() bool {
+	return p.DeviceKind == "2in1" || p.DeviceKind == "pc"
+}
 func (p *Platform) WebViewCreatePDF(id, path string, options services.WebViewPDFOptions) error {
 	p.PDF = options
 	if p.Err != nil {
@@ -298,13 +374,24 @@ func (p *Platform) StartDrag(data services.DragData) error {
 	p.Drag.URIs = slices.Clone(data.URIs)
 	return p.Err
 }
-func (p *Platform) UpdateAccessibilityTree(nodes []services.AccessibilityNode) error {
+func (p *Platform) UpdateAccessibilityTree(windowID int, nodes []services.AccessibilityNode) error {
 	if p.Err != nil {
 		return p.Err
 	}
-	p.AccessNodes = slices.Clone(nodes)
-	for i := range p.AccessNodes {
-		p.AccessNodes[i].ChildIDs = slices.Clone(nodes[i].ChildIDs)
+	copied := slices.Clone(nodes)
+	for i := range copied {
+		copied[i].ChildIDs = slices.Clone(nodes[i].ChildIDs)
+	}
+	if p.WindowAccessNodes == nil {
+		p.WindowAccessNodes = map[int][]services.AccessibilityNode{}
+	}
+	if len(copied) == 0 {
+		delete(p.WindowAccessNodes, windowID)
+	} else {
+		p.WindowAccessNodes[windowID] = copied
+	}
+	if windowID == 0 {
+		p.AccessNodes = copied
 	}
 	return nil
 }
@@ -355,4 +442,34 @@ func (p *Platform) SetCursorImage(image services.CursorImage) error {
 	image.RGBA = append([]byte(nil), image.RGBA...)
 	p.CursorImages = append(p.CursorImages, image)
 	return p.Err
+}
+
+func (p *Platform) OpenCamera(opts services.CameraOptions) (services.CameraSession, error) {
+	p.CameraOpened = append(p.CameraOpened, opts)
+	if p.Err != nil {
+		return nil, p.Err
+	}
+	if p.CameraOpener != nil {
+		return p.CameraOpener(opts)
+	}
+	return nil, host.ErrUnsupported
+}
+
+func (p *Platform) CallPlugin(plugin, method string, args []byte) ([]byte, error) {
+	if p.PluginHandlers != nil {
+		if h := p.PluginHandlers[plugin]; h != nil {
+			return h.Call(method, args)
+		}
+	}
+	return nil, host.ErrUnsupported
+}
+
+func (p *Platform) WatchPluginEvents(fn func(plugin, name string, data []byte)) {
+	p.PluginEventWatch = fn
+}
+
+func (p *Platform) EmitPluginEvent(plugin, name string, data []byte) {
+	if p.PluginEventWatch != nil {
+		p.PluginEventWatch(plugin, name, data)
+	}
 }

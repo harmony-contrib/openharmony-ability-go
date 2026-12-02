@@ -9,6 +9,7 @@ import (
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"strconv"
+	"strings"
 )
 
 func cloneMenu(m *backend.Menu) *backend.Menu {
@@ -85,6 +86,10 @@ func (a *Adapter) watchMenu() (services.Menu, error) {
 	n.WatchMenu(func(id string) {
 		_ = a.session.Post(func() {
 			if a.closed {
+				return
+			}
+			if strings.HasPrefix(id, "edit:") {
+				a.handleEditMenuClick(id)
 				return
 			}
 			value, err := strconv.Atoi(id)

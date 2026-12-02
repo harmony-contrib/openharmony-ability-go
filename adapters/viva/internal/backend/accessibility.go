@@ -93,8 +93,10 @@ func (a *Adapter) updateAccessibility(nodes []backend.AccessibilityNode) error {
 	if err != nil {
 		return err
 	}
-	if err := native.UpdateAccessibilityTree(rooted); err != nil {
-		return err
+	if a.id >= 0 {
+		if err := native.UpdateAccessibilityTree(a.id, rooted); err != nil {
+			return err
+		}
 	}
 	old := make(map[gfx.ID]backend.AccessibilityNode, len(a.accessNodes))
 	for _, n := range a.accessNodes {

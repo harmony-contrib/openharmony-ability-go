@@ -5,6 +5,14 @@
       "value": "Read clipboard content to verify copying and pasting text and images."
     },
     {
+      "name": "print_reason",
+      "value": "Print web pages through the system print service."
+    },
+    {
+      "name": "camera_reason",
+      "value": "Preview camera video frames and take photos."
+    },
+    {
       "name": "module_desc",
       "value": "module description"
     },
