@@ -193,13 +193,30 @@ func (a *Adapter) Battery() backend.BatteryStatus {
 	return backend.BatteryStatus{Level: -1}
 }
 
-// SetBarItems records the navigation bar items for w.
+// SetBarItems records and pushes the navigation bar items for w.
 func (a *Adapter) SetBarItems(win backend.Window, items []backend.BarItem) {
 	w, ok := win.(*window)
 	if !ok || w.closed {
 		return
 	}
 	w.barItems = slices.Clone(items)
+	nav := a.navigationService()
+	if nav == nil {
+		return
+	}
+	a.watchNavigation()
+	navItems := make([]services.NavigationBarItem, len(items))
+	for i, it := range items {
+		navItems[i] = services.NavigationBarItem{
+			ID:      i + 1,
+			Title:   it.Title,
+			Symbol:  it.Symbol,
+			IconPNG: slices.Clone(it.Icon),
+		}
+	}
+	if err := nav.SetBarItems(w.id, navItems); err != nil {
+		a.serviceError = err
+	}
 }
 
 // Insets reports safe-area and keyboard edge insets in logical DIPs.
@@ -329,7 +346,7 @@ func (a *Adapter) syncBackAvailable() {
 	}
 	any := false
 	for _, w := range a.windows {
-		if !w.closed && w.backAvailable {
+		if !w.closed && (w.backAvailable || w.stackDepth > 1 || w.pushedParent != nil) {
 			any = true
 			break
 		}

@@ -15,6 +15,25 @@ func (w *window) currentSurface() host.Surface {
 	if w.closed || w.id < 0 {
 		return host.Surface{WindowID: w.id}
 	}
+	if w.a != nil && w.a.mobileNavigationEnabled() {
+		if active := w.a.activeMobileWindow(); active != nil {
+			if active != w {
+				return host.Surface{WindowID: w.id}
+			}
+			if w.a.session != nil {
+				if surface := w.a.session.SurfaceFor(0); surface.Generation != 0 {
+					return surface
+				}
+			}
+			if main := w.a.mainWindow(); main != nil && main.surface.Valid() {
+				surface := main.surface
+				surface.WindowID = 0
+				return surface
+			}
+		} else if w.logical {
+			return host.Surface{WindowID: w.id}
+		}
+	}
 	if w.a.session != nil {
 		if surface := w.a.session.SurfaceFor(w.id); surface.Generation != 0 {
 			return surface

@@ -9,7 +9,7 @@ import shutil
 import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
-ORIGINALS={'mygo-counter': ['mygo', 'examples/counter-native'], 'mygo-gallery': ['mygo', 'examples/gallery'], 'mygo-text-input': ['mygo', 'examples/text-input'], 'mygo-music': ['mygo', '.', 'mygo-music'], 'viva-hello': ['viva', 'examples/guides/hello'], 'viva-textfield': ['viva', 'examples/guides/textfield'], 'viva-input': ['viva', 'examples/guides/input']}
+ORIGINALS={'mygo-counter': ['mygo', 'examples/counter-native'], 'mygo-gallery': ['mygo', 'examples/gallery'], 'mygo-text-input': ['mygo', 'examples/text-input'], 'mygo-tabs': ['mygo', 'examples/tabs'], 'mygo-embed-webview': ['mygo', 'examples/embed-webview'], 'mygo-music': ['mygo', '.', 'mygo-music'], 'viva-hello': ['viva', 'examples/guides/hello'], 'viva-textfield': ['viva', 'examples/guides/textfield'], 'viva-input': ['viva', 'examples/guides/input']}
 def run(args,**kw):
     print('+ '+' '.join(map(str,args)),flush=True)
     subprocess.run(list(map(str,args)),check=True,**kw)
@@ -53,7 +53,7 @@ def main():
         CXX=str(toolchain/'ohos-scripts'/('cxx-'+args.arch)),
         CGO_CFLAGS='-I'+str(ability/'ability/include')+' -I'+str(ability/'plugins/clipboard/include')+' -DOH_ABILITY_ENABLE_IME -DOH_ABILITY_ENABLE_DISPLAY -DOH_ABILITY_PLUGIN_NODE',
         GOCACHE=str(ROOT/'build/gocache'),GOMODCACHE=os.environ.get('GOMODCACHE',str(Path.home()/'go/pkg/mod')))
-    for plugin in ['window','files','url','notification','system-state','app-control','contract','accessibility','autostart','deep-link','global-shortcut','menu','statusbar','webview','permission','process']:
+    for plugin in ['window','files','url','notification','system-state','app-control','contract','accessibility','autostart','deep-link','global-shortcut','menu','navigation','statusbar','webview','permission','process']:
         env['CGO_CFLAGS']+=' -I'+str(ability/'plugins'/plugin/'include')
     # cgo's cache does not track headers outside the package. Include their
     # content identity in its flags when the shared Ability ABI changes.

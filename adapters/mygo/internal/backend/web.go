@@ -35,6 +35,8 @@ type webView struct {
 	audible, audioMuted       bool
 	url, title, userAgent     string
 	unaskedURL, reloadURL     string
+	htmlURL                   string
+	initialBlank, htmlLoading bool
 	droppedFiles              []string
 	frame                     backend.RectF
 	placed                    bool
@@ -93,14 +95,15 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 	}
 	w.a.nextView++
 	v := &webView{
-		w:         w,
-		native:    n,
-		id:        "mygo-web-" + strconv.FormatUint(w.a.nextView, 10),
-		handler:   h,
-		userAgent: strings.TrimSpace(o.UserAgent + " " + o.UserAgentSuffix),
-		devtools:  o.DevTools,
-		incognito: incognito,
-		embedded:  embedded,
+		w:            w,
+		native:       n,
+		id:           "mygo-web-" + strconv.FormatUint(w.a.nextView, 10),
+		handler:      h,
+		userAgent:    strings.TrimSpace(o.UserAgent + " " + o.UserAgentSuffix),
+		devtools:     o.DevTools,
+		incognito:    incognito,
+		embedded:     embedded,
+		initialBlank: true,
 	}
 	opened := false
 	defer func() {
@@ -127,8 +130,9 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 	if err := n.CreateWebView(services.WebViewSpec{
 		InitializationScripts: scripts,
 		ID:                    v.id,
-		WindowID:              w.id,
+		WindowID:              w.hostWindowID(),
 		Bounds:                services.Bounds{Width: max(1, o.Width), Height: max(1, o.Height)},
+		URL:                   "about:blank",
 		UserAgent:             v.userAgent,
 		BackgroundColor:       color,
 		JavaScriptEnabled:     true,
@@ -136,6 +140,7 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 		DevTools:              o.DevTools,
 		Incognito:             incognito,
 		Embedded:              embedded,
+		Underlay:              embedded,
 	}); err != nil {
 		return nil, err
 	}
@@ -163,9 +168,34 @@ func (w *window) createWebView(o *backend.WindowOptions, h backend.WindowHandler
 					X: v.frame.X + event.X, Y: v.frame.Y + event.Y, Button: event.Button, Mods: backend.Modifiers(event.Modifiers)})
 			})
 		},
-		PageBegin: func(u string) { dispatch(func() { v.url = u; v.loading = true; h.NavigationStarted(u) }) },
+		PageBegin: func(u string) {
+			dispatch(func() {
+				if v.initialBlank && u == "about:blank" {
+					return
+				}
+				if v.htmlLoading && strings.HasPrefix(u, "data:text/html") {
+					u = v.htmlURL
+				}
+				v.url = u
+				v.loading = true
+				h.NavigationStarted(u)
+			})
+		},
 		PageEnd: func(u string) {
-			dispatch(func() { v.url = u; v.loading = false; h.NavigationCommitted(u); h.LoadFinished() })
+			dispatch(func() {
+				if v.initialBlank && u == "about:blank" {
+					v.initialBlank = false
+					return
+				}
+				if v.htmlLoading && strings.HasPrefix(u, "data:text/html") {
+					v.htmlLoading = false
+					u = v.htmlURL
+				}
+				v.url = u
+				v.loading = false
+				h.NavigationCommitted(u)
+				h.LoadFinished()
+			})
 		},
 		TitleChange: func(title string) { dispatch(func() { v.title = title; h.TitleChanged(title) }) },
 		LoadError: func(u string, code int, description string) {
@@ -387,13 +417,19 @@ func (v *webView) do(f func() error) {
 	}
 }
 func (v *webView) LoadURL(u string) {
+	v.initialBlank = false
+	v.htmlLoading = false
 	v.unaskedURL = u
 	v.do(func() error { return v.native.WebViewLoadURL(v.id, u) })
 }
 func (v *webView) LoadHTML(content, base string) {
+	v.htmlLoading = true
 	if base != "" {
+		v.htmlURL = base
 		v.unaskedURL = base
 		content = "<base href=\"" + html.EscapeString(base) + "\">" + content
+	} else {
+		v.htmlURL = "about:blank"
 	}
 	v.do(func() error { return v.native.WebViewLoadHTML(v.id, content) })
 }

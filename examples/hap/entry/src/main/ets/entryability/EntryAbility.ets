@@ -5,6 +5,7 @@ import { AutostartPlugin } from "@ohos-rs/ability-plugin-autostart";
 import { DeepLinkPlugin } from "@ohos-rs/ability-plugin-deep-link";
 import { GlobalShortcutPlugin } from "@ohos-rs/ability-plugin-global-shortcut";
 import { MenuPlugin } from "@ohos-rs/ability-plugin-menu";
+import { NavigationPlugin } from "@ohos-rs/ability-plugin-navigation";
 import { StatusbarPlugin } from "@ohos-rs/ability-plugin-statusbar";
 import { WebviewPlugin } from "@ohos-rs/ability-plugin-webview";
 import { WindowPlugin } from "@ohos-rs/ability-plugin-window";
@@ -28,6 +29,7 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new DeepLinkPlugin()),
     new LazyPlugin(() => new GlobalShortcutPlugin()),
     new LazyPlugin(() => new MenuPlugin()),
+    new LazyPlugin(() => new NavigationPlugin()),
     new LazyPlugin(() => new StatusbarPlugin()),
     new LazyPlugin(() => new WebviewPlugin()),
 

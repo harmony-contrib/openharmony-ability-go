@@ -27,7 +27,7 @@ func Register(name string, entry func() error, opts ...Option) {
 			return nil, err
 		}
 		b.Detail = o.detail
-		if err = mygohost.Use(b); err != nil {
+		if err = mygohost.Use(b.Backend()); err != nil {
 			return nil, err
 		}
 		b.InstallSystemProxy()

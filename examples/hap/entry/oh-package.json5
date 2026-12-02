@@ -10,6 +10,7 @@
     "@ohos-rs/ability-plugin-deep-link": "file:../ability/plugins/deep-link",
     "@ohos-rs/ability-plugin-global-shortcut": "file:../ability/plugins/global-shortcut",
     "@ohos-rs/ability-plugin-menu": "file:../ability/plugins/menu",
+    "@ohos-rs/ability-plugin-navigation": "file:../ability/plugins/navigation",
     "@ohos-rs/ability-plugin-statusbar": "file:../ability/plugins/statusbar",
     "@ohos-rs/ability-plugin-webview": "file:../ability/plugins/webview",
 

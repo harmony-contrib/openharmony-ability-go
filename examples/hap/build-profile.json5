@@ -87,6 +87,10 @@
       "srcPath": "./ability/plugins/menu"
     },
     {
+      "name": "plugin_navigation",
+      "srcPath": "./ability/plugins/navigation"
+    },
+    {
       "name": "plugin_statusbar",
       "srcPath": "./ability/plugins/statusbar"
     },

@@ -68,6 +68,9 @@ type Adapter struct {
 	pluginViews   map[string]PluginViewFactory
 	cameras       map[int]*cameraPluginView
 	nextPluginID  int
+	navWatched    bool
+	activeTabs    *mobileTabBar
+	mobileShown   []*window
 	windows       []*window
 	nextWindow    int
 	mainAllocated bool
@@ -102,12 +105,18 @@ func New(s *host.Session) (*Adapter, error) {
 }
 func (a *Adapter) Name() string { return "openharmony/ability-gles" }
 func (a *Adapter) DeviceType() string {
+	if a.session == nil {
+		return ""
+	}
 	if d, ok := a.session.Platform().(services.DeviceInfo); ok {
 		return d.DeviceType()
 	}
 	return ""
 }
 func (a *Adapter) IsDesktop() bool {
+	if a.session == nil {
+		return false
+	}
 	if d, ok := a.session.Platform().(services.DeviceInfo); ok {
 		return d.IsDesktop()
 	}
@@ -173,7 +182,9 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	if a.mainAllocated {
 		a.nextWindow++
 		w.id = a.nextWindow
-		if _, ok := a.session.Platform().(services.MultiWindow); ok {
+		if a.mobileNavigationEnabled() {
+			w.logical = true
+		} else if _, ok := a.session.Platform().(services.MultiWindow); ok {
 			w.id = -w.id
 		}
 	} else {
@@ -182,16 +193,18 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	w.focused = w.id == 0
 	w.handle = uintptr(a.nextWindow + 1)
 	if ip, ok := a.session.Platform().(services.InsetsProvider); ok && w.id >= 0 {
-		in := ip.Insets(w.id)
+		in := ip.Insets(w.hostWindowID())
 		w.insets = backend.Insets{Top: in.Top, Left: in.Left, Bottom: in.Bottom, Right: in.Right}
 	}
 	a.windows = append(a.windows, w)
 	if w.id == 0 && !a.IsDesktop() {
 		a.syncBackAvailable()
 	}
-	if err := w.ensureSubWindow(); err != nil && !errors.Is(err, host.ErrSurfaceLost) {
-		a.removeWindow(w)
-		return nil, err
+	if !w.logical {
+		if err := w.ensureSubWindow(); err != nil && !errors.Is(err, host.ErrSurfaceLost) {
+			a.removeWindow(w)
+			return nil, err
+		}
 	}
 	w.minimum, w.maximum = opts.MinSize, opts.MaxSize
 	if !opts.Surface {
@@ -211,7 +224,7 @@ func (a *Adapter) NewWindow(opts *backend.WindowOptions, h backend.WindowHandler
 	if w.id < 0 {
 		// Resolve density-dependent options once the main surface exists.
 		w.pendingWindow = append(w.pendingWindow, w.applyInitialOptions)
-	} else {
+	} else if !w.logical {
 		w.applyInitialOptions()
 		w.prewarmRenderer()
 	}
@@ -261,6 +274,28 @@ func (a *Adapter) Event(s *host.Session, e host.Event) error {
 	switch e.Kind {
 	case host.ConfigurationChanged, host.Foreground, host.Background, host.LowMemory:
 		w = a.mainWindow()
+	}
+	if e.WindowID == 0 && a.mobileNavigationEnabled() {
+		if main := a.mainWindow(); main != nil && !main.closed {
+			switch e.Kind {
+			case host.SurfaceCreated, host.SurfaceChanged, host.SurfaceMoved:
+				main.surface = e.Surface
+				main.surface.WindowID = 0
+			case host.SurfaceDestroyed:
+				main.surface = host.Surface{WindowID: 0}
+			}
+		}
+		if active := a.activeMobileWindow(); active != nil {
+			w = active
+		}
+		if e.Kind == host.InsetsChanged {
+			next := backend.Insets{Top: e.Insets.Top, Left: e.Insets.Left, Bottom: e.Insets.Bottom, Right: e.Insets.Right}
+			for _, mw := range a.windows {
+				if !mw.closed && mw != w {
+					mw.insets = next
+				}
+			}
+		}
 	}
 	if e.Kind == host.DragEnd {
 		if a.dragSource != nil && a.dragSource == w {
@@ -616,6 +651,9 @@ func (a *Adapter) Frame(s *host.Session, f host.Frame) error {
 	requeue := false
 	for _, w := range append([]*window(nil), a.windows...) {
 		if w.closed || !w.currentSurface().Valid() {
+			if !w.closed && a.mobileNavigationEnabled() {
+				w.requested.Store(false)
+			}
 			continue
 		}
 		if w.framing {
@@ -671,6 +709,11 @@ func (a *Adapter) Close(s *host.Session) {
 	if n, ok := a.session.Platform().(services.Menu); ok {
 		n.WatchMenu(nil, nil)
 	}
+	if n, ok := a.session.Platform().(services.Navigation); ok {
+		n.WatchNavigation(services.NavigationCallbacks{})
+	}
+	a.activeTabs = nil
+	a.mobileShown = nil
 	if cw, ok := a.session.Platform().(services.MenuCloseWatcher); ok {
 		cw.WatchMenuClose(nil)
 	}
@@ -754,6 +797,11 @@ type window struct {
 	magnifierX       float64
 	magnifierY       float64
 	barItems         []backend.BarItem
+	logical          bool
+	tabBar           *mobileTabBar
+	tabIndex         int
+	pushedParent     *window
+	stackDepth       int
 
 	presenter         pixelPresenter
 	createPresenter   func() (pixelPresenter, error)
@@ -795,6 +843,9 @@ func (w *window) Surface() backend.Surface {
 }
 func (w *window) SetTitle(v string) {
 	w.opts.Title = v
+	if w.logical {
+		return
+	}
 	w.queueWindow(services.WindowRequest{Action: services.WindowTitle, Text: v}, nil)
 }
 func (w *window) Title() string { return w.opts.Title }
@@ -832,6 +883,16 @@ func (w *window) ContentBounds() backend.Rect {
 func (w *window) IsVisible() bool { return w.visible && !w.closed }
 func (w *window) Show() {
 	w.wantShow, w.wantFocus = true, w.opts.Focusable
+	if w.logical {
+		w.visible = true
+		if w.page != nil && w.a.activeMobileWindow() == w {
+			w.syncPage()
+		}
+		if w.a.activeMobileWindow() == w {
+			w.RequestFrame()
+		}
+		return
+	}
 	w.refreshSeededDisplay()
 	w.queueWindow(services.WindowRequest{Action: services.WindowShow}, func() {
 		w.visible = true
@@ -843,6 +904,13 @@ func (w *window) Show() {
 }
 func (w *window) ShowInactive() { w.Show(); w.wantFocus = false }
 func (w *window) Hide() {
+	if w.logical {
+		w.visible = false
+		if w.page != nil {
+			w.syncPage()
+		}
+		return
+	}
 	w.queueWindow(services.WindowRequest{Action: services.WindowHide}, func() {
 		w.visible = false
 		if w.page != nil {
@@ -852,7 +920,9 @@ func (w *window) Hide() {
 }
 func (w *window) IsFocused() bool { return w.focused && !w.closed }
 func (w *window) Focus() {
-	w.queueWindow(services.WindowRequest{Action: services.WindowFocus}, nil)
+	if !w.logical {
+		w.queueWindow(services.WindowRequest{Action: services.WindowFocus}, nil)
+	}
 	if !w.focused {
 		w.focused = true
 		w.handler.Focused()
@@ -883,10 +953,13 @@ func (w *window) close(destroy bool) {
 		w.a.editMenuGen++
 		w.a.editMenuWindow = nil
 	}
-	if w.backAvailable {
+	if w.backAvailable || w.stackDepth > 1 || w.pushedParent != nil {
 		w.backAvailable = false
+		w.stackDepth = 0
+		w.pushedParent = nil
 		w.a.syncBackAvailable()
 	}
+	w.a.unshowMobile(w)
 	w.CancelDataDrag()
 	if len(w.dragState.formats) > 0 {
 		if n, ok := w.a.session.Platform().(services.Drag); ok {
@@ -915,7 +988,7 @@ func (w *window) close(destroy bool) {
 	w.handler.Closed()
 	w.pendingWindow = nil
 	w.surface = host.Surface{WindowID: w.id}
-	if destroy && w.id > 0 && w.a.session != nil {
+	if destroy && !w.logical && w.id > 0 && w.a.session != nil {
 		if mw, ok := w.a.session.Platform().(services.MultiWindow); ok && w.created {
 			w.a.serviceError = mw.DestroySubWindow(w.id)
 		}
