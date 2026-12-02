@@ -51,6 +51,17 @@ func activeSession() *host.Session {
 	return current.Load()
 }
 
+// SetSurfaceTexture opts into texture-backed XComponent rendering (API 18+) so
+// native UI alpha-blends cleanly over underlay WebViews. Call from init before
+// the render surface mounts.
+func SetSurfaceTexture(enabled bool) error {
+	on := C.int(0)
+	if enabled {
+		on = 1
+	}
+	return status(C.og_set_surface_texture(on))
+}
+
 // Register installs one selectable application before the native session starts.
 func Register(name string, factory Factory) {
 	factories.Lock()

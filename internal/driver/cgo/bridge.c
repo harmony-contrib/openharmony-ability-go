@@ -222,6 +222,9 @@ void og_insets(uint32_t window_id, double *top, double *left, double *bottom,
 void og_set_back_available(int on) {
   atomic_store(&back_intercept_enabled, on ? 1 : 0);
 }
+int og_set_surface_texture(int on) {
+  return OHAbility_SetSurfaceTexture(on != 0);
+}
 // The Ability registry tracks live sub-window mounts even before their queued
 // surface events reach the application executor (e.g. during capability
 // probes).
@@ -697,8 +700,6 @@ int og_register(napi_env env, napi_value exports) {
   if (rc)
     return rc;
   if ((rc = OHAbility_SetEventDriven(true)))
-    return rc;
-  if ((rc = OHAbility_SetSurfaceTexture(true)))
     return rc;
   OHAbility_SetBackPressInterceptor(intercept_back, NULL);
   OHAbility_HostCallbacks hooks = {.before_render_detach = before_detach,

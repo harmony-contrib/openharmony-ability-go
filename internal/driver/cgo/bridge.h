@@ -53,4 +53,5 @@ void og_surface_origin(double *x, double *y);
 void og_insets(uint32_t window_id, double *top, double *left, double *bottom,
                double *right);
 void og_set_back_available(int on);
+int og_set_surface_texture(int on);
 #endif
