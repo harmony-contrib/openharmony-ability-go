@@ -1,7 +1,7 @@
 package mygo
 
 import (
-	fontapi "github.com/egoist/mygo/backend/text"
+	fontapi "github.com/egoist/mygo/host/text"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"
 	"sync"

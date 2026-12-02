@@ -1,4 +1,4 @@
-//go:build mygo_custom_backend && !js
+//go:build mygo_host && !js
 
 // Package mygo implements MyGo's formal native backend on an Ability host.
 // Applications use the unchanged App.Run, NewWindow and ui.View entry points.
@@ -7,7 +7,7 @@ package mygo
 import (
 	"errors"
 	"fmt"
-	fontapi "github.com/egoist/mygo/backend/text"
+	fontapi "github.com/egoist/mygo/host/text"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/filewatch"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"slices"
@@ -15,9 +15,9 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/egoist/mygo/backend"
-	"github.com/egoist/mygo/backend/gles"
-	"github.com/egoist/mygo/backend/render"
+	backend "github.com/egoist/mygo/host"
+	"github.com/egoist/mygo/host/gles"
+	"github.com/egoist/mygo/host/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/typography"

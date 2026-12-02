@@ -1,4 +1,4 @@
-//go:build mygo_custom_backend && !js
+//go:build mygo_host && !js
 
 package mygo
 
@@ -7,8 +7,8 @@ import (
 	"math"
 	"slices"
 
-	"github.com/egoist/mygo/backend/render"
-	"github.com/egoist/mygo/backend/scene"
+	"github.com/egoist/mygo/host/render"
+	"github.com/egoist/mygo/host/scene"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 )

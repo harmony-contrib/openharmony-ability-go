@@ -1,13 +1,13 @@
-//go:build mygo_custom_backend && !js
+//go:build mygo_host && !js
 
 package mygo
 
 import (
 	"bytes"
 	"errors"
-	"github.com/egoist/mygo/backend"
-	"github.com/egoist/mygo/backend/gles"
-	"github.com/egoist/mygo/backend/render"
+	backend "github.com/egoist/mygo/host"
+	"github.com/egoist/mygo/host/gles"
+	"github.com/egoist/mygo/host/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"testing"

@@ -4,7 +4,7 @@ package mygo
 
 import (
 	"fmt"
-	core "github.com/egoist/mygo"
+	mygohost "github.com/egoist/mygo/host"
 	impl "github.com/harmony-contrib/openharmony-ability-go/adapters/mygo/internal/backend"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/driver/cgo"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
@@ -49,7 +49,7 @@ func Register(name string, entry func() error, opts ...Option) {
 			}
 			return detail
 		}
-		if err = core.UseBackend(b); err != nil {
+		if err = mygohost.Use(b); err != nil {
 			return nil, err
 		}
 		b.InstallSystemProxy()

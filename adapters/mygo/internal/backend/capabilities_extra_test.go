@@ -1,4 +1,4 @@
-//go:build mygo_custom_backend && !js
+//go:build mygo_host && !js
 
 package mygo
 
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/backend"
+	backend "github.com/egoist/mygo/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/testsupport"

@@ -1,8 +1,8 @@
-//go:build mygo_custom_backend && !js
+//go:build mygo_host && !js
 
 package mygo
 
-import "github.com/egoist/mygo/backend"
+import backend "github.com/egoist/mygo/host"
 
 func (w *window) LoadURL(u string) {
 	if w.page != nil {

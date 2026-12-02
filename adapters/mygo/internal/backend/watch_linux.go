@@ -1,4 +1,4 @@
-//go:build mygo_custom_backend && linux
+//go:build mygo_host && linux
 
 package mygo
 
@@ -10,7 +10,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/egoist/mygo/backend"
+	backend "github.com/egoist/mygo/host"
 )
 
 type inotifyUser struct {

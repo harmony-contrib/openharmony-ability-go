@@ -52,11 +52,11 @@ export GOTOOLCHAIN=local
 "$OHOS_GO_ROOT/bin/go" test -race ./...
 "$OHOS_GO_ROOT/bin/go" vet ./...
 (cd adapters/viva && "$OHOS_GO_ROOT/bin/go" test -mod=readonly -tags viva_custom_backend ./...)
-(cd adapters/mygo && "$OHOS_GO_ROOT/bin/go" test -mod=readonly -race -tags mygo_custom_backend ./...)
+(cd adapters/mygo && "$OHOS_GO_ROOT/bin/go" test -mod=readonly -race -tags mygo_host ./...)
 (cd ../../ohos-rs/openharmony-ability-c && scripts/test.sh && scripts/test-plugins.sh --asan)
 ```
 
-框架的自定义后端契约和检查见 Viva / MyGo 各自的 `docs/custom-backends.md`。
+框架的自定义后端契约和检查见 Viva 的 `docs/custom-backends.md` 与 MyGo 的 `docs/host-backends.md`。
 跨平台检查需区分框架原生默认构建和自定义后端构建，后者必须安装字体 provider。
 
 HAP 构建、安装与输入验证步骤见 [README](../README.md#构建与验证)。模拟器使用

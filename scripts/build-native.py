@@ -81,7 +81,7 @@ def main():
         original_sum=source/'go.sum'
         if original_sum.exists():shutil.copy2(original_sum,build/'app.sum')
         extra=['-modfile='+str(modfile),'-overlay='+str(overlay)]
-    run([toolchain/'bin/go','build','-mod=mod',*extra,'-tags=mygo_noinspector,mygo_custom_backend,viva_custom_backend,ability_go_validate','-trimpath','-buildmode=c-archive','-o',archive,package],cwd=cwd,env=env)
+    run([toolchain/'bin/go','build','-mod=mod',*extra,'-tags=mygo_noinspector,mygo_host,viva_custom_backend,ability_go_validate','-trimpath','-buildmode=c-archive','-o',archive,package],cwd=cwd,env=env)
     run(configure+['-DABILITY_GO_ARCHIVE='+str(archive)])
     run([cmake,'--build',build/'native','--target','entry','--parallel'])
     library=build/'native/libentry.so'

@@ -40,7 +40,7 @@ func init() {
 ```
 
 MyGo 改为导入 `adapters/mygo`，使用相同的注册方式。应用自己的构建装配使用匹配的通用自定义后端标签。
-无需业务调用 `UseBackend`、安装字体 provider 或操作 native surface。
+无需业务调用 `UseBackend` / `host.Use`、安装字体 provider 或操作 native surface。
 
 宿主模式下 `RunCanvas` / `App.Run` 注册应用后返回，Ability 持有应用直至关闭。
 依赖阻塞式 `Run` 返回后立即退出、或用 `defer` 清理运行中资源的业务需调整其入口生命周期。
@@ -65,7 +65,7 @@ project/
 仅更换 Go 工具链不能补齐框架的后端边界。
 必须使用 [go-patch](https://github.com/openharmony-command-package/go-patch) 的打包工具链，包含 `BUILD-INFO.json` 和 `ohos-scripts/cc-arm64`。
 本地验证：Go 1.27.3、`GOOS=openharmony GOARCH=arm64`、DevEco 26.0.0.821 / API 26。
-此 Go port 也满足 Linux build tag；通过通用标签 `viva_custom_backend` / `mygo_custom_backend` 排除内置桌面后端。
+此 Go port 也满足 Linux build tag；通过通用标签 `viva_custom_backend` / `mygo_host` 排除内置桌面后端。
 框架核心不包含 OHOS 平台实现或 `openharmony` 选择分支。
 
 ## 构建与验证

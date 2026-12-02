@@ -1,9 +1,9 @@
-//go:build mygo_custom_backend && !js
+//go:build mygo_host && !js
 
 package mygo
 
 import (
-	"github.com/egoist/mygo/backend"
+	backend "github.com/egoist/mygo/host"
 	"github.com/egoist/mygo/transfer"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/services"
 	"slices"

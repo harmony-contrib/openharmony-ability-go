@@ -1,12 +1,12 @@
-//go:build mygo_custom_backend && !js
+//go:build mygo_host && !js
 
 package mygo
 
 import (
 	"errors"
 	"fmt"
-	"github.com/egoist/mygo/backend/gles"
-	"github.com/egoist/mygo/backend/render"
+	"github.com/egoist/mygo/host/gles"
+	"github.com/egoist/mygo/host/render"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/gpu"
 	"github.com/harmony-contrib/openharmony-ability-go/internal/host"
 )
@@ -286,7 +286,10 @@ func (r *leasedRenderer) Capture(scene *render.Scene) (width, height int, rgba [
 	return
 }
 
-var _ render.Capturer = (*leasedRenderer)(nil)
+var (
+	_ render.Capturer = (*leasedRenderer)(nil)
+	_ render.Wide     = (*leasedRenderer)(nil)
+)
 
 type pixelPresenter interface {
 	Present([]byte, int, int, int) error

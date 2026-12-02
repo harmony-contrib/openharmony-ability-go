@@ -8,7 +8,7 @@
 ```mermaid
 flowchart TD
   V[Viva 原应用与控件] --> VB[app.Backend / BackendServices / TextEngine]
-  M[MyGo 原应用与控件] --> MB[backend / backend.text / backend.render]
+  M[MyGo 原应用与控件] --> MB[host / host.text / host.render]
   VB --> VA[adapters/viva]
   MB --> MA[adapters/mygo + 原 GL renderer]
   VA --> H[内部通用宿主与类型化服务]
@@ -23,12 +23,12 @@ flowchart TD
 
 | 边界 | Viva | MyGo |
 | --- | --- | --- |
-| 安装 | `app.UseBackend`，启动前选择自定义实现 | `mygo.UseBackend`，首次后端使用前选择，之后拒绝替换 |
-| 默认平台 | 未选择时使用原平台；`viva_custom_backend` 可排除内置后端 | 未选择时使用原平台；`mygo_custom_backend` 可排除内置后端 |
+| 安装 | `app.UseBackend`，启动前选择自定义实现 | `host.Use`，首次后端使用前选择，之后拒绝替换 |
+| 默认平台 | 未选择时使用原平台；`viva_custom_backend` 可排除内置后端 | 未选择时使用原平台；`mygo_host` 可排除内置后端 |
 | 宿主循环 | 可选 `HostedBackend`，注册后返回，由窗口 OnClosed 收尾 | 可选 `HostedBackend.RunHosted`，宿主最终调用 stopped 一次 |
-| 系统服务 | `BackendServices` 覆盖所有原 native service 入口，缺失操作不回退到桌面实现 | 公开 `backend` 契约与可组合的 Base / WindowBase，未实现能力明确 unsupported |
-| GPU | 自定义后端消费原 painter 帧；可选 offscreen 扩展 | Surface 可选实现 `backend/render.Factory`，沿用原 GPU 生命周期；可选 `backend/gles` 连接原 GL renderer |
-| 字体 | 原公开 TextEngine，导出原编辑命令辅助函数 | 独立可选 `backend/text`，字体、shape、glyph、注册与渲染选项 |
+| 系统服务 | `BackendServices` 覆盖所有原 native service 入口，缺失操作不回退到桌面实现 | 公开 `host` 契约与可组合的 Base / WindowBase，未实现能力明确 unsupported |
+| GPU | 自定义后端消费原 painter 帧；可选 offscreen 扩展 | Surface 可选实现 `host/render.Factory`，沿用原 GPU 生命周期；可选 `host/gles` 连接原 GL renderer |
+| 字体 | 原公开 TextEngine，导出原编辑命令辅助函数 | 独立可选 `host/text`，字体、shape、glyph、注册与渲染选项 |
 
 MyGo 的字体和 renderer 扩展独立导入，不让只用 WebView 的应用承担字体/scene 依赖。
 两框架核心均无 OHOS 代码；MyGo 核心无 cgo。示例 overlay 只增加平台装配，不替换原业务入口。
