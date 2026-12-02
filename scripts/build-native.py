@@ -14,10 +14,18 @@ def run(args,**kw):
     print('+ '+' '.join(map(str,args)),flush=True)
     subprocess.run(list(map(str,args)),check=True,**kw)
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def resolve_repo(name,env_key=None):
+    if env_key and os.environ.get(env_key):
+        return Path(os.environ[env_key]).resolve()
+    for candidate in (ROOT.parent/name,ROOT.parents[1]/'southorange'/name,ROOT.parents[1]/'ohos-rs'/name):
+        if candidate.is_dir():
+            return candidate.resolve()
+    return (ROOT.parent/name).resolve()
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--example',default='ability',choices=['ability','integration',*ORIGINALS])
     parser.add_argument('--arch',default='arm64',choices=['arm64','amd64'])
+    parser.add_argument('--no-validate',action='store_true',help='Omit ability_go_validate startup probes (e.g. for custom signed bundleName)')
     args=parser.parse_args()
     studio=Path(os.environ.get('DEVECO_STUDIO_HOME',str(Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents')))
     sdk=Path(os.environ.get('OHOS_NDK_HOME',str(studio/'sdk/default/openharmony/native'))).resolve()
@@ -58,11 +66,14 @@ def main():
     package='.'
     cwd=ROOT/'examples/ability' if args.example=='ability' else ROOT/'examples/integration'
     extra=[]
+    mygo_root=resolve_repo('mygo','MYGO_ROOT')
+    viva_root=resolve_repo('viva','VIVA_ROOT')
+    framework_roots={'mygo':mygo_root,'viva':viva_root}
     if args.example in ORIGINALS:
         spec=ORIGINALS[args.example]
         framework,subpackage=spec[0],spec[1]
         repo_name=spec[2] if len(spec)>2 else framework
-        source=ROOT.parent/repo_name
+        source=framework_roots[repo_name] if repo_name in framework_roots else resolve_repo(repo_name)
         cwd=source;package='.' if subpackage=='.' else './'+subpackage
         wiring=build/'ability_go_host.go'
         wiring.write_text("//go:build openharmony && cgo\n\npackage main\nimport adapter \"github.com/harmony-contrib/openharmony-ability-go/adapters/"+framework+"\"\nfunc init(){adapter.Register(\""+framework+"\",func()error{main();return nil})}\n")
@@ -76,12 +87,13 @@ def main():
         mod+='replace github.com/harmony-contrib/openharmony-ability-go/adapters/'+framework+' => '+str(ROOT/'adapters'/framework)+'\n'
         if repo_name!=framework:
             mod_path={'mygo':'github.com/egoist/mygo','viva':'github.com/vivaui/viva'}[framework]
-            mod+='replace '+mod_path+' => '+str(ROOT.parent/framework)+'\n'
+            mod+='replace '+mod_path+' => '+str(framework_roots[framework])+'\n'
         modfile.write_text(mod)
         original_sum=source/'go.sum'
         if original_sum.exists():shutil.copy2(original_sum,build/'app.sum')
         extra=['-modfile='+str(modfile),'-overlay='+str(overlay)]
-    run([toolchain/'bin/go','build','-mod=mod',*extra,'-tags=mygo_noinspector,mygo_host,viva_custom_backend,ability_go_validate','-trimpath','-buildmode=c-archive','-o',archive,package],cwd=cwd,env=env)
+    tags='mygo_noinspector,mygo_host,viva_custom_backend' if args.no_validate else 'mygo_noinspector,mygo_host,viva_custom_backend,ability_go_validate'
+    run([toolchain/'bin/go','build','-mod=mod',*extra,'-tags='+tags,'-trimpath','-buildmode=c-archive','-o',archive,package],cwd=cwd,env=env)
     run(configure+['-DABILITY_GO_ARCHIVE='+str(archive)])
     run([cmake,'--build',build/'native','--target','entry','--parallel'])
     library=build/'native/libentry.so'
@@ -98,7 +110,7 @@ def main():
             digest.update(name.encode());digest.update(b'\0');digest.update(path.read_bytes());digest.update(b'\0')
         revision=subprocess.run(['git','-C',root,'rev-parse','--verify','HEAD'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         return {'revision':revision.stdout.strip() if revision.returncode==0 else None, 'sourceSha256':digest.hexdigest()}
-    sources={name:tree_identity(root) for name,root in [('abilityGo',ROOT),('abilityC',ability),('viva',ROOT.parent/'viva'),('mygo',ROOT.parent/'mygo')]}
+    sources={name:tree_identity(root) for name,root in [('abilityGo',ROOT),('abilityC',ability),('viva',viva_root),('mygo',mygo_root)]}
     record={'sources':sources,'example':args.example,'arch':args.arch,'go':subprocess.check_output([toolchain/'bin/go','version'],env=env,text=True).strip(),
         'toolchain':identity,'archiveSha256':sha(archive),'librarySha256':sha(library),'library':str(library),
         'abilityCRevision':subprocess.check_output(['git','-C',ability,'rev-parse','HEAD'],text=True).strip(),

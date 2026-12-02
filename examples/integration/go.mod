@@ -17,12 +17,12 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 )
 
-replace github.com/egoist/mygo => ../../../mygo
+replace github.com/egoist/mygo => ../../../../southorange/mygo
 
 replace github.com/harmony-contrib/openharmony-ability-go/adapters/mygo => ../../adapters/mygo
 
 replace github.com/harmony-contrib/openharmony-ability-go => ../..
 
-replace github.com/vivaui/viva => ../../../viva
+replace github.com/vivaui/viva => ../../../../southorange/viva
 
 replace github.com/harmony-contrib/openharmony-ability-go/adapters/viva => ../../adapters/viva

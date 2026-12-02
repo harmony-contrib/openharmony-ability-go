@@ -16,6 +16,6 @@ require (
 
 replace github.com/harmony-contrib/openharmony-ability-go => ../..
 
-replace github.com/vivaui/viva => ../../../viva
+replace github.com/vivaui/viva => ../../../../southorange/viva
 
 replace github.com/harmony-contrib/openharmony-ability-go/adapters/viva => ../../adapters/viva

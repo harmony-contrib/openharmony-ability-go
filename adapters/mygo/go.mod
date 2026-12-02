@@ -16,4 +16,4 @@ require (
 
 replace github.com/harmony-contrib/openharmony-ability-go => ../..
 
-replace github.com/egoist/mygo => ../../../mygo
+replace github.com/egoist/mygo => ../../../../southorange/mygo
