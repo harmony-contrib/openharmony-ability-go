@@ -179,10 +179,9 @@ system_state_changed(const OHAbility_SystemStateChangedEvent *request,
   const bool accepted = true;
   (void)reply(&accepted, context);
 }
-static void
-media_command(const OHAbility_MediaCommandEvent *request,
-              OHAbility_SystemState_MediaCommandReply reply,
-              void *context, void *userdata) {
+static void media_command(const OHAbility_MediaCommandEvent *request,
+                          OHAbility_SystemState_MediaCommandReply reply,
+                          void *context, void *userdata) {
   (void)userdata;
   if (request && request->command) {
     GoAbilityMediaCommand((char *)request->command, request->position_ms);

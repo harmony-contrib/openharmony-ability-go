@@ -486,10 +486,10 @@ func (f *fakeCameraGLFrame) Info() services.VideoGLFrameInfo { return f.info }
 func (f *fakeCameraGLFrame) Release() error                  { f.released = true; return nil }
 
 type fakeCameraNativeFrame struct {
-	refs     int
-	rgba     []byte
-	gl       *fakeCameraGLFrame
-	w, h     int
+	refs int
+	rgba []byte
+	gl   *fakeCameraGLFrame
+	w, h int
 }
 
 func (f *fakeCameraNativeFrame) Retain() services.CameraNativeFrame { f.refs++; return f }
@@ -699,6 +699,3 @@ func TestPluginBackendAndCameraExternalTexture(t *testing.T) {
 		t.Fatalf("camera frame ref leak: refs=%d want 1", natFrame.refs)
 	}
 }
-
-
-

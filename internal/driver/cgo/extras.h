@@ -7,14 +7,15 @@
 #include <stdint.h>
 
 int og_files_trash_item(uint64_t token, const char *path);
-int og_files_file_icon(uint64_t token, const OHAbility_FileIconRequest *request);
+int og_files_file_icon(uint64_t token,
+                       const OHAbility_FileIconRequest *request);
 
 int og_window_set_privacy_mode(uint64_t token, int64_t window_id, bool enabled);
 int og_window_set_shadow_radius(uint64_t token, int64_t window_id, bool enabled,
                                 double radius);
 int og_window_get_title_button_rect(uint64_t token, int64_t window_id);
-int og_window_set_input_region(uint64_t token,
-                               const OHAbility_WindowInputRegionRequest *request);
+int og_window_set_input_region(
+    uint64_t token, const OHAbility_WindowInputRegionRequest *request);
 int og_window_set_blur(uint64_t token, int64_t window_id, double radius);
 
 int og_system_get_locale_region(uint64_t token);

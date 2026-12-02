@@ -313,8 +313,9 @@ int og_Webview_ClearAllBrowsingData(
   return OHAbility_Webview_ClearAllBrowsingData(
       r, NULL, og_Webview_ClearAllBrowsingData_done, (void *)(uintptr_t)t);
 }
-static void og_Webview_Create_done(
-    int s, const OHAbility_WebviewCreateResponse *r, const char *e, void *u) {
+static void og_Webview_Create_done(int s,
+                                   const OHAbility_WebviewCreateResponse *r,
+                                   const char *e, void *u) {
   GoAbilityPluginResult((uintptr_t)u, s, r != NULL, (char *)(r ? r->id : NULL),
                         (char *)e);
 }
@@ -448,10 +449,12 @@ shortcut_trigger(const OHAbility_ShortcutTriggeredEvent *r,
   (void)reply(&ok, ctx);
 }
 static void web_pointer(const OHAbility_WebviewPointerEvent *r,
-                        OHAbility_Webview_PointerDownReply reply, void *ctx, void *u) {
+                        OHAbility_Webview_PointerDownReply reply, void *ctx,
+                        void *u) {
   (void)u;
   OHAbility_WebviewEventAcknowledgement out = {
-      .accepted = GoAbilityWebViewPointer((char *)r->id, r->x, r->y, r->button, r->modifiers) != 0};
+      .accepted = GoAbilityWebViewPointer((char *)r->id, r->x, r->y, r->button,
+                                          r->modifiers) != 0};
   (void)reply(&out, ctx);
 }
 #define WEB_NOTIFY(name, type, reply_type, kind, field)                        \
@@ -470,7 +473,8 @@ WEB_NOTIFY(web_title, OHAbility_WebviewTitleChangeEvent,
            OHAbility_Webview_TitleChangeReply, 12, title)
 extern int GoAbilityWebViewWillNavigate(char *, char *);
 extern int GoAbilityWebViewNewWindow(char *, char *, bool, bool);
-extern int GoAbilityWebViewDownloadStart(char *, char *, char *, char *, char *);
+extern int GoAbilityWebViewDownloadStart(char *, char *, char *, char *,
+                                         char *);
 extern int GoAbilityWebViewLoadError(char *, char *, int32_t, char *);
 extern int GoAbilityWebViewKeyEvent(char *, char *, char *, char *, int32_t,
                                     bool, bool, bool, bool, bool);
@@ -505,11 +509,13 @@ static void web_download_start(const OHAbility_WebviewDownloadStartRequest *r,
                                void *ctx, void *u) {
   (void)u;
   int defer = GoAbilityWebViewDownloadStart(
-      (char *)r->id, (char *)r->url, r->has_temp_path ? (char *)r->temp_path : NULL,
+      (char *)r->id, (char *)r->url,
+      r->has_temp_path ? (char *)r->temp_path : NULL,
       r->has_suggested_name ? (char *)r->suggested_name : NULL,
       r->has_download_id ? (char *)r->download_id : NULL);
-  OHAbility_WebviewDownloadStartResponse out = {
-      .allow = defer != 0, .has_defer_start = defer != 0, .defer_start = defer != 0};
+  OHAbility_WebviewDownloadStartResponse out = {.allow = defer != 0,
+                                                .has_defer_start = defer != 0,
+                                                .defer_start = defer != 0};
   (void)reply(&out, ctx);
 }
 static void web_download_end(const OHAbility_WebviewDownloadEndEvent *r,
@@ -535,8 +541,9 @@ static void web_load_error(const OHAbility_WebviewLoadErrorEvent *r,
                            void *u) {
   (void)u;
   OHAbility_WebviewEventAcknowledgement out = {
-      .accepted = GoAbilityWebViewLoadError((char *)r->id, (char *)r->url,
-                                            r->code, (char *)r->description) != 0};
+      .accepted =
+          GoAbilityWebViewLoadError((char *)r->id, (char *)r->url, r->code,
+                                    (char *)r->description) != 0};
   (void)reply(&out, ctx);
 }
 static void web_key_event(const OHAbility_NativeWebviewKeyEvent *r,
@@ -555,9 +562,9 @@ static void web_drag_drop(const OHAbility_WebviewDropEvent *r,
                           void *u) {
   (void)u;
   OHAbility_WebviewEventAcknowledgement out = {
-      .accepted = GoAbilityWebViewDrop((char *)r->id, r->x, r->y,
-                                       (char **)r->paths.data,
-                                       r->paths.length) != 0};
+      .accepted =
+          GoAbilityWebViewDrop((char *)r->id, r->x, r->y,
+                               (char **)r->paths.data, r->paths.length) != 0};
   (void)reply(&out, ctx);
 }
 static void web_audio_state(const OHAbility_WebviewAudioStateEvent *r,
@@ -565,8 +572,8 @@ static void web_audio_state(const OHAbility_WebviewAudioStateEvent *r,
                             void *ctx, void *u) {
   (void)u;
   OHAbility_WebviewEventAcknowledgement out = {
-      .accepted =
-          GoAbilityServiceEvent(18, (char *)r->id, NULL, NULL, r->playing) != 0};
+      .accepted = GoAbilityServiceEvent(18, (char *)r->id, NULL, NULL,
+                                        r->playing) != 0};
   (void)reply(&out, ctx);
 }
 static void web_window_exit(const OHAbility_WebviewControllerEvent *r,
@@ -611,11 +618,11 @@ static void web_ssl_error(const OHAbility_WebviewSslErrorEvent *r,
                           void *u) {
   (void)u;
   OHAbility_WebviewEventAcknowledgement out = {
-      .accepted = GoAbilityWebViewSSLError(
-                      (char *)r->id, (char *)r->request_id, (char *)r->url,
-                      r->error_code, (char *)r->error_name, r->is_main_frame,
-                      r->has_cert_der_base64 ? (char *)r->cert_der_base64
-                                             : NULL) != 0};
+      .accepted =
+          GoAbilityWebViewSSLError(
+              (char *)r->id, (char *)r->request_id, (char *)r->url,
+              r->error_code, (char *)r->error_name, r->is_main_frame,
+              r->has_cert_der_base64 ? (char *)r->cert_der_base64 : NULL) != 0};
   (void)reply(&out, ctx);
 }
 static void accessibility_subscriptions(
@@ -643,8 +650,7 @@ static void nav_tab_selected(const OHAbility_NavigationTabSelectedEvent *r,
                              void *ctx, void *u) {
   (void)u;
   OHAbility_NavigationEventAcknowledgement out = {
-      .accepted =
-          GoAbilityNavigationEvent(1, r->window_id, r->index) != 0};
+      .accepted = GoAbilityNavigationEvent(1, r->window_id, r->index) != 0};
   (void)reply(&out, ctx);
 }
 static void nav_window_popped(const OHAbility_NavigationWindowPoppedEvent *r,
@@ -660,17 +666,16 @@ static void nav_stack_popped(const OHAbility_NavigationStackPoppedEvent *r,
                              void *ctx, void *u) {
   (void)u;
   OHAbility_NavigationEventAcknowledgement out = {
-      .accepted =
-          GoAbilityNavigationEvent(3, r->window_id, r->to_depth) != 0};
+      .accepted = GoAbilityNavigationEvent(3, r->window_id, r->to_depth) != 0};
   (void)reply(&out, ctx);
 }
-static void nav_bar_item_clicked(
-    const OHAbility_NavigationBarItemClickedEvent *r,
-    OHAbility_Navigation_BarItemClickedReply reply, void *ctx, void *u) {
+static void
+nav_bar_item_clicked(const OHAbility_NavigationBarItemClickedEvent *r,
+                     OHAbility_Navigation_BarItemClickedReply reply, void *ctx,
+                     void *u) {
   (void)u;
   OHAbility_NavigationEventAcknowledgement out = {
-      .accepted =
-          GoAbilityNavigationEvent(4, r->window_id, r->item_id) != 0};
+      .accepted = GoAbilityNavigationEvent(4, r->window_id, r->item_id) != 0};
   (void)reply(&out, ctx);
 }
 int og_services_register(void) {
@@ -683,32 +688,31 @@ int og_services_register(void) {
   OHAbility_Menu_Handlers m = {.on_menu_click = menu_click,
                                .on_menu_open = menu_open,
                                .on_menu_close = menu_close};
-  OHAbility_Navigation_Handlers nav = {
-      .on_tab_selected = nav_tab_selected,
-      .on_window_popped = nav_window_popped,
-      .on_stack_popped = nav_stack_popped,
-      .on_bar_item_clicked = nav_bar_item_clicked};
+  OHAbility_Navigation_Handlers nav = {.on_tab_selected = nav_tab_selected,
+                                       .on_window_popped = nav_window_popped,
+                                       .on_stack_popped = nav_stack_popped,
+                                       .on_bar_item_clicked =
+                                           nav_bar_item_clicked};
   OHAbility_Statusbar_Handlers s = {.on_icon_click = status_icon,
                                     .on_menu_click = status_menu};
-  OHAbility_Webview_Handlers w = {
-      .on_native_key_event = web_key_event,
-      .on_drag_drop = web_drag_drop,
-      .on_pointer_down = web_pointer,
-      .on_page_begin = web_begin,
-      .on_page_end = web_end,
-      .on_load_error = web_load_error,
-      .on_title_change = web_title,
-      .on_navigation_request = web_navigation,
-      .on_new_window_request = web_new_window,
-      .on_download_start = web_download_start,
-      .on_download_end = web_download_end,
-      .on_print_state = web_print,
-      .on_audio_state_changed = web_audio_state,
-      .on_window_exit = web_window_exit,
-      .on_render_exited = web_render_exited,
-      .on_permission_request = web_permission,
-      .on_http_auth_request = web_http_auth,
-      .on_ssl_error = web_ssl_error};
+  OHAbility_Webview_Handlers w = {.on_native_key_event = web_key_event,
+                                  .on_drag_drop = web_drag_drop,
+                                  .on_pointer_down = web_pointer,
+                                  .on_page_begin = web_begin,
+                                  .on_page_end = web_end,
+                                  .on_load_error = web_load_error,
+                                  .on_title_change = web_title,
+                                  .on_navigation_request = web_navigation,
+                                  .on_new_window_request = web_new_window,
+                                  .on_download_start = web_download_start,
+                                  .on_download_end = web_download_end,
+                                  .on_print_state = web_print,
+                                  .on_audio_state_changed = web_audio_state,
+                                  .on_window_exit = web_window_exit,
+                                  .on_render_exited = web_render_exited,
+                                  .on_permission_request = web_permission,
+                                  .on_http_auth_request = web_http_auth,
+                                  .on_ssl_error = web_ssl_error};
   int rc = OHAbility_Accessibility_RegisterPlugin(&a, NULL);
   if (!rc)
     rc = OHAbility_Autostart_RegisterPlugin(NULL, NULL);
@@ -915,10 +919,10 @@ int og_drag_entries(uint64_t token, uint32_t window_id,
   return rc;
 }
 
-int og_Webview_SetPointerEvents(uint64_t token,
-                               const OHAbility_WebviewPointerEventsRequest *r) {
-  return OHAbility_Webview_SetPointerEvents(r, NULL, og_Webview_StopLoading_done,
-                                           (void *)(uintptr_t)token);
+int og_Webview_SetPointerEvents(
+    uint64_t token, const OHAbility_WebviewPointerEventsRequest *r) {
+  return OHAbility_Webview_SetPointerEvents(
+      r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
 }
 int og_Webview_Focus(uint64_t token,
                      const OHAbility_WebviewControllerRequest *r) {
@@ -975,16 +979,15 @@ int og_Webview_EvaluateAsyncScript(uint64_t token,
 }
 int og_Webview_ReloadIgnoreCache(uint64_t token,
                                  const OHAbility_WebviewControllerRequest *r) {
-  return OHAbility_Webview_ReloadIgnoreCache(r, NULL, og_Webview_StopLoading_done,
-                                             (void *)(uintptr_t)token);
+  return OHAbility_Webview_ReloadIgnoreCache(
+      r, NULL, og_Webview_StopLoading_done, (void *)(uintptr_t)token);
 }
 static void serialize_state_done(int status,
                                  const OHAbility_WebviewStateResponse *r,
                                  const char *error, void *u) {
-  GoAbilityPluginResult((uintptr_t)u, status, r && r->has_state_base64,
-                        r && r->has_state_base64 ? (char *)r->state_base64
-                                                 : NULL,
-                        (char *)error);
+  GoAbilityPluginResult(
+      (uintptr_t)u, status, r && r->has_state_base64,
+      r && r->has_state_base64 ? (char *)r->state_base64 : NULL, (char *)error);
 }
 int og_Webview_SerializeState(uint64_t token,
                               const OHAbility_WebviewControllerRequest *r) {

@@ -1,7 +1,7 @@
 //go:build openharmony && cgo
 
-#include "gles_shaders.h"
 #include "renderer.h"
+#include "gles_shaders.h"
 #include <GLES3/gl3.h>
 #include <math.h>
 #include <stdint.h>
@@ -103,7 +103,8 @@ static void set_clip(int clipped, float x, float y, float w, float h) {
             bottom > top ? bottom - top : 0);
 }
 int vr_clear_region(float x, float y, float w, float h) {
-  if (!current) return -3;
+  if (!current)
+    return -3;
   set_clip(1, x, y, w, h);
   glClearColor(0, 0, 0, 0);
   glClear(GL_COLOR_BUFFER_BIT);

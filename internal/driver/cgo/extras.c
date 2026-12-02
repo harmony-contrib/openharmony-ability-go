@@ -29,7 +29,8 @@ static void file_icon_done(int s, const OHAbility_FileIconResponse *r,
   GoAbilityPluginResult((uintptr_t)u, s, r != NULL,
                         (char *)(r ? r->png_base64 : NULL), (char *)e);
 }
-int og_files_file_icon(uint64_t token, const OHAbility_FileIconRequest *request) {
+int og_files_file_icon(uint64_t token,
+                       const OHAbility_FileIconRequest *request) {
   return OHAbility_Files_GetFileIcon(request, NULL, file_icon_done,
                                      (void *)(uintptr_t)token);
 }
@@ -52,9 +53,9 @@ int og_window_set_shadow_radius(uint64_t token, int64_t window_id, bool enabled,
   return OHAbility_Window_SetShadow(&r, NULL, window_extra_done,
                                     (void *)(uintptr_t)token);
 }
-static void title_button_rect_done(
-    int s, const OHAbility_WindowTitleButtonRectResponse *r, const char *e,
-    void *u) {
+static void
+title_button_rect_done(int s, const OHAbility_WindowTitleButtonRectResponse *r,
+                       const char *e, void *u) {
   GoAbilityPluginTitleButtonRect((uintptr_t)u, s, r ? r->right : 0,
                                  r ? r->top : 0, r ? r->width : 0,
                                  r ? r->height : 0, (char *)e);
@@ -78,10 +79,10 @@ int og_window_set_blur(uint64_t token, int64_t window_id, double radius) {
 static void locale_region_done(int s,
                                const OHAbility_GetLocaleRegionResponse *r,
                                const char *e, void *u) {
-  GoAbilityPluginLocaleRegion(
-      (uintptr_t)u, s, (char *)(r ? r->locale : NULL),
-      (char *)(r ? r->app_preferred_language : NULL),
-      r ? r->first_weekday : 0, r ? r->hour_cycle : 0, (char *)e);
+  GoAbilityPluginLocaleRegion((uintptr_t)u, s, (char *)(r ? r->locale : NULL),
+                              (char *)(r ? r->app_preferred_language : NULL),
+                              r ? r->first_weekday : 0, r ? r->hour_cycle : 0,
+                              (char *)e);
 }
 int og_system_get_locale_region(uint64_t token) {
   OHAbility_GetLocaleRegionRequest r = {0};
@@ -102,10 +103,9 @@ int og_system_set_app_preferred_language(uint64_t token, const char *tag) {
 
 static void package_info_done(int s, const OHAbility_GetPackageInfoResponse *r,
                               const char *e, void *u) {
-  GoAbilityPluginPackageInfo((uintptr_t)u, s,
-                             (char *)(r ? r->identifier : NULL),
-                             (char *)(r ? r->name : NULL),
-                             (char *)(r ? r->version : NULL), (char *)e);
+  GoAbilityPluginPackageInfo(
+      (uintptr_t)u, s, (char *)(r ? r->identifier : NULL),
+      (char *)(r ? r->name : NULL), (char *)(r ? r->version : NULL), (char *)e);
 }
 int og_system_get_package_info(uint64_t token) {
   OHAbility_GetPackageInfoRequest r = {0};
@@ -133,7 +133,7 @@ static void power_status_done(int s, const OHAbility_GetPowerStatusResponse *r,
 int og_system_get_power_status(uint64_t token) {
   OHAbility_GetPowerStatusRequest r = {0};
   return OHAbility_SystemState_GetPowerStatus(&r, NULL, power_status_done,
-                                            (void *)(uintptr_t)token);
+                                              (void *)(uintptr_t)token);
 }
 
 static void suspend_req_done(int s, const OHAbility_SuspendDelayResponse *r,
@@ -154,8 +154,8 @@ static void suspend_cancel_done(int s,
 }
 int og_system_cancel_suspend_delay(uint64_t token, const char *id) {
   OHAbility_CancelSuspendDelayRequest r = {.id = id};
-  return OHAbility_SystemState_CancelSuspendDelay(
-      &r, NULL, suspend_cancel_done, (void *)(uintptr_t)token);
+  return OHAbility_SystemState_CancelSuspendDelay(&r, NULL, suspend_cancel_done,
+                                                  (void *)(uintptr_t)token);
 }
 
 static void now_playing_done(int s, const OHAbility_SetNowPlayingResponse *r,

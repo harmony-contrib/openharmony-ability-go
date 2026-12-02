@@ -1,0 +1,5 @@
+# Formatting for C/H bridge, renderer, and test sources (clang-format).
+BasedOnStyle: LLVM
+# Preserve Go build constraint comments (//go:build ...) without inserting a space.
+CommentPragmas: '^go:'
+IncludeBlocks: Preserve

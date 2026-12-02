@@ -211,9 +211,9 @@ func (w *window) newCameraPluginView(id int, rawArgs []byte) (*cameraPluginView,
 	return v, nil
 }
 
-func (v *cameraPluginView) ViewID() int                  { return v.id }
-func (v *cameraPluginView) Focus()                       {}
-func (v *cameraPluginView) TabInto(bool)                 {}
+func (v *cameraPluginView) ViewID() int                      { return v.id }
+func (v *cameraPluginView) Focus()                           {}
+func (v *cameraPluginView) TabInto(bool)                     {}
 func (v *cameraPluginView) SetBackgroundColor(backend.Color) {}
 
 // Frame retrieves the latest camera preview frame, publishing an external OES

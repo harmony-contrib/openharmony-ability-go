@@ -51,7 +51,8 @@ typedef struct OGAuthSession {
   struct OGAuthSession *next;
 } OGAuthSession;
 
-/* Main-thread only: touched exclusively inside WithMainThread and N-API callbacks. */
+/* Main-thread only: touched exclusively inside WithMainThread and N-API
+ * callbacks. */
 static OGAuthSession *active_sessions = NULL;
 
 static void link_session(OGAuthSession *s) {

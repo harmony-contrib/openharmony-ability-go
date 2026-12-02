@@ -75,10 +75,18 @@ static void test_two_finger_pinch_sequence(void) {
   ev.changed_id = 2;
   ev.changed_type = OH_ABILITY_TOUCH_DOWN;
   ev.num_points = 2;
-  ev.points[0] = (OHAbility_TouchPoint){
-      .id = 1, .x = 200, .y = 400, .screen_x = 200, .screen_y = 400, .type = OH_ABILITY_TOUCH_DOWN};
-  ev.points[1] = (OHAbility_TouchPoint){
-      .id = 2, .x = 600, .y = 400, .screen_x = 600, .screen_y = 400, .type = OH_ABILITY_TOUCH_DOWN};
+  ev.points[0] = (OHAbility_TouchPoint){.id = 1,
+                                        .x = 200,
+                                        .y = 400,
+                                        .screen_x = 200,
+                                        .screen_y = 400,
+                                        .type = OH_ABILITY_TOUCH_DOWN};
+  ev.points[1] = (OHAbility_TouchPoint){.id = 2,
+                                        .x = 600,
+                                        .y = 400,
+                                        .screen_x = 600,
+                                        .screen_y = 400,
+                                        .type = OH_ABILITY_TOUCH_DOWN};
   og_dispatch_touch_event(&ev, 2.0, record_touch, &log);
   assert(log.count == 1);
   assert(log.items[0].action == OG_POINTER_ACTION_DOWN);
@@ -90,10 +98,18 @@ static void test_two_finger_pinch_sequence(void) {
   ev.changed_id = 1;
   ev.changed_type = OH_ABILITY_TOUCH_MOVE;
   ev.num_points = 2;
-  ev.points[0] = (OHAbility_TouchPoint){
-      .id = 1, .x = 160, .y = 400, .screen_x = 160, .screen_y = 400, .type = OH_ABILITY_TOUCH_MOVE};
-  ev.points[1] = (OHAbility_TouchPoint){
-      .id = 2, .x = 640, .y = 400, .screen_x = 640, .screen_y = 400, .type = OH_ABILITY_TOUCH_MOVE};
+  ev.points[0] = (OHAbility_TouchPoint){.id = 1,
+                                        .x = 160,
+                                        .y = 400,
+                                        .screen_x = 160,
+                                        .screen_y = 400,
+                                        .type = OH_ABILITY_TOUCH_MOVE};
+  ev.points[1] = (OHAbility_TouchPoint){.id = 2,
+                                        .x = 640,
+                                        .y = 400,
+                                        .screen_x = 640,
+                                        .screen_y = 400,
+                                        .type = OH_ABILITY_TOUCH_MOVE};
   og_dispatch_touch_event(&ev, 2.0, record_touch, &log);
   assert(log.count == 2);
   assert(log.items[0].action == OG_POINTER_ACTION_MOVE && log.items[0].id == 1);
@@ -125,9 +141,12 @@ static void test_cancel_dedup_unknown_and_bounds(void) {
   ev.points[3] = (OHAbility_TouchPoint){.id = 3, .x = 50, .y = 60};
   og_dispatch_touch_event(&ev, 0.0, record_touch, &log); // invalid scale -> 1.0
   assert(log.count == 3);
-  assert(log.items[0].action == OG_POINTER_ACTION_CANCEL && log.items[0].id == 1);
-  assert(log.items[1].action == OG_POINTER_ACTION_CANCEL && log.items[1].id == 2);
-  assert(log.items[2].action == OG_POINTER_ACTION_CANCEL && log.items[2].id == 3);
+  assert(log.items[0].action == OG_POINTER_ACTION_CANCEL &&
+         log.items[0].id == 1);
+  assert(log.items[1].action == OG_POINTER_ACTION_CANCEL &&
+         log.items[1].id == 2);
+  assert(log.items[2].action == OG_POINTER_ACTION_CANCEL &&
+         log.items[2].id == 3);
   assert(near(log.items[0].x, 10.0) && near(log.items[2].y, 60.0));
 
   // UNKNOWN is ignored.
@@ -142,7 +161,8 @@ static void test_cancel_dedup_unknown_and_bounds(void) {
   ev.num_points = 0;
   og_dispatch_touch_event(&ev, 2.0, record_touch, &log);
   assert(log.count == 1);
-  assert(log.items[0].action == OG_POINTER_ACTION_MOVE && log.items[0].id == 42);
+  assert(log.items[0].action == OG_POINTER_ACTION_MOVE &&
+         log.items[0].id == 42);
 
   // num_points > OH_ABILITY_MAX_TOUCH_POINTS clamps cleanly.
   log.count = 0;

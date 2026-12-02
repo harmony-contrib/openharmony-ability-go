@@ -1,7 +1,7 @@
 #ifndef ABILITY_GO_BRIDGE_H
 #define ABILITY_GO_BRIDGE_H
-#include "shaping.h"
 #include "gles.h"
+#include "shaping.h"
 #include <oh_ability.h>
 #include <stddef.h>
 #include <stdint.h>
