@@ -57,18 +57,11 @@ native/ (libentry.so) ──► openharmony-ability-c + 插件 ──► NativeA
 
 ## 快速开始
 
-需安装 DevEco Studio（含 OpenHarmony API 26 native SDK、Hvigor、JDK）、打包好的
-[go-patch](https://github.com/openharmony-command-package/go-patch) Go 工具链（`go1.27.3`）以及
-`ohpm-rs`。Go 框架依赖（MyGo / Viva）已通过远程 Git 模块版本锁定，**无需本地 clone `mygo`/`viva`**；完整从 0 搭建与独立项目创建步骤见[从 0 开始指南](docs/getting-started.md)。
-
-将三个 `harmony-contrib` 仓库放在同级目录下（或通过环境变量覆盖路径）：
-
-```text
-workspace/
-├── openharmony-ability-go/   # 本仓库
-├── openharmony-ability-c/    # Ability C 运行时与原生插件
-└── openharmony-ability/      # 匹配版本的 ArkTS 宿主与插件 HAR 源码
-```
+仅需安装 DevEco Studio（含 OpenHarmony API 26 native SDK、OHPM、Hvigor、JDK）与打包好的
+[go-patch](https://github.com/openharmony-command-package/go-patch) Go 工具链（`go1.27.3`）。
+**无需手动克隆任何底层仓库**：Go/C 依赖（`openharmony-ability-c`、MyGo、Viva）均从 Go module cache
+自动解析，ArkTS 宿主与插件 HAR（`@ohos-rs/ability` 及 `@ohos-rs/ability-plugin-*`）直接从 OHPM 安装。
+完整从 0 搭建独立项目步骤见[从 0 开始指南](docs/getting-started.md)，贡献与调试见[开发指南](docs/development.md)。
 
 在本仓库根目录执行：
 
@@ -78,10 +71,9 @@ export OHOS_GO_ROOT=/path/to/go-patch/go
 # 1. 编译 Go c-archive 并链接 examples/hap/entry/libs/arm64-v8a/libentry.so
 python3 scripts/build-native.py --example mygo --arch arm64
 
-# 2. 打包 HAP 并安装启动到显式指定的 hdc 设备
+# 2. 安装 OHPM 依赖、打包 HAP 并安装启动到显式指定的 hdc 设备
 #    （模拟器直接使用 unsigned HAP；真机配置本地签名后追加 --signed）
-ABILITY_ARKTS_ROOT=/path/to/openharmony-ability \
-  python3 scripts/build-hap.py --target 127.0.0.1:5555
+python3 scripts/build-hap.py --target 127.0.0.1:5555
 
 # 3. 模拟器生命周期、缩放与渲染验证
 python3 scripts/verify-emulator.py --target 127.0.0.1:5555 \
@@ -146,8 +138,8 @@ func main() {}
 | `--signed`（`build-hap.py`） | 关闭 | 真机模式：校验并安装 `entry-default-signed.hap` |
 | `OHOS_GO_ROOT` | 必填 | 包含 `BUILD-INFO.json` 的打包 `go-patch` 工具链根目录 |
 | `DEVECO_STUDIO_HOME` / `OHOS_NDK_HOME` | DevEco 默认路径 | DevEco Studio `Contents` 目录或 OpenHarmony native SDK 路径 |
-| `ABILITY_C_ROOT` | `../openharmony-ability-c` | `openharmony-ability-c` 路径 |
-| `ABILITY_ARKTS_ROOT` | `../openharmony-ability` | ArkTS `native_ability` 与 `plugins/` HAR 源码路径 |
+| `OHPM` | DevEco 内置 `ohpm` | 可选覆盖 `ohpm` 可执行文件路径 |
+| `ABILITY_C_ROOT` | 同级目录或 Go module cache | 可选覆盖本地 `openharmony-ability-c` 路径 |
 | `MYGO_ROOT` / `VIVA_ROOT` | 自动发现 | 可选覆盖 MyGo / Viva 仓库路径 |
 
 ## 示例与验证
@@ -166,8 +158,9 @@ go test -race ./... && go vet ./...
 (cd adapters/mygo && go test -race -tags mygo_host ./... && go vet -tags mygo_host ./...)
 (cd adapters/viva && go test -race -tags viva_host ./... && go vet -tags viva_host ./...)
 bash scripts/test-gles-color.sh
+ABILITY_C_DIR="$(go list -m -f '{{.Dir}}' github.com/harmony-contrib/openharmony-ability-c)"
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  -I internal/driver/cgo -I ../openharmony-ability-c/ability/include \
+  -I internal/driver/cgo -I "$ABILITY_C_DIR/ability/include" \
   tests/touch_dispatch.c -lm -o /tmp/test_touch_dispatch && /tmp/test_touch_dispatch
 ```
 

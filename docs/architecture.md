@@ -47,7 +47,7 @@ flowchart TD
 
 ## Ability C 插件复用
 
-原生插件在 `native/CMakeLists.txt` 静态链接，`native/entry.c` 在绑定宿主前注册；HAP 的 `build-profile.json5` 声明对应 HAR 模块，`EntryAbility.ets` 安装配套 `LazyPlugin`：
+原生插件在 `native/CMakeLists.txt` 静态链接，`native/entry.c` 在绑定宿主前注册；HAP 的 `entry/oh-package.json5` 引入对应 OHPM HAR 依赖（`@ohos-rs/ability` 与 `@ohos-rs/ability-plugin-*`），`EntryAbility.ets` 安装配套 `LazyPlugin`：
 
 | 能力 | Ability C 插件 | 说明 |
 | --- | --- | --- |
@@ -55,6 +55,7 @@ flowchart TD
 | 剪贴板 | `clipboard`（原生 NDK 扩展） | 基于 `OH_Pasteboard` / UDMF 的文本、HTML、PNG/PixelMap、文件 URI 与变更订阅 |
 | 文件与 URL | `files`、`url`、`deep-link` | 系统文件/目录选择器、保存对话框、外部打开、启动/后续 URL 回调 |
 | 菜单与状态栏 | `menu`、`statusbar`、`global-shortcut` | 菜单栏、右键弹出菜单（含事件步进阻塞）、状态栏项与全局快捷键 |
-| WebView | `webview` | 嵌入 WebView 创建、导航、脚本执行、自定义协议、Cookie、视口与截图/PDF |
+| 移动导航 | `navigation` | 移动端底部 TabBar（图标/角标/选中态）、顶部导航栏（标题/返回/操作按钮）、推入窗口与路由栈同步 |
+| WebView | `webview` | 嵌入 WebView 创建（含 underlay 底层打洞）、导航、脚本执行、自定义协议、Cookie、视口与截图/PDF |
 | 系统与无障碍 | `system-state`、`app-control`、`notification`、`accessibility`、`autostart`、`permission`、`process` | 显示器与色域信息、主题/语言/网络/电源状态、系统代理、通知、语义树与动作、权限与进程控制 |
-| 机密与媒体 | Ability C 核心（`secrets`、`audio`、`drag`、`video`） | 机密存储、OHAudio 音频流、原生拖放、AVPlayer 解码与 OES 纹理导入 |
+| 机密与媒体 | Ability C 核心（`secrets`、`audio`、`drag`、`video`、`camera`） | 机密存储、OHAudio 音频流、原生拖放、AVPlayer 与摄像头 OES 纹理导入 |

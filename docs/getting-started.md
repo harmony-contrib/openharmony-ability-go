@@ -200,28 +200,28 @@ func main() {}
   "version": "1.0.0",
   "dependencies": {
     "libentry.so": "file:./src/main/cpp/types/libentry",
-    "@ohos-rs/ability": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-window": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-webview": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-navigation": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-menu": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-files": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-url": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-notification": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-system-state": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-app-control": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-accessibility": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-autostart": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-deep-link": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-global-shortcut": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-statusbar": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-permission": "^1.0.0-beta.7",
-    "@ohos-rs/ability-plugin-process": "^1.0.0-beta.7"
+    "@ohos-rs/ability": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-window": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-webview": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-navigation": "1.0.0-beta.7",
+    "@ohos-rs/ability-plugin-menu": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-files": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-url": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-notification": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-system-state": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-app-control": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-accessibility": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-autostart": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-deep-link": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-global-shortcut": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-statusbar": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-permission": "1.0.0-beta.8",
+    "@ohos-rs/ability-plugin-process": "1.0.0-beta.8"
   }
 }
 ```
 
-> 实际版本号请使用 OHPM 已发布的最新版本（执行 `ohpm install` 或在 DevEco Studio 中点击 **Sync Now**）。
+> **版本注意：** `@ohos-rs/ability` 在 OHPM 的 `latest` 标签仍指向 `0.3.0`，请显式填写 `1.0.0-beta.8`（含 underlay WebView 打洞与 `NavigationSlot` 扩展点）以及配套的 `@ohos-rs/ability-plugin-navigation: "1.0.0-beta.7"`，然后在工程目录执行 `ohpm install` 或在 DevEco Studio 中点击 **Sync Now**。
 
 ### 4.2 添加 `libentry.so` 类型声明
 

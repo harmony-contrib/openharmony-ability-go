@@ -75,20 +75,13 @@ return; Go pointers are never retained in C.
 
 ## Quick start
 
-Install DevEco Studio (OpenHarmony API 26 native SDK, Hvigor, JDK), the packaged
-[go-patch](https://github.com/openharmony-command-package/go-patch) Go toolchain (`go1.27.3`), and
-`ohpm-rs`. Go framework dependencies (MyGo and Viva) are pinned via remote Git module replacements
-so local `mygo`/`viva` clones are **not** required. See [getting started](docs/getting-started.md)
-for a complete from-zero setup and standalone app walkthrough, or [development guide](docs/development.md).
-
-Keep the three `harmony-contrib` repositories in sibling directories (or override paths with environment variables):
-
-```text
-workspace/
-├── openharmony-ability-go/   # this repository
-├── openharmony-ability-c/    # Ability C runtime and native plugins
-└── openharmony-ability/      # matching ArkTS host and plugin HAR sources
-```
+Install DevEco Studio (OpenHarmony API 26 native SDK, OHPM, Hvigor, JDK) and the packaged
+[go-patch](https://github.com/openharmony-command-package/go-patch) Go toolchain (`go1.27.3`).
+No companion source-repo clones are required: Go/C dependencies (`openharmony-ability-c`, MyGo,
+and Viva) are resolved automatically from the Go module cache, and the ArkTS host and plugin HARs
+(`@ohos-rs/ability` and `@ohos-rs/ability-plugin-*`) are installed directly from OHPM. See
+[getting started](docs/getting-started.md) for a complete from-zero standalone app walkthrough, or
+[development guide](docs/development.md).
 
 Run from this repository root:
 
@@ -98,10 +91,9 @@ export OHOS_GO_ROOT=/path/to/go-patch/go
 # 1. Build Go c-archive and link examples/hap/entry/libs/arm64-v8a/libentry.so
 python3 scripts/build-native.py --example mygo --arch arm64
 
-# 2. Package HAP, install, and launch on an explicit hdc target
+# 2. Install OHPM packages, build HAP, install, and launch on an explicit hdc target
 #    (emulators accept unsigned HAPs; real devices require local signing + --signed)
-ABILITY_ARKTS_ROOT=/path/to/openharmony-ability \
-  python3 scripts/build-hap.py --target 127.0.0.1:5555
+python3 scripts/build-hap.py --target 127.0.0.1:5555
 
 # 3. Verify rendering, resize, and background/resume lifecycle on an emulator
 python3 scripts/verify-emulator.py --target 127.0.0.1:5555 \
@@ -170,8 +162,8 @@ Build and link `libentry.so` directly from the Go module cache (no manual source
 | `--signed` (`build-hap.py`) | off | Require and verify `entry-default-signed.hap` for real devices |
 | `OHOS_GO_ROOT` | required | Packaged `go-patch` toolchain root containing `BUILD-INFO.json` |
 | `DEVECO_STUDIO_HOME` / `OHOS_NDK_HOME` | DevEco default | DevEco Studio `Contents` directory or OpenHarmony native SDK |
-| `ABILITY_C_ROOT` | `../openharmony-ability-c` | Path to `openharmony-ability-c` |
-| `ABILITY_ARKTS_ROOT` | `../openharmony-ability` | Path to ArkTS `native_ability` and `plugins/` HAR sources |
+| `OHPM` | DevEco bundled `ohpm` | Optional override for the `ohpm` CLI executable |
+| `ABILITY_C_ROOT` | sibling or Go module cache | Optional override for a local `openharmony-ability-c` checkout |
 | `MYGO_ROOT` / `VIVA_ROOT` | auto-resolved | Optional override for MyGo / Viva checkout paths |
 
 ## Examples and verification
@@ -190,8 +182,9 @@ go test -race ./... && go vet ./...
 (cd adapters/mygo && go test -race -tags mygo_host ./... && go vet -tags mygo_host ./...)
 (cd adapters/viva && go test -race -tags viva_host ./... && go vet -tags viva_host ./...)
 bash scripts/test-gles-color.sh
+ABILITY_C_DIR="$(go list -m -f '{{.Dir}}' github.com/harmony-contrib/openharmony-ability-c)"
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  -I internal/driver/cgo -I ../openharmony-ability-c/ability/include \
+  -I internal/driver/cgo -I "$ABILITY_C_DIR/ability/include" \
   tests/touch_dispatch.c -lm -o /tmp/test_touch_dispatch && /tmp/test_touch_dispatch
 ```
 

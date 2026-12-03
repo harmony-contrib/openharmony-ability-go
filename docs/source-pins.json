@@ -26,7 +26,9 @@
   "arktsHost": {
     "repository": "https://github.com/harmony-contrib/openharmony-ability",
     "branch": "main",
-    "revision": "385f91d86cec964053a5a15333162c107a2dfd6c"
+    "revision": "06d84ac8277459e5fac59d3155264e1ed2379896",
+    "ohpmVersion": "1.0.0-beta.8",
+    "navigationPluginOhpmVersion": "1.0.0-beta.7"
   },
   "sdk": "DevEco Studio 26.0.0 / OpenHarmony API 26 SDK"
 }

@@ -22,18 +22,42 @@ def resolve_repo(name,env_key=None):
         if candidate.is_dir():
             return candidate.resolve()
     return (ROOT.parent/name).resolve()
+def resolve_ability_c(toolchain):
+    if os.environ.get('ABILITY_C_ROOT'):
+        ability=Path(os.environ['ABILITY_C_ROOT']).resolve()
+        if not (ability/'ability/include/oh_ability.h').is_file():
+            raise SystemExit(f'ABILITY_C_ROOT ({ability}) does not contain ability/include/oh_ability.h')
+        return ability
+    for candidate in (ROOT.parent/'openharmony-ability-c',ROOT.parents[1]/'southorange/openharmony-ability-c',ROOT.parents[1]/'ohos-rs/openharmony-ability-c'):
+        if (candidate/'ability/include/oh_ability.h').is_file():
+            return candidate.resolve()
+    mod='github.com/harmony-contrib/openharmony-ability-c'
+    env=os.environ.copy()
+    env.update(GOROOT=str(toolchain),GOTOOLCHAIN='local',GOMODCACHE=os.environ.get('GOMODCACHE',str(Path.home()/'go/pkg/mod')))
+    subprocess.run([str(toolchain/'bin/go'),'mod','download',mod],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    p=subprocess.run([str(toolchain/'bin/go'),'list','-m','-f','{{.Dir}}',mod],cwd=ROOT,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    if p.returncode==0:
+        ability=Path(p.stdout.strip())
+        if (ability/'ability/include/oh_ability.h').is_file():
+            return ability.resolve()
+    raise SystemExit(f'openharmony-ability-c not found locally or in Go module cache ({p.stderr.strip()}); run `go mod download {mod}` or set ABILITY_C_ROOT')
+def resolve_studio():
+    if os.environ.get('DEVECO_STUDIO_HOME'):
+        return Path(os.environ['DEVECO_STUDIO_HOME']).resolve()
+    for candidate in (Path('/Applications/DevEco-Studio.app/Contents'),Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents'):
+        if (candidate/'sdk/default/openharmony/native').is_dir():
+            return candidate
+    return Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents'
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--example',default='mygo',choices=['mygo','viva',*ORIGINALS])
     parser.add_argument('--arch',default='arm64',choices=['arm64','amd64'])
     args=parser.parse_args()
-    studio=Path(os.environ.get('DEVECO_STUDIO_HOME',str(Path.home()/'.meat/ide/DevEco-Studio-26.0.0.821.app/Contents')))
+    studio=resolve_studio()
     sdk=Path(os.environ.get('OHOS_NDK_HOME',str(studio/'sdk/default/openharmony/native'))).resolve()
     if (sdk/'native/build/cmake/ohos.toolchain.cmake').is_file(): sdk=sdk/'native'
     toolchain=Path(os.environ['OHOS_GO_ROOT']).resolve()
-    ability=resolve_repo('openharmony-ability-c','ABILITY_C_ROOT')
-    if not (ability/'ability/include/oh_ability.h').is_file():
-        raise SystemExit(f'openharmony-ability-c not found at {ability}; clone it beside openharmony-ability-go or set ABILITY_C_ROOT')
+    ability=resolve_ability_c(toolchain)
     if not (toolchain/'BUILD-INFO.json').is_file():raise SystemExit('Use a packaged go-patch toolchain containing BUILD-INFO.json')
     identity=json.loads((toolchain/'BUILD-INFO.json').read_text())
     abi={'arm64':'arm64-v8a','amd64':'x86_64'}[args.arch]
@@ -127,10 +151,14 @@ def main():
         revision=subprocess.run(['git','-C',root,'rev-parse','--verify','HEAD'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         return {'revision':revision.stdout.strip() if revision.returncode==0 else None, 'sourceSha256':digest.hexdigest()}
     sources={name:tree_identity(root) for name,root in [('abilityGo',ROOT),('abilityC',ability),('viva',viva_root),('mygo',mygo_root)]}
+    ability_rev=None
+    ability_diff=None
+    if (ability/'.git').exists():
+        ability_rev=subprocess.check_output(['git','-C',ability,'rev-parse','HEAD'],text=True).strip()
+        ability_diff=hashlib.sha256(subprocess.check_output(['git','-C',ability,'diff'])).hexdigest()
     record={'sources':sources,'example':args.example,'arch':args.arch,'go':subprocess.check_output([toolchain/'bin/go','version'],env=env,text=True).strip(),
         'toolchain':identity,'archiveSha256':sha(archive),'librarySha256':sha(library),'library':str(library),
-        'abilityCRevision':subprocess.check_output(['git','-C',ability,'rev-parse','HEAD'],text=True).strip(),
-        'abilityCDiffSha256':hashlib.sha256(subprocess.check_output(['git','-C',ability,'diff'])).hexdigest()}
+        'abilityCPath':str(ability),'abilityCRevision':ability_rev,'abilityCDiffSha256':ability_diff}
     (build/'build.json').write_text(json.dumps(record,indent=2)+'\n')
     print(library)
 if __name__=='__main__':main()

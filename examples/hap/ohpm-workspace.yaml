@@ -1,5 +1,0 @@
-packages:
-  - 'ability/native_ability'
-  - 'ability/plugins/*'
-  - 'entry'
-  - 'entry/src/main/cpp/types/*'
